@@ -31,3 +31,12 @@ Thumbs.db
 *.sln
 *.sw?
 .aistudio/
+
+# Fichiers de travail (patchs, scripts, sauvegardes)
+*.patch
+deploy-*.sh
+deployer-*.sh
+rollback-*.sh
+*.backup*
+*.avant-*
+data.test-*/

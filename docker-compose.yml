@@ -6,7 +6,7 @@ services:
     container_name: piza-house
     restart: unless-stopped
     ports:
-      - "5640:5640"
+      - "127.0.0.1:5640:5640"
     environment:
       - PORT=5640
       - NODE_ENV=production
