@@ -10,7 +10,8 @@
     "bun:dev": "bun --watch server.ts",
     "build": "tsc && vite build",
     "preview": "vite preview --port 5640",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "bun test"
   },
   "dependencies": {
     "cors": "^2.8.6",

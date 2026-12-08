@@ -15,12 +15,42 @@ async function startServer() {
   // Initialize JSON database in data/
   await initDatabase();
 
-  app.use(cors());
-  app.use(express.json({ limit: '15mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+  // CORS : même origine par défaut. ALLOWED_ORIGINS (séparées par des virgules)
+  // permet d'autoriser explicitement d'autres origines si besoin.
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+        return cb(null, false);
+      },
+    })
+  );
 
-  // Static uploads directory
-  app.use('/api/uploads', express.static(UPLOADS_DIR));
+  // En-têtes de sécurité de base
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    next();
+  });
+
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  // Static uploads directory (photos de profil) : jamais exécutable/affichable en HTML
+  app.use(
+    '/api/uploads',
+    express.static(UPLOADS_DIR, {
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', 'sandbox');
+      },
+    })
+  );
 
   // Mount API router
   app.use('/api', apiRouter);

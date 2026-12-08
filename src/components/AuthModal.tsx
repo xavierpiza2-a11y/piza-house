@@ -12,6 +12,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('avatar_rockstar');
   const [loading, setLoading] = useState(false);
@@ -25,12 +26,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       setError('Veuillez renseigner une adresse email valide.');
       return;
     }
+    if (password.length < 6) {
+      setError('Choisis un mot de passe de 6 caractères minimum.');
+      return;
+    }
 
     setLoading(true);
     setError('');
 
     try {
-      const user = await loginWithEmail(email.trim(), name.trim(), avatar);
+      const user = await loginWithEmail(email.trim(), password, name.trim(), avatar);
       onSuccess(user);
       onClose();
     } catch (err: any) {
@@ -54,6 +59,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         </div>
         <p className="text-xs text-white/70 mb-4">
           Progression, statistiques, étoiles et avatars 3D sauvegardés localement.
+          Première connexion ? Choisis ton mot de passe, il protégera ton compte.
+          Tu resteras ensuite connecté sur cet appareil.
         </p>
 
         {error && (
@@ -75,6 +82,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               onChange={(e) => setEmail(e.target.value)}
               required
               autoFocus
+            />
+          </div>
+
+          <div>
+            <label className="text-[11px] font-bold text-white/80 uppercase tracking-wider block mb-1">
+              Mot de passe
+            </label>
+            <input
+              type="password"
+              className="inp"
+              placeholder="6 caractères minimum"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
             />
           </div>
 

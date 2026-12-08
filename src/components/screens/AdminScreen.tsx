@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppConfig, GameType, Room, UserProfile } from '../../types';
-import { ADMIN_EMAIL, CONFIG_REF, dbGet, dbRemove, dbSet, USERS_REF } from '../../lib/api';
+import { CONFIG_REF, dbGet, dbRemove, dbSet, USERS_REF } from '../../lib/api';
 import { GAMES, levelFor } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { DEFAULT_PROMPTS, DEFAULT_PROMPTS_QUIZ } from '../../lib/claude';
@@ -276,7 +276,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     >
                       ✏️ Éditer
                     </button>
-                    {p.email !== ADMIN_EMAIL && (
+                    {!p.isAdmin && (
                       <button
                         type="button"
                         className="btn-icon"

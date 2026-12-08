@@ -64,8 +64,15 @@ export function broadcastToRoom(roomCode: string, event: string, data: unknown):
   }
 }
 
+export function sanitizeRoom<T>(room: T): T {
+  if (!room || typeof room !== 'object') return room;
+  const { hostTokenHash: _ignored, ...rest } = room as Record<string, unknown>;
+  return rest as T;
+}
+
 function sendSseMessage(res: Response, event: string, data: unknown): void {
-  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const safe = event.startsWith('room:') ? sanitizeRoom(data) : data;
+  res.write(`event: ${event}\ndata: ${JSON.stringify(safe)}\n\n`);
 }
 
 // Keep-alive heartbeat every 15 seconds

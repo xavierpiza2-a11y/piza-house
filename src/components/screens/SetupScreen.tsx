@@ -3,6 +3,7 @@ import { GameType, Question } from '../../types';
 import { GAMES, ts } from '../../lib/constants';
 import { generateQuestions } from '../../lib/claude';
 import { extractDeezerTrackId } from '../../lib/deezer';
+import { getAuthCurrentUser } from '../../lib/api';
 
 interface SetupScreenProps {
   gameType: GameType;
@@ -59,6 +60,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   const handleAiGenerate = async () => {
     if (!theme.trim()) return;
+    if (!getAuthCurrentUser()) {
+      alert("Connecte-toi avec ton compte pour générer des questions avec l'IA. En invité, tu peux créer tes manches à la main.");
+      return;
+    }
     setLoadingAi(true);
     setLoadingMsgIdx(0);
     const interval = setInterval(() => {
@@ -86,6 +91,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const handleSave = async () => {
+    if (!getAuthCurrentUser()) {
+      alert('Connecte-toi avec ton compte pour enregistrer cette partie et la retrouver plus tard.');
+      return;
+    }
     if (!questions.length) {
       alert('Ajoute au moins une manche !');
       return;

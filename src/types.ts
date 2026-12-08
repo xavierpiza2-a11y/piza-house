@@ -49,6 +49,8 @@ export interface Room {
     globalComment: string;
     playerComments?: Record<string, string>;
   } | null;
+  // Interne serveur uniquement : jamais renvoyé aux clients
+  hostTokenHash?: string;
   sfxTrigger?: {
     sound: string;
     ts: number;
@@ -125,6 +127,7 @@ export interface AppConfig {
 
 export interface SavedGame {
   id: string;
+  ownerUid?: string;
   title: string;
   gameType: GameType;
   count: number;

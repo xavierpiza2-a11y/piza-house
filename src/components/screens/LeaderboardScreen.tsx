@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { UserProfile } from '../../types';
-import { dbGet, USERS_REF } from '../../lib/firebase';
+import { getLeaderboard } from '../../lib/api';
 import { levelFor, MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 
@@ -18,9 +18,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
     const fetchLeaderboard = async () => {
       setLoading(true);
       try {
-        const users = await dbGet<Record<string, UserProfile>>(USERS_REF);
-        if (users) {
-          const sorted = Object.values(users)
+        const users = await getLeaderboard();
+        if (users.length) {
+          const sorted = users
             .map((u) => ({ ...u, xp: u.xp || 0 }))
             .sort((a, b) => (b.xp || 0) - (a.xp || 0))
             .slice(0, 10);
@@ -62,7 +62,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
             className="btn btn-primary max-w-[280px] mt-4"
             onClick={onOpenLogin}
           >
-            Se connecter avec Google
+            Se connecter
           </button>
         </div>
       ) : list.length === 0 ? (

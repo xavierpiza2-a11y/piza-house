@@ -18,7 +18,7 @@ Application web React full-stack (Express + Vite + TypeScript + Tailwind CSS) de
   - Latence zéro sans dépendance externe.
   - Reconnexion automatique et synchronisation de salon fluide.
 - **🔑 Authentification Interne Sécurisée** :
-  - Connexion & inscription directes avec n'importe quel email.
+  - Invités sans compte pour jouer tout de suite ; compte email + mot de passe simple pour garder profil, étoiles et badges, session longue durée.
   - Mode invité préservé pour les parties instantanées sans compte.
   - Mode administration réservé strictement à l'email configuré dans le `.env`.
 - **🎨 Refonte Graphique Cartoon 3D & Prestige Doré** :
@@ -70,3 +70,17 @@ Ce script effectue automatiquement :
 - **Authentification** : Gestion interne native par email
 - **Audio & Musique** : Web Audio API synthétiseur & Proxy sécurisé Deezer Music API
 - **Conteneurisation** : Docker (Image officielle Bun `oven/bun:1-alpine`), Docker Compose, Port 5640, Volume persistant `./data:/app/data`
+
+---
+
+## 🔐 Sécurité et migration (étape 1)
+
+- Les invités continuent de jouer sans compte. Un compte se crée avec un email et un mot de passe de 6 caractères minimum ; les mots de passe sont stockés hachés (scrypt) et la session dure environ 180 jours sur l'appareil.
+- **Comptes existants** (créés avant cette version, sans mot de passe) : à la première connexion, le mot de passe saisi devient celui du compte. Préviens ta famille pour que chacun protège son compte rapidement.
+- **Administrateur** : avant de déployer cette version, ajoute dans ton `.env` :
+  - `ADMIN_EMAIL=ton@email` (le compte admin)
+  - `ADMIN_PASSWORD=un-mot-de-passe-solide`
+
+  Puis connecte-toi une première fois avec cet email et exactement ce mot de passe. Il sera stocké haché ; tu pourras ensuite retirer la ligne `ADMIN_PASSWORD` du `.env`. Sans `ADMIN_PASSWORD`, la connexion admin est refusée (les autres comptes fonctionnent normalement).
+- La génération IA demande un compte connecté, pour protéger ta clé Anthropic. Les parties enregistrées appartiennent à leur créateur. Seul l'hôte d'une salle (ou l'admin) peut la fermer.
+- Optionnel : `SESSION_SECRET` pour signer les sessions (sinon un secret est généré dans `data/.session-secret`, à sauvegarder avec tes données), `ALLOWED_ORIGINS` si un autre site doit appeler l'API.

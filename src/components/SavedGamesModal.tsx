@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { dbGet, dbRemove, SAVED_REF } from '../lib/firebase';
+import { dbGet, dbRemove, getAuthCurrentUser, SAVED_REF } from '../lib/api';
 import { GAMES, fmtDate } from '../lib/constants';
 import { SavedGame } from '../types';
 
@@ -51,6 +51,10 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
         {loading ? (
           <div className="text-center py-6">
             <span className="spin-icon">⏳</span>
+          </div>
+        ) : !getAuthCurrentUser() ? (
+          <div className="text-center text-white/70 py-6 font-bold">
+            Connecte-toi avec ton compte pour retrouver tes parties enregistrées.
           </div>
         ) : games.length === 0 ? (
           <div className="text-center text-white/70 py-6 font-bold">

@@ -1,7 +1,10 @@
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
+import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import {
+  DATA_DIR,
   deleteRoom,
   deleteSavedGame,
   deleteUser,
@@ -17,80 +20,153 @@ import {
   saveUser,
   UPLOADS_DIR,
 } from './db';
-import { addSseClient, broadcastToRoom } from './sse';
+import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
+import {
+  AuthedRequest,
+  clientIp,
+  getSessionSecret,
+  hashPassword,
+  makeAuthMiddleware,
+  rateLimit,
+  requireAdmin,
+  requireAuth,
+  safeEqualString,
+  signSessionToken,
+  verifyPassword,
+} from './auth';
 import { Answer, Player, Room, UserProfile } from '../types';
 
 export const apiRouter = Router();
 
-const ADMIN_EMAIL = (
-  process.env.ADMIN_EMAIL ||
-  process.env.VITE_ADMIN_EMAIL ||
-  'xavier.piza2@gmail.com'
-).toLowerCase().trim();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const SESSION_SECRET = getSessionSecret(DATA_DIR);
 
-// Multer storage for profile photos in data/uploads
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, UPLOADS_DIR);
-  },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.jpg';
-    const uniqueName = `avatar_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${ext}`;
-    cb(null, uniqueName);
-  },
-});
+apiRouter.use(makeAuthMiddleware(SESSION_SECRET));
 
+// Profil tel que stocké (avec hash), jamais renvoyé tel quel
+type StoredUser = UserProfile & { passwordHash?: string };
+
+function publicUser(user: StoredUser): UserProfile {
+  const { passwordHash: _ignored, ...rest } = user;
+  return { ...rest, isAdmin: !!ADMIN_EMAIL && (rest.email || '').toLowerCase() === ADMIN_EMAIL };
+}
+
+function uidForEmail(email: string): string {
+  return (
+    'u_' +
+    Buffer.from(email).toString('base64').replace(/=/g, '').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24)
+  );
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// ── Upload photo : mémoire, validation par magic bytes, extension déduite ──
 const upload = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
 });
+
+function detectImageType(buf: Buffer): { ext: string; mime: string } | null {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: '.jpg', mime: 'image/jpeg' };
+  }
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) {
+    return { ext: '.png', mime: 'image/png' };
+  }
+  if (buf.length >= 6 && buf.toString('ascii', 0, 6).match(/^GIF8[79]a$/)) {
+    return { ext: '.gif', mime: 'image/gif' };
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return { ext: '.webp', mime: 'image/webp' };
+  }
+  return null;
+}
 
 function getParam(param: string | string[] | undefined): string {
   if (Array.isArray(param)) return param[0] || '';
   return param || '';
 }
 
-// ── AUTHENTICATION INTERNE PAR EMAIL (SANS GOOGLE) ──
-apiRouter.post('/auth/login', async (req: Request, res: Response) => {
+function isSelfOrAdmin(req: AuthedRequest, uid: string): boolean {
+  return !!req.auth && (req.auth.uid === uid || req.auth.isAdmin);
+}
+
+// ── AUTHENTIFICATION : email + mot de passe simple, session longue durée ──
+// Les invités jouent sans compte. Un compte garde profil/étoiles/badges.
+// Compte existant sans mot de passe : la première connexion le définit
+// (sauf admin, voir ADMIN_PASSWORD ci-dessous).
+apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
   try {
-    const { email, name, avatar } = req.body;
-    if (!email || typeof email !== 'string' || !email.includes('@')) {
+    if (!rateLimit(`login:${clientIp(req)}`, 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
+    }
+    const { email, password, name, avatar } = req.body || {};
+    if (!email || typeof email !== 'string' || email.length > 254 || !EMAIL_RE.test(email.trim())) {
       return res.status(400).json({ error: 'Une adresse email valide est requise.' });
+    }
+    if (!password || typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Choisis un mot de passe de 6 caractères minimum.' });
     }
 
     const cleanEmail = email.toLowerCase().trim();
-    // Identifiant déterministe basé sur l'adresse email
-    const uid = 'u_' + Buffer.from(cleanEmail).toString('base64').replace(/=/g, '').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24);
-    const isAdmin = cleanEmail === ADMIN_EMAIL;
+    const uid = uidForEmail(cleanEmail);
+    const isAdmin = !!ADMIN_EMAIL && cleanEmail === ADMIN_EMAIL;
+    const cleanName = name && String(name).trim() ? String(name).trim().slice(0, 40) : '';
 
-    let user = await getUser(uid);
-    if (!user) {
-      // Création de compte automatique
-      user = {
-        uid,
-        email: cleanEmail,
-        name: (name && String(name).trim()) || cleanEmail.split('@')[0],
-        photoURL: '',
-        avatar: avatar || 'avatar_rockstar',
-        isAdmin,
-        xp: 0,
-        stars: 50,
-        unlockedAvatars: ['avatar_rockstar'],
-        badges: [],
-        stats: { games: 0, correct: 0, answered: 0, best: 0 },
-      };
+    let user = (await getUser(uid)) as StoredUser | null;
+
+    if (user?.passwordHash) {
+      if (!verifyPassword(password, user.passwordHash)) {
+        return res.status(401).json({ error: 'Mot de passe incorrect pour ce compte.' });
+      }
     } else {
-      if (name && String(name).trim()) {
-        user.name = String(name).trim();
+      // Création de compte, ou première protection d'un compte existant
+      if (isAdmin) {
+        if (!ADMIN_PASSWORD) {
+          return res.status(403).json({
+            error:
+              "Compte administrateur pas encore protégé : définis ADMIN_PASSWORD dans le fichier .env du serveur, redémarre, puis connecte-toi avec ce mot de passe.",
+          });
+        }
+        if (!safeEqualString(password, ADMIN_PASSWORD)) {
+          return res.status(401).json({ error: 'Mot de passe administrateur incorrect.' });
+        }
       }
-      if (avatar) {
-        user.avatar = avatar;
+      if (!user) {
+        user = {
+          uid,
+          email: cleanEmail,
+          name: cleanName || cleanEmail.split('@')[0].slice(0, 40),
+          photoURL: '',
+          avatar: typeof avatar === 'string' && avatar.length <= 60 ? avatar : 'avatar_rockstar',
+          isAdmin,
+          xp: 0,
+          stars: 50,
+          unlockedAvatars: ['avatar_rockstar'],
+          badges: [],
+          stats: { games: 0, correct: 0, answered: 0, best: 0 },
+        };
       }
-      user.isAdmin = isAdmin;
+      user.passwordHash = hashPassword(password);
     }
 
-    await saveUser(user);
-    res.json({ user, token: `token_${uid}_${Date.now()}` });
+    if (cleanName) user.name = cleanName;
+    if (typeof avatar === 'string' && avatar && avatar.length <= 60) user.avatar = avatar;
+    user.email = cleanEmail;
+    user.isAdmin = isAdmin;
+    await saveUser(user as UserProfile);
+
+    const token = signSessionToken({ uid, email: cleanEmail, isAdmin }, SESSION_SECRET);
+    res.json({ user: publicUser(user), token });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Échec de connexion';
     console.error('[AUTH] Internal login error:', err);
@@ -99,42 +175,91 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
 });
 
 // ── USERS ──
-apiRouter.get('/users', async (_req: Request, res: Response) => {
+// Classement public : uniquement des champs d'affichage, aucun email
+apiRouter.get('/leaderboard', async (_req: Request, res: Response) => {
   try {
     const users = await getAllUsers();
-    res.json(Object.values(users));
+    const list = Object.values(users as Record<string, StoredUser>)
+      .map((u) => ({
+        uid: u.uid,
+        name: u.name,
+        avatar: u.avatar,
+        customPhoto: u.customPhoto || '',
+        photoURL: u.photoURL || '',
+        color: u.color,
+        xp: u.xp || 0,
+      }))
+      .sort((a, b) => b.xp - a.xp)
+      .slice(0, 10);
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch leaderboard' });
+  }
+});
+
+apiRouter.get('/users', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const users = await getAllUsers();
+    res.json(Object.values(users as Record<string, StoredUser>).map(publicUser));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch users' });
   }
 });
 
-apiRouter.get('/users/:uid', async (req: Request, res: Response) => {
+apiRouter.get('/users/:uid', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const uid = getParam(req.params.uid);
-    const user = await getUser(uid);
+    if (!isSelfOrAdmin(req, uid)) {
+      return res.status(403).json({ error: "Tu ne peux consulter que ton propre profil." });
+    }
+    const user = (await getUser(uid)) as StoredUser | null;
     if (!user) return res.status(404).json({ error: 'User not found' });
-    res.json(user);
+    res.json(publicUser(user));
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch user' });
   }
 });
 
-apiRouter.put('/users/:uid', async (req: Request, res: Response) => {
+apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const uid = getParam(req.params.uid);
-    const updated = await saveUser({
-      ...req.body,
+    if (!isSelfOrAdmin(req, uid)) {
+      return res.status(403).json({ error: "Tu ne peux modifier que ton propre profil." });
+    }
+    const existing = (await getUser(uid)) as StoredUser | null;
+    if (!existing) return res.status(404).json({ error: 'User not found' });
+    const body = { ...(req.body || {}) };
+    // Champs jamais modifiables par le client
+    delete body.uid;
+    delete body.email;
+    delete body.isAdmin;
+    delete body.passwordHash;
+    if (typeof body.name === 'string') body.name = body.name.trim().slice(0, 40) || existing.name;
+    const merged: StoredUser = {
+      ...existing,
+      ...body,
       uid,
-    });
-    res.json(updated);
+      email: existing.email,
+      passwordHash: existing.passwordHash,
+      isAdmin: !!ADMIN_EMAIL && (existing.email || '').toLowerCase() === ADMIN_EMAIL,
+    };
+    await saveUser(merged as UserProfile);
+    res.json(publicUser(merged));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update user' });
   }
 });
 
-apiRouter.delete('/users/:uid', async (req: Request, res: Response) => {
+apiRouter.delete('/users/:uid', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const uid = getParam(req.params.uid);
+    if (req.auth && uid === req.auth.uid) {
+      return res.status(400).json({ error: 'Impossible de supprimer ton propre compte.' });
+    }
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (target && ADMIN_EMAIL && (target.email || '').toLowerCase() === ADMIN_EMAIL) {
+      return res.status(400).json({ error: 'Impossible de supprimer le compte administrateur.' });
+    }
     const ok = await deleteUser(uid);
     res.json({ success: ok });
   } catch (err) {
@@ -142,29 +267,54 @@ apiRouter.delete('/users/:uid', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/users/:uid/upload-photo', upload.single('photo'), async (req: Request, res: Response) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'No photo file provided' });
+apiRouter.post(
+  '/users/:uid/upload-photo',
+  requireAuth,
+  upload.single('photo'),
+  async (req: AuthedRequest, res: Response) => {
+    try {
+      const uid = getParam(req.params.uid);
+      if (!isSelfOrAdmin(req, uid)) {
+        return res.status(403).json({ error: "Tu ne peux changer que ta propre photo." });
+      }
+      if (!req.file) {
+        return res.status(400).json({ error: 'No photo file provided' });
+      }
+      const detected = detectImageType(req.file.buffer);
+      if (!detected) {
+        return res.status(400).json({
+          error: 'Fichier refusé : envoie une vraie image (JPEG, PNG, WebP ou GIF).',
+        });
+      }
+      const filename = `avatar_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${detected.ext}`;
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+      await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), req.file.buffer);
+      const photoUrl = `/api/uploads/${filename}`;
+      const user = (await getUser(uid)) as StoredUser | null;
+      if (user) {
+        user.customPhoto = photoUrl;
+        await saveUser(user as UserProfile);
+      }
+      res.json({ photoUrl });
+    } catch (err) {
+      res.status(500).json({ error: 'Photo upload failed' });
     }
-    const photoUrl = `/api/uploads/${req.file.filename}`;
-    const uid = getParam(req.params.uid);
-    const user = await getUser(uid);
-    if (user) {
-      user.customPhoto = photoUrl;
-      await saveUser(user);
-    }
-    res.json({ photoUrl });
-  } catch (err) {
-    res.status(500).json({ error: 'Photo upload failed' });
   }
-});
+);
 
 // ── ROOMS & SERVER-SENT EVENTS (SSE) ──
+// Création/join/réponses restent ouverts aux invités (étape 2 : intégrité).
+// La suppression exige le jeton d'hôte remis à la création, ou un admin.
+function hashHostToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
 apiRouter.get('/rooms', async (_req: Request, res: Response) => {
   try {
     const rooms = await getAllRooms();
-    res.json(rooms);
+    const safe: Record<string, Room> = {};
+    for (const [code, room] of Object.entries(rooms)) safe[code] = sanitizeRoom(room);
+    res.json(safe);
   } catch (err) {
     res.status(500).json({ error: 'Failed to get rooms' });
   }
@@ -175,7 +325,7 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
     const code = getParam(req.params.code);
     const room = await getRoom(code);
     if (!room) return res.status(404).json({ error: 'Room not found' });
-    res.json(room);
+    res.json(sanitizeRoom(room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to get room' });
   }
@@ -183,13 +333,23 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
 
 apiRouter.post('/rooms', async (req: Request, res: Response) => {
   try {
-    const { code, room } = req.body;
-    if (!code || !room) {
+    const { code, room } = req.body || {};
+    if (!code || !room || typeof code !== 'string' || code.length > 12) {
       return res.status(400).json({ error: 'Code and room data required' });
     }
-    const saved = await saveRoom(code, room);
-    broadcastToRoom(code, 'room:update', saved);
-    res.json(saved);
+    if (!rateLimit(`room-create:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de salles créées. Réessaie plus tard.' });
+    }
+    const normalized = code.toUpperCase();
+    const existing = await getRoom(normalized);
+    if (existing) {
+      return res.status(409).json({ error: 'Room already exists' });
+    }
+    const hostToken = crypto.randomBytes(24).toString('base64url');
+    const toSave: Room = { ...room, hostTokenHash: hashHostToken(hostToken) };
+    const saved = await saveRoom(normalized, toSave);
+    broadcastToRoom(normalized, 'room:update', saved);
+    res.json({ room: sanitizeRoom(saved), hostToken });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create room' });
   }
@@ -199,21 +359,38 @@ apiRouter.put('/rooms/:code', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
     const existing = await getRoom(code);
+    if (!existing) {
+      return res.status(404).json({ error: 'Room not found' });
+    }
+    const body = { ...(req.body || {}) };
+    delete body.hostTokenHash;
     const updatedRoom: Room = {
-      ...(existing || {}),
-      ...req.body,
+      ...existing,
+      ...body,
+      hostTokenHash: existing.hostTokenHash,
     };
     await saveRoom(code, updatedRoom);
     broadcastToRoom(code, 'room:update', updatedRoom);
-    res.json(updatedRoom);
+    res.json(sanitizeRoom(updatedRoom));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update room' });
   }
 });
 
-apiRouter.delete('/rooms/:code', async (req: Request, res: Response) => {
+apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
+    const room = await getRoom(code);
+    if (!room) return res.json({ success: false });
+    const hostToken = String(req.headers['x-host-token'] || '');
+    const isHost =
+      !!hostToken && !!room.hostTokenHash && safeEqualString(hashHostToken(hostToken), room.hostTokenHash);
+    const isAdmin = !!req.auth?.isAdmin;
+    if (!isHost && !isAdmin) {
+      return res.status(403).json({
+        error: "Seul l'hôte de la salle (ou l'administrateur) peut la fermer.",
+      });
+    }
     const ok = await deleteRoom(code);
     broadcastToRoom(code, 'room:deleted', { code });
     res.json({ success: ok });
@@ -238,7 +415,7 @@ apiRouter.post('/rooms/:code/join', async (req: Request, res: Response) => {
     await saveRoom(code, room);
     broadcastToRoom(code, 'room:update', room);
     broadcastToRoom(code, 'player:joined', { player });
-    res.json(room);
+    res.json(sanitizeRoom(room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to join room' });
   }
@@ -260,7 +437,7 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
 
     await saveRoom(code, room);
     broadcastToRoom(code, 'room:update', room);
-    res.json({ success: true, room });
+    res.json({ success: true, room: sanitizeRoom(room) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record answer' });
   }
@@ -293,29 +470,47 @@ apiRouter.get('/rooms/:code/stream', async (req: Request, res: Response) => {
 });
 
 // ── SAVED GAMES ──
-apiRouter.get('/saved', async (_req: Request, res: Response) => {
+// Réservées aux comptes connectés : chaque partie appartient à son créateur.
+apiRouter.get('/saved', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const saved = await getAllSavedGames();
-    res.json(Object.values(saved));
+    const list = Object.values(saved).filter(
+      (g) => req.auth!.isAdmin || g.ownerUid === req.auth!.uid
+    );
+    res.json(list);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch saved games' });
   }
 });
 
-apiRouter.post('/saved', async (req: Request, res: Response) => {
+apiRouter.post('/saved', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const game = req.body;
     if (!game || !game.id) return res.status(400).json({ error: 'Invalid game data' });
-    const saved = await saveSavedGame(game.id, game);
+    const existing = (await getAllSavedGames())[game.id];
+    if (existing && existing.ownerUid && existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
+      return res.status(403).json({ error: "Cette partie appartient à un autre joueur." });
+    }
+    const toSave = {
+      ...game,
+      ownerUid: existing?.ownerUid || req.auth!.uid,
+    };
+    const saved = await saveSavedGame(game.id, toSave);
     res.json(saved);
   } catch (err) {
     res.status(500).json({ error: 'Failed to save game' });
   }
 });
 
-apiRouter.delete('/saved/:id', async (req: Request, res: Response) => {
+apiRouter.delete('/saved/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const id = getParam(req.params.id);
+    const existing = (await getAllSavedGames())[id];
+    if (!existing) return res.json({ success: false });
+    const isOwner = existing.ownerUid && existing.ownerUid === req.auth!.uid;
+    if (!isOwner && !req.auth!.isAdmin) {
+      return res.status(403).json({ error: "Seul le créateur de cette partie peut la supprimer." });
+    }
     const ok = await deleteSavedGame(id);
     res.json({ success: ok });
   } catch (err) {
@@ -342,7 +537,7 @@ apiRouter.get('/config/prompts', async (_req: Request, res: Response) => {
   }
 });
 
-apiRouter.put('/config', async (req: Request, res: Response) => {
+apiRouter.put('/config', requireAdmin, async (req: Request, res: Response) => {
   try {
     const updated = await saveAppConfig(req.body);
     res.json(updated);
@@ -351,11 +546,14 @@ apiRouter.put('/config', async (req: Request, res: Response) => {
   }
 });
 
-// ── DEEZER MUSIC SEARCH PROXY (NO JSONP BUG) ──
+// ── DEEZER MUSIC SEARCH PROXY ──
 apiRouter.get('/music/search', async (req: Request, res: Response) => {
   try {
-    const q = req.query.q as string;
+    const q = String(req.query.q || '').slice(0, 120);
     if (!q) return res.json({ data: [] });
+    if (!rateLimit(`music:${clientIp(req)}`, 60, 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de recherches. Réessaie dans une minute.' });
+    }
     const targetUrl = `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=15`;
     const resp = await fetch(targetUrl);
     if (!resp.ok) {
@@ -370,17 +568,42 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
 });
 
 // ── CLAUDE / ANTHROPIC AI GENERATION PROXY ──
-apiRouter.post('/claude', async (req: Request, res: Response) => {
+// Compte connecté requis, modèle et taille imposés par le serveur.
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-4-6';
+const CLAUDE_MAX_TOKENS = 4000;
+
+apiRouter.post('/claude', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const apiKey = process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY;
-
     if (!apiKey) {
       return res.status(400).json({
         error: "Clé ANTHROPIC_API_KEY non configurée. Définissez-la dans votre fichier .env pour activer la génération IA.",
       });
     }
+    if (!rateLimit(`claude:${req.auth!.uid}`, 30, 60 * 60 * 1000)) {
+      return res.status(429).json({
+        error: "Limite de génération IA atteinte pour cette heure. Réessaie plus tard.",
+      });
+    }
 
-    // Appel direct sécurisé à l'API Anthropic
+    const body = req.body || {};
+    const messages = Array.isArray(body.messages) ? body.messages : null;
+    if (!messages || messages.length === 0 || messages.length > 4) {
+      return res.status(400).json({ error: 'Requête IA invalide.' });
+    }
+    for (const m of messages) {
+      if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string' || m.content.length > 20000) {
+        return res.status(400).json({ error: 'Requête IA invalide.' });
+      }
+    }
+    const system = typeof body.system === 'string' ? body.system.slice(0, 4000) : undefined;
+    const maxTokens = Math.min(
+      Math.max(1, Number(body.max_tokens) || 1000),
+      CLAUDE_MAX_TOKENS
+    );
+    const temperature =
+      typeof body.temperature === 'number' ? Math.min(1, Math.max(0, body.temperature)) : undefined;
+
     const upstream = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -388,14 +611,21 @@ apiRouter.post('/claude', async (req: Request, res: Response) => {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
       },
-      body: JSON.stringify(req.body),
+      body: JSON.stringify({
+        model: CLAUDE_MODEL,
+        max_tokens: maxTokens,
+        ...(temperature !== undefined ? { temperature } : {}),
+        ...(system ? { system } : {}),
+        messages,
+      }),
     });
 
     const data = await upstream.json();
     return res.status(upstream.status).json(data);
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Échec de la communication avec l'API Anthropic";
     console.error('[CLAUDE] Generation proxy error:', err);
-    res.status(500).json({ error: err.message || 'Échec de la communication avec l\'API Anthropic' });
+    res.status(500).json({ error: message });
   }
 });
 
@@ -404,9 +634,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', time: Date.now() });
 });
 
-// ── API 404 CATCH-ALL (Guarantees JSON response, avoids HTML fallback) ──
+// ── API 404 CATCH-ALL ──
 apiRouter.use((_req: Request, res: Response) => {
   res.status(404).json({ error: 'Endpoint not found' });
 });
-
-
