@@ -12,8 +12,11 @@ services:
       - NODE_ENV=production
       - DATA_DIR=/app/data
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - ADMIN_EMAIL=${ADMIN_EMAIL:-xavier.piza2@gmail.com}
-      - VITE_ADMIN_EMAIL=${VITE_ADMIN_EMAIL:-xavier.piza2@gmail.com}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-4-6}
     volumes:
       - ./data:/app/data
     healthcheck:
