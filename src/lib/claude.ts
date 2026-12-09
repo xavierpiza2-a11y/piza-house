@@ -43,6 +43,8 @@ Réponds UNIQUEMENT avec ce JSON :
 {"globalComment":"phrase","playerComments":{playerIds}}`,
 };
 
+let lastClaudeError = '';
+
 export async function callClaude(prompt: string, options: { system?: string; max_tokens?: number; temperature?: number } = {}) {
   const {
     system = `Tu es Xav, le présentateur légendaire et hilarant d'une soirée jeux en famille.
@@ -69,6 +71,7 @@ Chaque commentaire est UNIQUE. Réponds TOUJOURS en JSON valide uniquement, sans
     const data = await r.json();
     if (data.error) {
       console.error('Claude API error:', data.error);
+      lastClaudeError = typeof data.error === 'string' ? data.error : (data.error.message || '');
       return null;
     }
     const text = data.content?.find((c: any) => c.type === 'text')?.text || '';
@@ -164,7 +167,7 @@ Génère exactement ${count} objets.`;
   if (!Array.isArray(result) || !result.length) {
     // Banque locale de secours pour les modes quiz : la soirée continue sans IA
     if (isQuizLike) return fallbackQuestions(count, seen);
-    throw new Error('Réponse invalide de l\'IA');
+    throw new Error(lastClaudeError ? `Génération IA impossible : ${lastClaudeError}` : 'Réponse invalide de l\'IA, réessaie.');
   }
 
   const seenSet = new Set(seen.map((t) => t.toLowerCase().trim()));
