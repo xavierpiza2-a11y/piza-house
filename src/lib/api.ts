@@ -1,9 +1,5 @@
 import { AppConfig, Room, SavedGame, UserProfile } from '../types';
 
-export const ADMIN_EMAIL = (
-  (import.meta as any).env?.VITE_ADMIN_EMAIL ||
-  'xavier.piza2@gmail.com'
-).toLowerCase().trim();
 export const USERS_REF = 'users';
 export const CONFIG_REF = 'app/config';
 export const STATS_REF = 'app/stats';
@@ -57,11 +53,11 @@ export function onAuthStateChanged(cb: (user: AuthUser | null) => void): () => v
   };
 }
 
-export async function loginWithEmail(email: string, name?: string, avatar?: string): Promise<UserProfile> {
-  const res = await fetch(`${API_BASE}/auth/login`, {
+export async function loginWithEmail(email: string, password: string, name?: string, avatar?: string): Promise<UserProfile> {
+  const res = await apiFetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, name, avatar }),
+    body: JSON.stringify({ email, password, name, avatar }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -81,6 +77,28 @@ export async function loginWithEmail(email: string, name?: string, avatar?: stri
 
 export async function logoutUser(): Promise<void> {
   setAuthCurrentUser(null);
+}
+
+// ── Appels API authentifiés ──
+export function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = lsGet<string>('piza_auth_token');
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
+
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const headers = authHeaders((init.headers as Record<string, string>) || {});
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && lsGet<string>('piza_auth_token') && !url.includes('/auth/login')) {
+    // Session expirée ou invalide : on repasse en invité proprement
+    setAuthCurrentUser(null);
+  }
+  return res;
+}
+
+export async function getLeaderboard(): Promise<UserProfile[]> {
+  const res = await apiFetch(`${API_BASE}/leaderboard`);
+  if (!res.ok) return [];
+  return (await res.json()) as UserProfile[];
 }
 
 // ── LOCAL STORAGE HELPERS ──
@@ -113,13 +131,13 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
 
     // /rooms or /rooms/:code
     if (clean === 'rooms') {
-      const res = await fetch(`${API_BASE}/rooms`);
+      const res = await apiFetch(`${API_BASE}/rooms`);
       return res.ok ? await res.json() : null;
     }
     if (clean.startsWith('rooms/')) {
       const parts = clean.split('/');
       const code = parts[1];
-      const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`);
+      const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`);
       if (!res.ok) return null;
       const room = await res.json();
       if (parts.length === 2) return room as T;
@@ -133,7 +151,7 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
 
     // /users or /users/:uid
     if (clean === 'users') {
-      const res = await fetch(`${API_BASE}/users`);
+      const res = await apiFetch(`${API_BASE}/users`);
       if (!res.ok) return null;
       const arr = await res.json();
       const map: Record<string, UserProfile> = {};
@@ -147,13 +165,13 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
     if (clean.startsWith('users/')) {
       const parts = clean.split('/');
       const uid = parts[1];
-      const res = await fetch(`${API_BASE}/users/${encodeURIComponent(uid)}`);
+      const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`);
       return res.ok ? await res.json() : null;
     }
 
     // /app/saved
     if (clean.startsWith('app/saved')) {
-      const res = await fetch(`${API_BASE}/saved`);
+      const res = await apiFetch(`${API_BASE}/saved`);
       if (!res.ok) return null;
       const arr = await res.json();
       const map: Record<string, SavedGame> = {};
@@ -167,7 +185,7 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
 
     // /app/config and nested paths (e.g. app/config/prompts or app/config/prompts/quiz)
     if (clean === 'app/config' || clean.startsWith('app/config/')) {
-      const res = await fetch(`${API_BASE}/config`);
+      const res = await apiFetch(`${API_BASE}/config`);
       if (!res.ok) return null;
       const full = await res.json();
       if (clean === 'app/config') {
@@ -182,7 +200,7 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
     }
 
     // General fallback
-    const res = await fetch(`${API_BASE}/${clean}`);
+    const res = await apiFetch(`${API_BASE}/${clean}`);
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return null;
@@ -204,17 +222,22 @@ export async function dbSet(path: string, value: any): Promise<void> {
 
       // Exact room root update: rooms/CODE
       if (parts.length === 2) {
-        // Try update, if 404 create
-        const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(value),
-        });
-        if (res.status === 404) {
-          await fetch(`${API_BASE}/rooms`, {
+        const existing = await dbGet<Room>(`rooms/${code}`);
+        if (!existing) {
+          const res = await apiFetch(`${API_BASE}/rooms`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ code, room: value }),
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (data.hostToken) lsSet(`piza_host_token_${code.toUpperCase()}`, data.hostToken);
+          }
+        } else {
+          await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(value),
           });
         }
         return;
@@ -222,7 +245,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
 
       // SFX trigger: rooms/CODE/sfxTrigger
       if (parts[2] === 'sfxTrigger') {
-        await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/sfx`, {
+        await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/sfx`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(value),
@@ -234,7 +257,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
       if (parts[2] === 'answers' && parts.length >= 5) {
         const round = Number(parts[3]);
         const playerId = parts[4];
-        await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/answer`, {
+        await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/answer`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId, round, answer: value }),
@@ -251,7 +274,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
           target = target[parts[i]];
         }
         target[parts[parts.length - 1]] = value;
-        await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+        await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(current),
@@ -265,7 +288,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
       const parts = clean.split('/');
       const uid = parts[1];
       if (parts.length === 2) {
-        await fetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
+        await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(value),
@@ -279,7 +302,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
             target = target[parts[i]];
           }
           target[parts[parts.length - 1]] = value;
-          await fetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
+          await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(user),
@@ -291,7 +314,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
 
     // /app/saved/:id
     if (clean.startsWith('app/saved/')) {
-      await fetch(`${API_BASE}/saved`, {
+      await apiFetch(`${API_BASE}/saved`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(value),
@@ -315,7 +338,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
       } else {
         payload = { config: { [parts[2]]: value } };
       }
-      await fetch(`${API_BASE}/config`, {
+      await apiFetch(`${API_BASE}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -332,22 +355,27 @@ export async function dbRemove(path: string): Promise<void> {
     const clean = path.replace(/^\//, '');
     if (clean.startsWith('rooms/')) {
       const code = clean.split('/')[1];
-      await fetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, { method: 'DELETE' });
+      const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+      await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+        method: 'DELETE',
+        headers: hostToken ? { 'x-host-token': hostToken } : {},
+      });
+      lsDel(`piza_host_token_${code.toUpperCase()}`);
       return;
     }
     if (clean.startsWith('users/')) {
       const uid = clean.split('/')[1];
-      await fetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+      await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, { method: 'DELETE' });
       return;
     }
     if (clean.startsWith('app/saved/')) {
       const id = clean.split('/')[2];
-      await fetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
       return;
     }
     if (clean.startsWith('app/config/prompts/')) {
       const game = clean.split('/')[3];
-      await fetch(`${API_BASE}/config`, {
+      await apiFetch(`${API_BASE}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompts: { [game]: null } }),
@@ -434,7 +462,7 @@ export async function uploadUserPhoto(uid: string, file: File): Promise<string> 
   const formData = new FormData();
   formData.append('photo', file);
 
-  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(uid)}/upload-photo`, {
+  const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}/upload-photo`, {
     method: 'POST',
     body: formData,
   });

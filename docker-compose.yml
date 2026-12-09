@@ -4,6 +4,11 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: piza-house
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
     restart: unless-stopped
     ports:
       - "127.0.0.1:5640:5640"
@@ -12,8 +17,11 @@ services:
       - NODE_ENV=production
       - DATA_DIR=/app/data
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - ADMIN_EMAIL=${ADMIN_EMAIL:-xavier.piza2@gmail.com}
-      - VITE_ADMIN_EMAIL=${VITE_ADMIN_EMAIL:-xavier.piza2@gmail.com}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-4-6}
     volumes:
       - ./data:/app/data
     healthcheck:

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ADMIN_EMAIL,
   AuthUser,
   CONFIG_REF,
   dbGet,
@@ -14,7 +13,6 @@ import {
   lsSet,
   onAuthStateChanged,
   SAVED_REF,
-  STATS_REF,
   USERS_REF,
 } from './lib/api';
 import { AuthModal } from './components/AuthModal';
@@ -128,51 +126,18 @@ export const App: React.FC = () => {
     const unsub = onAuthStateChanged(async (user) => {
       if (user) {
         setCurrentUser(user);
+        // Le serveur est la source de vérité (profil + isAdmin)
         const existing = await dbGet<UserProfile>(`${USERS_REF}/${user.uid}`);
-        const userEmail = (user.email || '').toLowerCase().trim();
-        const isAdmin = userEmail === ADMIN_EMAIL.toLowerCase().trim();
-
-        if (!existing) {
-          const newProfile: UserProfile = {
-            uid: user.uid,
-            email: userEmail,
-            name: user.displayName || userEmail.split('@')[0] || 'Joueur',
-            photoURL: user.photoURL || '',
-            customPhoto: '',
-            color: isAdmin ? '#F5C518' : randomColor(),
-            avatar: 'avatar_rockstar',
-            isAdmin,
-            xp: 0,
-            stars: 50,
-            unlockedAvatars: ['avatar_rockstar'],
-            badges: [],
-            stats: { games: 0, correct: 0, answered: 0, best: 0 },
-          };
-          await dbSet(`${USERS_REF}/${user.uid}`, newProfile);
-          setProfile(newProfile);
-        } else {
-          if (existing.isAdmin !== isAdmin) {
-            existing.isAdmin = isAdmin;
-            await dbSet(`${USERS_REF}/${user.uid}/isAdmin`, isAdmin);
-          }
-          if (existing.xp === undefined) {
-            existing.xp = 0;
-            await dbSet(`${USERS_REF}/${user.uid}/xp`, 0);
-          }
-          if (existing.stars === undefined) {
-            existing.stars = 0;
-            await dbSet(`${USERS_REF}/${user.uid}/stars`, 0);
-          }
-          if (!existing.badges) {
-            existing.badges = [];
-            await dbSet(`${USERS_REF}/${user.uid}/badges`, []);
-          }
+        if (existing) {
+          existing.xp = existing.xp ?? 0;
+          existing.stars = existing.stars ?? 0;
+          existing.badges = existing.badges ?? [];
           setProfile(existing);
+        } else {
+          // Session locale sans profil serveur valide : repasser en invité
+          setCurrentUser(null);
+          setProfile(null);
         }
-        await dbSet(`${STATS_REF}/lastLogin`, {
-          name: existing?.name || user.displayName || 'Utilisateur',
-          at: ts(),
-        });
       } else {
         setCurrentUser(null);
         setProfile(null);
@@ -943,7 +908,7 @@ export const App: React.FC = () => {
       );
     }
 
-    // Admin Screen (Restricted strictly to configured ADMIN_EMAIL)
+    // Admin Screen (réservé au compte administrateur, vérifié côté serveur)
     if (screen === 'admin') {
       if (!profile?.isAdmin) {
         return null;

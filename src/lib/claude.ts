@@ -1,5 +1,6 @@
 import { FUNNY_EMOJIS, randItem, ts } from './constants';
 import { GameType, Question } from '../types';
+import { apiFetch } from './api';
 
 export const DEFAULT_PROMPTS = {
   interlude: `[SEED:{seed}] Manche {round} terminée. Bonne réponse : "{answer}".
@@ -52,14 +53,13 @@ Chaque commentaire est UNIQUE. Réponds TOUJOURS en JSON valide uniquement, sans
 
   try {
     const requestPayload = {
-      model: 'claude-sonnet-4-6',
       max_tokens,
       temperature,
       system,
       messages: [{ role: 'user', content: prompt }],
     };
 
-    const r = await fetch('/api/claude', {
+    const r = await apiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestPayload),
