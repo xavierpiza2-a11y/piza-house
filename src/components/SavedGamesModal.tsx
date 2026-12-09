@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { dbGet, dbRemove, duplicatePack, getAuthCurrentUser, renamePack, SAVED_REF } from '../lib/api';
+import { dbGet, dbRemove, duplicatePack, ensureAuthCurrentUser, renamePack, SAVED_REF } from '../lib/api';
 import { GAMES, fmtDate } from '../lib/constants';
 import { normalizeGameType, SavedGame } from '../types';
 
@@ -13,6 +13,7 @@ interface SavedGamesModalProps {
 export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClose, onLoadGame, onReplayGame }) => {
   const [games, setGames] = useState<SavedGame[]>([]);
   const [loading, setLoading] = useState(false);
+  const [authed, setAuthed] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -22,6 +23,7 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
 
   const loadList = async () => {
     setLoading(true);
+    setAuthed(!!(await ensureAuthCurrentUser()));
     const data = await dbGet<Record<string, SavedGame>>(SAVED_REF);
     if (!data) {
       setGames([]);
@@ -65,7 +67,7 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
           <div className="text-center py-6">
             <span className="spin-icon">⏳</span>
           </div>
-        ) : !getAuthCurrentUser() ? (
+        ) : authed === false ? (
           <div className="text-center text-white/70 py-6 font-bold">
             Connecte-toi avec ton compte pour retrouver tes parties enregistrées.
           </div>

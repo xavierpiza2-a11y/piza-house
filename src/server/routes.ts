@@ -177,6 +177,21 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
   }
 });
 
+// Session courante : permet au client de valider/restaurer son profil
+// à partir du seul jeton (localStorage partiel, autre origine, etc.)
+apiRouter.get('/auth/me', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const user = (await getUser(req.auth!.uid)) as StoredUser | null;
+    if (!user) {
+      return res.status(401).json({ error: 'Session invalide, reconnecte-toi.' });
+    }
+    res.json({ user: publicUser(user) });
+  } catch (err) {
+    console.error('[AUTH] /auth/me error:', err);
+    res.status(500).json({ error: 'Échec de vérification de session' });
+  }
+});
+
 // ── USERS ──
 // Classement public : uniquement des champs d'affichage, aucun email
 apiRouter.get('/leaderboard', async (_req: Request, res: Response) => {

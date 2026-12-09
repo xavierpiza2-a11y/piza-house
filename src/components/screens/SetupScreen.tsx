@@ -4,7 +4,7 @@ import { GAMES, ts } from '../../lib/constants';
 import { generatePack } from '../../lib/packGeneration';
 import { isArcadeType } from '../../lib/arcade';
 import { extractDeezerTrackId } from '../../lib/deezer';
-import { getAuthCurrentUser } from '../../lib/api';
+import { ensureAuthCurrentUser } from '../../lib/api';
 
 interface SetupScreenProps {
   gameType: GameType;
@@ -54,7 +54,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
   const handleAiGenerate = async (launchAfter: boolean) => {
     if (!theme.trim()) return;
-    if (!getAuthCurrentUser()) {
+    if (!(await ensureAuthCurrentUser())) {
       alert("Connecte-toi avec ton compte pour générer et enregistrer un pack. En invité, tu peux créer tes manches à la main.");
       return;
     }
@@ -91,7 +91,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   const handleSave = async () => {
-    if (!getAuthCurrentUser()) {
+    if (!(await ensureAuthCurrentUser())) {
       alert('Connecte-toi avec ton compte pour enregistrer cette partie et la retrouver plus tard.');
       return;
     }

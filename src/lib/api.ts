@@ -48,9 +48,53 @@ export function setAuthCurrentUser(user: AuthUser | null): void {
 export function onAuthStateChanged(cb: (user: AuthUser | null) => void): () => void {
   authListeners.add(cb);
   cb(getAuthCurrentUser());
+  // Restauration async : si un jeton existe, on resynchronise le profil
+  // depuis le serveur (les listeners seront notifiés par setAuthCurrentUser).
+  void ensureAuthCurrentUser();
   return () => {
     authListeners.delete(cb);
   };
+}
+
+let ensureAuthPromise: Promise<AuthUser | null> | null = null;
+
+// Vérification fiable de la session : le cache local (currentUser /
+// localStorage) peut être absent ou périmé alors que le jeton est valide
+// (autre origine prod/test, nettoyage partiel…). On ne conclut
+// « non connecté » que sans jeton, ou sur un 401 confirmé par /auth/me.
+// En cas d'erreur réseau/serveur, on garde le profil en cache.
+export function ensureAuthCurrentUser(): Promise<AuthUser | null> {
+  if (ensureAuthPromise) return ensureAuthPromise;
+  ensureAuthPromise = (async () => {
+    const token = lsGet<string>('piza_auth_token');
+    if (!token) {
+      if (getAuthCurrentUser()) setAuthCurrentUser(null);
+      return null;
+    }
+    try {
+      const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+      if (res.status === 401) {
+        setAuthCurrentUser(null);
+        return null;
+      }
+      if (!res.ok) return getAuthCurrentUser();
+      const data = await res.json();
+      const authUser: AuthUser = {
+        uid: data.user.uid,
+        email: data.user.email,
+        displayName: data.user.name,
+        photoURL: data.user.photoURL,
+      };
+      setAuthCurrentUser(authUser);
+      return authUser;
+    } catch {
+      return getAuthCurrentUser();
+    }
+  })();
+  void ensureAuthPromise.finally(() => {
+    ensureAuthPromise = null;
+  });
+  return ensureAuthPromise;
 }
 
 export async function loginWithEmail(email: string, password: string, name?: string, avatar?: string): Promise<UserProfile> {
@@ -87,12 +131,9 @@ export function authHeaders(extra: Record<string, string> = {}): Record<string, 
 
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const headers = authHeaders((init.headers as Record<string, string>) || {});
-  const res = await fetch(url, { ...init, headers });
-  if (res.status === 401 && lsGet<string>('piza_auth_token') && !url.includes('/auth/login')) {
-    // Session expirée ou invalide : on repasse en invité proprement
-    setAuthCurrentUser(null);
-  }
-  return res;
+  // Un 401 sur un endpoint quelconque ne déconnecte plus silencieusement :
+  // seule la vérification /auth/me (ensureAuthCurrentUser) tranche.
+  return fetch(url, { ...init, headers });
 }
 
 export async function getLeaderboard(): Promise<UserProfile[]> {
