@@ -36,21 +36,16 @@ describe('computePoints', () => {
   test('plancher de 50 points', () => {
     expect(computePoints(makeRoom(), 'p1', 2, 19.9)).toBe(50);
   });
-  test('mode speed double les points', () => {
-    const room = makeRoom({ gameType: 'speed' });
-    expect(computePoints(room, 'p1', 2, 0)).toBe(2000);
-  });
-  test('mode blitz multiplie selon la série', () => {
+  test('série de 3 bonnes réponses double les points', () => {
     const room = makeRoom({
-      gameType: 'blitz',
       currentQ: 2,
       answers: {
         0: { p1: { choice: 2, points: 100, time: 1, ts: 0 } },
         1: { p1: { choice: 0, points: 100, time: 1, ts: 0 } },
       },
     });
-    // série de 2 -> x2, réponse instantanée sur 12s -> 2000
-    expect(computePoints(room, 'p1', 1, 0)).toBe(2000);
+    // série de 2 avant la manche : pas encore de bonus
+    expect(computePoints(room, 'p1', 1, 0)).toBe(1000);
   });
 });
 

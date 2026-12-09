@@ -1,4 +1,11 @@
-export type GameType = 'blindtest' | 'quiz' | 'speed' | 'survie' | 'intrus' | 'blitz';
+export type GameType = 'blindtest' | 'quiz' | 'catch' | 'frenzy' | 'memory' | 'reflex';
+
+// Anciens modes retirés (parties enregistrées/salles héritées)
+export const LEGACY_GAME_TYPES = ['speed', 'survie', 'intrus', 'blitz'];
+export function normalizeGameType(t?: string): GameType {
+  if (t === 'blindtest' || t === 'catch' || t === 'frenzy' || t === 'memory' || t === 'reflex') return t;
+  return 'quiz';
+}
 
 export interface Question {
   id: number | string;
@@ -53,6 +60,12 @@ export interface Room {
   pausedAt?: number | null;
   hostConnected?: boolean;
   rematchCount?: number;
+  // Mini-jeux arcade : graine serveur, événements validés côté serveur
+  arcade?: { seed: number; events?: Record<string, Record<string, { points: number; count: number; lastAt: number; combo: number }>> };
+  // Pack de la bibliothèque rejoué (enregistrement du meilleur score)
+  packId?: string;
+  packOwnerUid?: string;
+  packRecorded?: boolean;
   // Interne serveur uniquement : jamais renvoyé aux clients
   hostTokenHash?: string;
   sfxTrigger?: {
@@ -137,6 +150,16 @@ export interface SavedGame {
   count: number;
   savedAt: number;
   questions?: Question[];
+  // Bibliothèque de packs générés/enregistrés, rejouables
+  theme?: string;
+  difficulty?: string;
+  source?: 'generated' | 'manual';
+  verified?: number;
+  plays?: number;
+  bestScore?: number;
+  bestPlayer?: string;
+  lastPlayedAt?: number;
+  updatedAt?: number;
 }
 
 export interface SessionData {

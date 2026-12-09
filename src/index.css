@@ -2441,3 +2441,24 @@ textarea.inp {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Mini-jeux arcade ── */
+.arcade-area{position:relative;flex:1;margin:8px 12px;border-radius:24px;background:rgba(0,0,0,.28);overflow:hidden;min-height:52vh}
+.arcade-hint{position:absolute;top:10px;left:0;right:0;text-align:center;font-weight:900;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6);z-index:3;pointer-events:none}
+.arcade-feedback{text-align:center;font-weight:900;color:#ffd700;min-height:24px}
+.arcade-falling{position:absolute;font-size:44px;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+.arcade-plate{position:absolute;bottom:4%;font-size:64px;transform:translateX(-50%);pointer-events:none;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5))}
+.arcade-target{position:absolute;font-size:56px;background:transparent;border:none;cursor:pointer;padding:10px;line-height:1;filter:drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+.arcade-memory{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:56px 16px 20px}
+.memory-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;width:min(92vw,380px)}
+.memory-pad{font-size:52px;padding:22px 0;border-radius:22px;border:3px solid rgba(255,255,255,.25);background:rgba(255,255,255,.12);cursor:pointer;transition:transform .12s,background .12s}
+.memory-pad.lit{background:#ffd700;transform:scale(1.12)}
+.memory-pad:disabled{opacity:.85}
+.memory-progress{display:flex;gap:8px}
+.memory-progress span{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.3)}
+.memory-progress span.done{background:#ffd700}
+.arcade-reflex{flex:1;margin:8px 12px;border-radius:24px;border:none;font-size:clamp(30px,9vw,54px);font-weight:900;color:#fff;cursor:pointer;min-height:52vh}
+.arcade-reflex.red{background:linear-gradient(160deg,#b91c1c,#7f1d1d)}
+.arcade-reflex.green{background:linear-gradient(160deg,#16a34a,#14532d)}
+.arcade-reflex.done{background:rgba(0,0,0,.35)}
+.pack-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}

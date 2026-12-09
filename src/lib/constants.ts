@@ -24,10 +24,10 @@ export const FUNNY_EMOJIS = ['🤣','😭','🎯','🔥','💀','🤯','👻','�
 export const GAMES: Record<GameType, GameDefinition> = {
   blindtest: { id: 'blindtest', name: 'Blind Test', emoji: '🎤', hostPlays: false, timer: 20 },
   quiz: { id: 'quiz', name: 'Quiz Culture G.', emoji: '💡', hostPlays: true, timer: 20 },
-  speed: { id: 'speed', name: 'Chrono Éclair', emoji: '⚡', hostPlays: true, timer: 5, tag: '⚡ SPEED' },
-  survie: { id: 'survie', name: 'Mort Subite', emoji: '🔥', hostPlays: true, timer: 15, tag: '🔥 SURVIE' },
-  intrus: { id: 'intrus', name: "L'Intrus", emoji: '🎭', hostPlays: true, timer: 20, tag: '🎭 PIÈGE' },
-  blitz: { id: 'blitz', name: 'Combo Blitz', emoji: '💥', hostPlays: true, timer: 12, tag: '💥 BLITZ' },
+  catch: { id: 'catch', name: 'Pizza Catch', emoji: '🍕', hostPlays: true, timer: 30, tag: '🍕 ARCADE' },
+  frenzy: { id: 'frenzy', name: 'Frénésie Pizza', emoji: '👆', hostPlays: true, timer: 30, tag: '👆 ARCADE' },
+  memory: { id: 'memory', name: 'Mémoire du Chef', emoji: '🧠', hostPlays: true, timer: 45, tag: '🧠 ARCADE' },
+  reflex: { id: 'reflex', name: 'Réflexe Éclair', emoji: '⚡', hostPlays: true, timer: 9, tag: '⚡ ARCADE' },
 };
 
 export const LEVEL_TITLES = [
@@ -217,19 +217,6 @@ export function getPlayerStreak(room: Room, playerId: string, uptoRound: number)
   return streak;
 }
 
-export function isEliminated(room: Room | null, playerId: string): boolean {
-  if (!room || room.gameType !== 'survie') return false;
-  for (let i = 0; i <= room.currentQ; i++) {
-    const q = room.questions?.[i];
-    const ans = room.answers?.[i]?.[playerId];
-    if (i < room.currentQ) {
-      if (!ans || !q || (q.answer >= 0 && ans.choice !== q.answer)) return true;
-    } else {
-      if (ans && q && q.answer >= 0 && ans.choice !== q.answer) return true;
-    }
-  }
-  return false;
-}
 
 export function ts(): number {
   return Date.now();

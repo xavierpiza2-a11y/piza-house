@@ -184,7 +184,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* Modes Arcade */}
       <div className="sect-title flex items-center justify-between">
-        <span>🕹️ Modes Arcade</span>
+        <span>🕹️ Mini-jeux Arcade</span>
         <span className="text-[10px] text-[#ffd700] font-black bg-[rgba(255,215,0,0.15)] py-0.5 px-2 rounded-md">
           4 OPTIONS
         </span>
@@ -193,45 +193,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('speed')}
+          onClick={() => onOpenHost('catch')}
         >
           <div className="game-btn-img-box">
-            <img src={modeSpeedImg} alt="Chrono Éclair" />
+            <img src={modeSpeedImg} alt="Pizza Catch" />
           </div>
-          <div className="game-btn-label">Chrono Éclair</div>
+          <div className="game-btn-label">Pizza Catch</div>
         </button>
 
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('survie')}
+          onClick={() => onOpenHost('frenzy')}
         >
           <div className="game-btn-img-box">
-            <img src={modeSurvieImg} alt="Mort Subite" />
+            <img src={modeSurvieImg} alt="Frénésie Pizza" />
           </div>
-          <div className="game-btn-label">Mort Subite</div>
+          <div className="game-btn-label">Frénésie Pizza</div>
         </button>
 
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('intrus')}
+          onClick={() => onOpenHost('memory')}
         >
           <div className="game-btn-img-box">
-            <img src={modeIntrusImg} alt="L'Intrus" />
+            <img src={modeIntrusImg} alt="Mémoire du Chef" />
           </div>
-          <div className="game-btn-label">L'Intrus</div>
+          <div className="game-btn-label">Mémoire du Chef</div>
         </button>
 
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('blitz')}
+          onClick={() => onOpenHost('reflex')}
         >
           <div className="game-btn-img-box">
-            <img src={modeBlitzImg} alt="Combo Blitz" />
+            <img src={modeBlitzImg} alt="Réflexe Éclair" />
           </div>
-          <div className="game-btn-label">Combo Blitz</div>
+          <div className="game-btn-label">Réflexe Éclair</div>
         </button>
       </div>
 

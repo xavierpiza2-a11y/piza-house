@@ -69,6 +69,9 @@ import { InterludeScreen } from './components/screens/InterludeScreen';
 import { FinalScoresScreen } from './components/screens/FinalScoresScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { TvScreen } from './components/screens/TvScreen';
+import { ArcadeGameScreen } from './components/screens/ArcadeGameScreen';
+import { isArcadeType } from './lib/arcade';
+import { normalizeGameType } from './types';
 import { DeezerTrack } from './lib/deezer';
 
 export const App: React.FC = () => {
@@ -497,7 +500,7 @@ export const App: React.FC = () => {
   };
 
   // Launch Host Game
-  const handleLaunchGame = async (title: string, questions: Question[]) => {
+  const handleLaunchGame = async (title: string, questions: Question[], packId?: string) => {
     if (!ensureName()) return;
     const def = GAMES[gameType] || GAMES.blindtest;
     const code = genCode();
@@ -519,6 +522,7 @@ export const App: React.FC = () => {
       createdAt: ts(),
       interludeComment: null,
       finalComments: null,
+      packId: packId || saveId || undefined,
     };
 
     await dbSet(`rooms/${code}`, newRoom);
@@ -541,8 +545,12 @@ export const App: React.FC = () => {
     setScreen('game');
   };
 
-  const handleSaveGame = async (title: string, questions: Question[]) => {
-    const id = saveId || 's' + ts();
+  const handleSaveGame = async (
+    title: string,
+    questions: Question[],
+    meta?: { theme?: string; difficulty?: string; source?: 'generated' | 'manual'; verified?: number }
+  ): Promise<string | null> => {
+    const id = saveId || 's' + ts() + Math.random().toString(36).slice(2, 7);
     setSaveId(id);
     const saved: SavedGame = {
       id,
@@ -551,8 +559,56 @@ export const App: React.FC = () => {
       count: questions.length,
       savedAt: ts(),
       questions,
+      theme: meta?.theme,
+      difficulty: meta?.difficulty,
+      source: meta?.source || 'manual',
+      verified: meta?.verified,
     };
     await dbSet(`${SAVED_REF}/${id}`, saved);
+    return id;
+  };
+
+  // Rejouer un pack de la bibliothèque en un tap
+  const handleReplayPack = async (g: SavedGame) => {
+    const type = normalizeGameType(g.gameType);
+    setGameType(type);
+    setSaveId(g.id);
+    setSetupQuestions(g.questions || []);
+    // handleLaunchGame lit gameType/saveId via l'état : on passe par un délai
+    // pour laisser React appliquer, puis on lance avec les valeurs du pack.
+    setTimeout(async () => {
+      if (!ensureName()) return;
+      const def = GAMES[type] || GAMES.blindtest;
+      const code = genCode();
+      const idn = myIdentity();
+      const hostPlayer = playerFromIdentity();
+      const newRoom: Room = {
+        title: g.title,
+        gameType: type,
+        hostPlays: def.hostPlays,
+        hostId: idn.id,
+        questions: g.questions || [],
+        phase: 'lobby',
+        currentQ: 0,
+        players: def.hostPlays ? { [idn.id]: hostPlayer } : {},
+        answers: {},
+        scores: {},
+        musicStartedAt: null,
+        createdAt: ts(),
+        interludeComment: null,
+        finalComments: null,
+        packId: g.id,
+      };
+      await dbSet(`rooms/${code}`, newRoom);
+      setIsMJ(true);
+      setRoomCode(code);
+      setRoom(newRoom);
+      setPlayer(def.hostPlays ? hostPlayer : null);
+      const sess: SessionData = { role: 'mj', code, playerId: idn.id, hostPlays: def.hostPlays, saveId: g.id, title: g.title };
+      lsSet('bt:session', sess);
+      setSession(sess);
+      setScreen('game');
+    }, 50);
   };
 
   // Join Room
@@ -706,7 +762,7 @@ export const App: React.FC = () => {
     const interludeActive = cfg.interludeEnabled !== false;
     const isFreqRound = nextQ % freq === 0;
 
-    if (interludeActive && isFreqRound) {
+    if (interludeActive && isFreqRound && !isArcadeType(room.gameType)) {
       const updated: Room = {
         ...room,
         phase: 'interlude',
@@ -837,6 +893,18 @@ export const App: React.FC = () => {
       }
 
       if (room.phase === 'music' || room.phase === 'reveal') {
+        if (isArcadeType(room.gameType)) {
+          return (
+            <ArcadeGameScreen
+              room={room}
+              roomCode={roomCode!}
+              player={player || playerFromIdentity()}
+              isHostPlaying={isMJ}
+              onHostReveal={handleStopRound}
+              onHostNextRound={handleNextRound}
+            />
+          );
+        }
         if (pureMJ) {
           return (
             <HostGameScreen
@@ -1059,11 +1127,12 @@ export const App: React.FC = () => {
         isOpen={savedModalOpen}
         onClose={() => setSavedModalOpen(false)}
         onLoadGame={(g) => {
-          setGameType(g.gameType || 'blindtest');
+          setGameType(normalizeGameType(g.gameType));
           setSaveId(g.id);
           setSetupQuestions(g.questions || []);
           setScreen('setup');
         }}
+        onReplayGame={handleReplayPack}
       />
 
       {/* Deezer Search Modal */}
