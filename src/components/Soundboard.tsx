@@ -1,6 +1,6 @@
 import React from 'react';
 import { playAudioEffect } from '../lib/audio';
-import { dbSet } from '../lib/firebase';
+import { dbSet } from '../lib/api';
 import { ts } from '../lib/constants';
 
 interface SoundboardProps {

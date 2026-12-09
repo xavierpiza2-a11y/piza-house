@@ -11,24 +11,35 @@ const SAVED_FILE = path.join(DATA_DIR, 'saved.json');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 
-// Memory queues for atomic sequential file writes per file
-const writeLocks: Record<string, Promise<void>> = {};
+// Mutex par fichier : lecture-modification-écriture sérialisées,
+// pour que des réponses simultanées ne s'écrasent jamais.
+const fileLocks: Record<string, Promise<unknown>> = {};
 
-function enqueueWrite(filePath: string, writeFn: () => Promise<void>): Promise<void> {
-  const currentLock = writeLocks[filePath] || Promise.resolve();
-  const nextLock = currentLock.then(writeFn).catch((err) => {
-    console.error(`Error writing file ${filePath}:`, err);
-  });
-  writeLocks[filePath] = nextLock;
-  return nextLock;
+export function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise<T> {
+  const current = fileLocks[filePath] || Promise.resolve();
+  const next = current.then(fn, fn);
+  fileLocks[filePath] = next.catch(() => undefined);
+  return next;
+}
+
+async function writeJsonUnlocked(filePath: string, data: unknown): Promise<void> {
+  const tmpFile = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
+  await fs.promises.writeFile(tmpFile, JSON.stringify(data, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  await fs.promises.rename(tmpFile, filePath);
 }
 
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
-  await enqueueWrite(filePath, async () => {
-    const tmpFile = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
-    const jsonStr = JSON.stringify(data, null, 2);
-    await fs.promises.writeFile(tmpFile, jsonStr, 'utf-8');
-    await fs.promises.rename(tmpFile, filePath);
+  await withFileLock(filePath, () => writeJsonUnlocked(filePath, data));
+}
+
+// Mutation atomique d'un fichier JSON sous verrou.
+// fn reçoit les données, les modifie, et renvoie un résultat (ou null pour ne rien écrire).
+async function mutateJson<T, R>(filePath: string, fallback: T, fn: (data: T) => R | null): Promise<R | null> {
+  return withFileLock(filePath, async () => {
+    const data = await readJsonFile<T>(filePath, fallback);
+    const result = fn(data);
+    if (result !== null) await writeJsonUnlocked(filePath, data);
+    return result;
   });
 }
 
@@ -98,23 +109,21 @@ export async function getUser(uid: string): Promise<UserProfile | null> {
 }
 
 export async function saveUser(profile: UserProfile): Promise<UserProfile> {
-  const users = await getAllUsers();
-  const existing = users[profile.uid] || {};
-  const updated: UserProfile = {
-    ...existing,
-    ...profile,
-  };
-  users[profile.uid] = updated;
-  await atomicWriteJson(USERS_FILE, users);
-  return updated;
+  const updated = await mutateJson<Record<string, UserProfile>, UserProfile>(USERS_FILE, {}, (users) => {
+    const merged: UserProfile = { ...(users[profile.uid] || {}), ...profile };
+    users[profile.uid] = merged;
+    return merged;
+  });
+  return updated as UserProfile;
 }
 
 export async function deleteUser(uid: string): Promise<boolean> {
-  const users = await getAllUsers();
-  if (!users[uid]) return false;
-  delete users[uid];
-  await atomicWriteJson(USERS_FILE, users);
-  return true;
+  const done = await mutateJson<Record<string, UserProfile>, boolean>(USERS_FILE, {}, (users) => {
+    if (!users[uid]) return null;
+    delete users[uid];
+    return true;
+  });
+  return !!done;
 }
 
 // Rooms
@@ -129,19 +138,32 @@ export async function getRoom(code: string): Promise<Room | null> {
 
 export async function saveRoom(code: string, room: Room): Promise<Room> {
   const normalized = code.toUpperCase();
-  const rooms = await getAllRooms();
-  rooms[normalized] = room;
-  await atomicWriteJson(ROOMS_FILE, rooms);
+  await mutateJson<Record<string, Room>, boolean>(ROOMS_FILE, {}, (rooms) => {
+    rooms[normalized] = room;
+    return true;
+  });
   return room;
+}
+
+// Mise à jour atomique d'une salle sous verrou : fn modifie la salle en place
+// et renvoie un résultat, ou null pour annuler (aucune écriture).
+export async function updateRoom<R>(code: string, fn: (room: Room) => R | null): Promise<R | null> {
+  const normalized = code.toUpperCase();
+  return mutateJson<Record<string, Room>, R>(ROOMS_FILE, {}, (rooms) => {
+    const room = rooms[normalized];
+    if (!room) return null;
+    return fn(room);
+  });
 }
 
 export async function deleteRoom(code: string): Promise<boolean> {
   const normalized = code.toUpperCase();
-  const rooms = await getAllRooms();
-  if (!rooms[normalized]) return false;
-  delete rooms[normalized];
-  await atomicWriteJson(ROOMS_FILE, rooms);
-  return true;
+  const done = await mutateJson<Record<string, Room>, boolean>(ROOMS_FILE, {}, (rooms) => {
+    if (!rooms[normalized]) return null;
+    delete rooms[normalized];
+    return true;
+  });
+  return !!done;
 }
 
 // Saved Games
@@ -150,18 +172,20 @@ export async function getAllSavedGames(): Promise<Record<string, SavedGame>> {
 }
 
 export async function saveSavedGame(id: string, game: SavedGame): Promise<SavedGame> {
-  const saved = await getAllSavedGames();
-  saved[id] = game;
-  await atomicWriteJson(SAVED_FILE, saved);
+  await mutateJson<Record<string, SavedGame>, boolean>(SAVED_FILE, {}, (saved) => {
+    saved[id] = game;
+    return true;
+  });
   return game;
 }
 
 export async function deleteSavedGame(id: string): Promise<boolean> {
-  const saved = await getAllSavedGames();
-  if (!saved[id]) return false;
-  delete saved[id];
-  await atomicWriteJson(SAVED_FILE, saved);
-  return true;
+  const done = await mutateJson<Record<string, SavedGame>, boolean>(SAVED_FILE, {}, (saved) => {
+    if (!saved[id]) return null;
+    delete saved[id];
+    return true;
+  });
+  return !!done;
 }
 
 // Config & Prompts
@@ -201,11 +225,12 @@ export async function saveAppConfig(newConfig: { config?: Partial<AppConfig>; pr
 
 // Stats
 export async function incrementStats(games = 0, answers = 0): Promise<void> {
-  const stats = await readJsonFile<{ totalGames: number; totalAnswers: number; updatedAt: number }>(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() });
-  stats.totalGames += games;
-  stats.totalAnswers += answers;
-  stats.updatedAt = Date.now();
-  await atomicWriteJson(STATS_FILE, stats);
+  await mutateJson(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() }, (stats) => {
+    stats.totalGames += games;
+    stats.totalAnswers += answers;
+    stats.updatedAt = Date.now();
+    return true;
+  });
 }
 
 export { DATA_DIR, UPLOADS_DIR };

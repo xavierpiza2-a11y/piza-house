@@ -18,6 +18,7 @@ import {
   saveRoom,
   saveSavedGame,
   saveUser,
+  updateRoom,
   UPLOADS_DIR,
 } from './db';
 import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
@@ -34,7 +35,8 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { Answer, Player, Room, UserProfile } from '../types';
+import { Player, Room, UserProfile } from '../types';
+import { answerTime, computePoints } from './game';
 
 export const apiRouter = Router();
 
@@ -345,6 +347,14 @@ apiRouter.post('/rooms', async (req: Request, res: Response) => {
     if (existing) {
       return res.status(409).json({ error: 'Room already exists' });
     }
+    const questions = Array.isArray(room.questions) ? room.questions.slice(0, 50) : [];
+    for (const q of questions) {
+      if (!q || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 6 ||
+          !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) {
+        return res.status(400).json({ error: 'Questions invalides.' });
+      }
+    }
+    room.questions = questions;
     const hostToken = crypto.randomBytes(24).toString('base64url');
     const toSave: Room = { ...room, hostTokenHash: hashHostToken(hostToken) };
     const saved = await saveRoom(normalized, toSave);
@@ -355,27 +365,150 @@ apiRouter.post('/rooms', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.put('/rooms/:code', async (req: Request, res: Response) => {
+function isRoomHost(req: AuthedRequest, room: Room): boolean {
+  const hostToken = String(req.headers['x-host-token'] || '');
+  if (hostToken && room.hostTokenHash && safeEqualString(hashHostToken(hostToken), room.hostTokenHash)) return true;
+  return !!req.auth?.isAdmin;
+}
+
+// Mise à jour par l'hôte uniquement (jeton d'hôte ou admin).
+// questions/answers/scores ne sont jamais acceptés du client : intégrité du jeu.
+apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
     const existing = await getRoom(code);
-    if (!existing) {
-      return res.status(404).json({ error: 'Room not found' });
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut piloter la partie." });
     }
-    const body = { ...(req.body || {}) };
-    delete body.hostTokenHash;
-    const updatedRoom: Room = {
-      ...existing,
-      ...body,
-      hostTokenHash: existing.hostTokenHash,
-    };
-    await saveRoom(code, updatedRoom);
-    broadcastToRoom(code, 'room:update', updatedRoom);
-    res.json(sanitizeRoom(updatedRoom));
+    const body = req.body || {};
+    const updated = await updateRoom(code, (room) => {
+      const prevPhase = room.phase;
+      if (typeof body.title === 'string') room.title = body.title.slice(0, 80);
+      if (typeof body.hostPlays === 'boolean') room.hostPlays = body.hostPlays;
+      if (Number.isInteger(body.currentQ)) {
+        room.currentQ = Math.min(Math.max(0, body.currentQ), Math.max(0, room.questions.length - 1));
+      }
+      if (Number.isInteger(body.interludeRound)) room.interludeRound = body.interludeRound;
+      if ('interludeComment' in body) room.interludeComment = body.interludeComment;
+      if ('finalComments' in body) room.finalComments = body.finalComments;
+      if (['lobby', 'music', 'reveal', 'interlude', 'scores'].includes(body.phase)) {
+        room.phase = body.phase;
+      }
+      if (room.phase === 'music' && prevPhase !== 'music') {
+        // Nouvelle manche : l'horloge démarre côté serveur
+        room.musicStartedAt = Date.now();
+        room.pausedAt = null;
+        if (prevPhase === 'lobby') {
+          room.answers = {};
+          room.scores = {};
+          room.currentQ = 0;
+        }
+      }
+      return room;
+    });
+    if (!updated) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', updated);
+    res.json(sanitizeRoom(updated));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update room' });
   }
 });
+
+// Revanche en un tap : mêmes joueurs, questions mélangées, scores remis à zéro
+apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut lancer la revanche." });
+    }
+    const shuffle = <T,>(arr: T[]): T[] => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+    const updated = await updateRoom(code, (room) => {
+      room.questions = shuffle(room.questions).map((q) => {
+        const order = shuffle(q.choices.map((_, i) => i));
+        return { ...q, choices: order.map((i) => q.choices[i]), answer: order.indexOf(q.answer) };
+      });
+      room.phase = 'lobby';
+      room.currentQ = 0;
+      room.answers = {};
+      room.scores = {};
+      room.musicStartedAt = null;
+      room.pausedAt = null;
+      room.interludeComment = null;
+      room.finalComments = null;
+      room.rematchCount = (room.rematchCount || 0) + 1;
+      return room;
+    });
+    broadcastToRoom(code, 'room:update', updated);
+    res.json(sanitizeRoom(updated));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to start rematch' });
+  }
+});
+
+// ── Pause automatique si l'hôte se déconnecte pendant une manche ──
+const hostLastSeen = new Map<string, number>();
+
+apiRouter.post('/rooms/:code/host-ping', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut signaler sa présence." });
+    }
+    hostLastSeen.set(code, Date.now());
+    if (existing.pausedAt) {
+      const updated = await updateRoom(code, (room) => {
+        if (room.pausedAt && room.musicStartedAt) {
+          room.musicStartedAt += Date.now() - room.pausedAt;
+        }
+        room.pausedAt = null;
+        room.hostConnected = true;
+        return room;
+      });
+      broadcastToRoom(code, 'room:update', updated);
+    } else if (existing.hostConnected === false) {
+      const updated = await updateRoom(code, (room) => {
+        room.hostConnected = true;
+        return room;
+      });
+      broadcastToRoom(code, 'room:update', updated);
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Host ping failed' });
+  }
+});
+
+setInterval(async () => {
+  const now = Date.now();
+  for (const [code, seen] of hostLastSeen.entries()) {
+    if (now - seen < 12000) continue;
+    const room = await getRoom(code).catch(() => null);
+    if (!room) {
+      hostLastSeen.delete(code);
+      continue;
+    }
+    if (room.phase === 'music' && !room.pausedAt) {
+      const updated = await updateRoom(code, (r) => {
+        r.pausedAt = now;
+        r.hostConnected = false;
+        return r;
+      });
+      if (updated) broadcastToRoom(code, 'room:update', updated);
+    }
+  }
+}, 4000);
 
 apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   try {
@@ -403,41 +536,89 @@ apiRouter.post('/rooms/:code/join', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
     const player: Player = req.body;
-    if (!player || !player.id) {
+    if (!player || !player.id || typeof player.id !== 'string' || player.id.length > 80) {
       return res.status(400).json({ error: 'Player data with id required' });
     }
-    const room = await getRoom(code);
-    if (!room) {
-      return res.status(404).json({ error: 'Room not found' });
-    }
-    if (!room.players) room.players = {};
-    room.players[player.id] = player;
-    await saveRoom(code, room);
+    const clean: Player = {
+      id: player.id,
+      name: String(player.name || 'Joueur').slice(0, 30),
+      avatar: String(player.avatar || 'avatar_rockstar').slice(0, 60),
+      color: player.color ? String(player.color).slice(0, 20) : undefined,
+      photoURL: player.photoURL ? String(player.photoURL).slice(0, 300) : undefined,
+      guest: !!player.guest,
+      lvl: player.lvl ? String(player.lvl).slice(0, 10) : undefined,
+    };
+    const room = await updateRoom(code, (r) => {
+      if (!r.players) r.players = {};
+      r.players[clean.id] = clean;
+      return r;
+    });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
-    broadcastToRoom(code, 'player:joined', { player });
+    broadcastToRoom(code, 'player:joined', { player: clean });
     res.json(sanitizeRoom(room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to join room' });
   }
 });
 
+// Réponse d'un joueur : le client n'envoie que son choix.
+// Temps écoulé et points sont calculés ici, jamais acceptés du client.
 apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
-    const { playerId, round, answer } = req.body as { playerId: string; round: number; answer: Answer };
-    const room = await getRoom(code);
+    const { playerId, round, choice } = req.body || {};
+    const choiceIdx = Number.isInteger(choice) ? choice : Number(req.body?.answer?.choice);
+    if (!playerId || typeof playerId !== 'string' || !Number.isInteger(choiceIdx)) {
+      return res.status(400).json({ error: 'playerId et choice requis' });
+    }
+    let failure: { status: number; error: string } | null = null;
+    let points = 0;
+    const room = await updateRoom(code, (r) => {
+      if (r.phase !== 'music') {
+        failure = { status: 409, error: 'La manche est terminée.' };
+        return null;
+      }
+      if (r.pausedAt) {
+        failure = { status: 409, error: 'Partie en pause, hôte déconnecté.' };
+        return null;
+      }
+      if (round !== undefined && Number(round) !== r.currentQ) {
+        failure = { status: 409, error: 'Mauvaise manche.' };
+        return null;
+      }
+      if (!r.players?.[playerId]) {
+        failure = { status: 403, error: "Joueur inconnu dans cette salle." };
+        return null;
+      }
+      const q = r.questions[r.currentQ];
+      if (!q || choiceIdx < 0 || choiceIdx >= q.choices.length) {
+        failure = { status: 400, error: 'Choix invalide.' };
+        return null;
+      }
+      if (!r.answers) r.answers = {};
+      if (!r.answers[r.currentQ]) r.answers[r.currentQ] = {};
+      if (r.answers[r.currentQ][playerId]) {
+        failure = { status: 409, error: 'Réponse déjà enregistrée.' };
+        return null;
+      }
+      const now = Date.now();
+      const startedAt = r.musicStartedAt || now;
+      const elapsed = Math.max(0, (now - startedAt) / 1000);
+      if (elapsed > answerTime(r.gameType) + 2) {
+        failure = { status: 409, error: 'Temps écoulé.' };
+        return null;
+      }
+      points = computePoints(r, playerId, choiceIdx, elapsed);
+      r.answers[r.currentQ][playerId] = { choice: choiceIdx, points, time: elapsed, ts: now };
+      if (!r.scores) r.scores = {};
+      r.scores[playerId] = (r.scores[playerId] || 0) + points;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
-
-    if (!room.answers) room.answers = {};
-    if (!room.answers[round]) room.answers[round] = {};
-    room.answers[round][playerId] = answer;
-
-    if (!room.scores) room.scores = {};
-    room.scores[playerId] = (room.scores[playerId] || 0) + (answer.points || 0);
-
-    await saveRoom(code, room);
     broadcastToRoom(code, 'room:update', room);
-    res.json({ success: true, room: sanitizeRoom(room) });
+    res.json({ success: true, points, room: sanitizeRoom(room) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record answer' });
   }
@@ -448,11 +629,10 @@ apiRouter.post('/rooms/:code/sfx', async (req: Request, res: Response) => {
     const code = getParam(req.params.code).toUpperCase();
     const { sound } = req.body;
     const sfxData = { sound, ts: Date.now(), id: Math.random().toString(36).substring(2, 7) };
-    const room = await getRoom(code);
-    if (room) {
-      room.sfxTrigger = sfxData;
-      await saveRoom(code, room);
-    }
+    const room = await updateRoom(code, (r) => {
+      r.sfxTrigger = sfxData;
+      return r;
+    });
     broadcastToRoom(code, 'sfx:trigger', sfxData);
     broadcastToRoom(code, 'room:update', room);
     res.json({ success: true, sfx: sfxData });

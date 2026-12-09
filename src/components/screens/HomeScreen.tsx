@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { GameType, Room, SessionData, UserProfile } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { GAMES, levelFor } from '../../lib/constants';
-import { dbGet } from '../../lib/firebase';
+import { dbGet } from '../../lib/api';
 import {
   gameBlindtestImg,
   gameQuizImg,
@@ -39,7 +39,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
   const [joinName, setJoinName] = useState(profile ? profile.name : guestName);
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => (new URLSearchParams(window.location.search).get('join') || '').toUpperCase());
   const [joinErr, setJoinErr] = useState('');
   const [joining, setJoining] = useState(false);
 
@@ -90,13 +90,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <div className="wrap">
       {/* Header */}
       <div className="app-header">
-        <div className="hdr-avatar" onClick={onOpenProfile}>
+        <button type="button" className="hdr-avatar" onClick={onOpenProfile} aria-label="Ouvrir le profil">
           {profile ? (
             <AvatarDisplay player={profile} size={46} />
           ) : (
             <span id="hdrAvatarEmoji">{guestAvatar || '👤'}</span>
           )}
-        </div>
+        </button>
         <div className="hdr-info">
           <div className="hdr-hi">
             {isConnected && lvlInfo ? `${lvlInfo.icon} ${lvlInfo.name}` : 'Mode invité 🎭'}
@@ -245,9 +245,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             const def = GAMES[room.gameType] || GAMES.blindtest;
             const count = Object.keys(room.players || {}).length;
             return (
-              <div
+              <button
+                type="button"
                 key={code}
                 className="room-card"
+                aria-label={`Rejoindre la salle ${code}`}
                 onClick={() => {
                   setJoinCode(code);
                 }}
@@ -260,7 +262,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div className="rc-meta">
                   {def.name} · {count} joueur{count > 1 ? 's' : ''}
                 </div>
-              </div>
+              </button>
             );
           })
         )}
@@ -271,6 +273,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <div className="card dark">
         <input
           className="inp"
+          aria-label="Ton prénom"
           placeholder="Ton prénom"
           maxLength={20}
           value={joinName}
@@ -278,6 +281,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
         <input
           className="inp inp-code"
+          aria-label="Code de la salle"
           placeholder="CODE"
           maxLength={5}
           value={joinCode}

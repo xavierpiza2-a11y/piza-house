@@ -1,6 +1,7 @@
 import { FUNNY_EMOJIS, randItem, ts } from './constants';
 import { GameType, Question } from '../types';
-import { apiFetch } from './api';
+import { apiFetch, lsGet, lsSet } from './api';
+import { fallbackQuestions } from './fallbackQuestions';
 
 export const DEFAULT_PROMPTS = {
   interlude: `[SEED:{seed}] Manche {round} terminée. Bonne réponse : "{answer}".
@@ -168,12 +169,33 @@ Génère exactement ${count} objets.`;
       'Tu es un générateur de questions de blind test musical. Tu réponds UNIQUEMENT avec un tableau JSON valide, sans texte, sans markdown, sans backticks.';
   }
 
-  const result = await callClaude(prompt, { system, max_tokens: 4000, temperature: 0.9 });
+  // Anti-répétition : on demande à l'IA d'éviter les questions déjà jouées ici
+  const seen = lsGet<string[]>('bt:seen-questions') || [];
+  if (seen.length) {
+    prompt += `\nÉvite absolument ces questions déjà jouées : ${seen.slice(-40).join(' | ')}`;
+  }
+
+  let result: any = null;
+  try {
+    result = await callClaude(prompt, { system, max_tokens: 4000, temperature: 0.9 });
+  } catch {
+    result = null;
+  }
   if (!Array.isArray(result) || !result.length) {
+    // Banque locale de secours pour les modes quiz : la soirée continue sans IA
+    if (isQuizLike) return fallbackQuestions(count, seen);
     throw new Error('Réponse invalide de l\'IA');
   }
 
-  return result.slice(0, count).map((q: any) => {
+  const seenSet = new Set(seen.map((t) => t.toLowerCase().trim()));
+  const unique = result.filter((q: any) => {
+    const key = String(q.question || q.title || '').toLowerCase().trim();
+    if (!key || seenSet.has(key)) return false;
+    seenSet.add(key);
+    return true;
+  });
+
+  const questions: Question[] = unique.slice(0, count).map((q: any) => {
     const pos = Math.floor(Math.random() * 4);
     const choices = [...(q.choices || ['???', '???', '???'])];
     while (choices.length < 3) choices.push('???');
@@ -197,6 +219,12 @@ Génère exactement ${count} objets.`;
       answer: pos,
     };
   });
+
+  if (isQuizLike && questions.length < count) {
+    questions.push(...fallbackQuestions(count - questions.length, [...seen, ...questions.map((q) => q.title)]));
+  }
+  lsSet('bt:seen-questions', [...seen, ...questions.map((q) => q.title)].slice(-200));
+  return questions;
 }
 
 export async function generateInterludeComment(

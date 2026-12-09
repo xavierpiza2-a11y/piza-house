@@ -234,9 +234,13 @@ export async function dbSet(path: string, value: any): Promise<void> {
             if (data.hostToken) lsSet(`piza_host_token_${code.toUpperCase()}`, data.hostToken);
           }
         } else {
+          const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
           await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(hostToken ? { 'x-host-token': hostToken } : {}),
+            },
             body: JSON.stringify(value),
           });
         }
@@ -254,13 +258,27 @@ export async function dbSet(path: string, value: any): Promise<void> {
       }
 
       // Answers update: rooms/CODE/answers/:round/:playerId
+      // Seul le choix part au serveur : temps et points sont calculés là-bas.
       if (parts[2] === 'answers' && parts.length >= 5) {
         const round = Number(parts[3]);
         const playerId = parts[4];
         await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/answer`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ playerId, round, answer: value }),
+          body: JSON.stringify({ playerId, round, choice: value?.choice }),
+        });
+        return;
+      }
+
+      // Scores : calculés côté serveur, jamais écrits par le client
+      if (parts[2] === 'scores') return;
+
+      // Join joueur : rooms/CODE/players/:playerId
+      if (parts[2] === 'players' && parts.length >= 4) {
+        await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(value),
         });
         return;
       }
@@ -274,9 +292,13 @@ export async function dbSet(path: string, value: any): Promise<void> {
           target = target[parts[i]];
         }
         target[parts[parts.length - 1]] = value;
+        const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
         await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(hostToken ? { 'x-host-token': hostToken } : {}),
+          },
           body: JSON.stringify(current),
         });
       }
@@ -473,4 +495,23 @@ export async function uploadUserPhoto(uid: string, file: File): Promise<string> 
 
   const data = await res.json();
   return data.photoUrl;
+}
+
+// ── Revanche + présence de l'hôte ──
+export async function rematchRoom(code: string): Promise<boolean> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/rematch`, {
+    method: 'POST',
+    headers: hostToken ? { 'x-host-token': hostToken } : {},
+  });
+  return res.ok;
+}
+
+export async function hostPing(code: string): Promise<void> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  if (!hostToken) return;
+  await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/host-ping`, {
+    method: 'POST',
+    headers: { 'x-host-token': hostToken },
+  }).catch(() => undefined);
 }

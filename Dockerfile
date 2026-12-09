@@ -4,7 +4,7 @@ FROM oven/bun:1-alpine
 WORKDIR /app
 
 # Install build essentials for health check and timezone support
-RUN apk add --no-cache curl tzdata
+RUN apk add --no-cache curl tzdata libwebp-tools
 
 # Set environment variables (Port 5640)
 ENV NODE_ENV=production
@@ -20,8 +20,8 @@ RUN bun install
 # Copy application source files
 COPY . .
 
-# Build frontend client bundle with Bun to /app/dist
-RUN bun run build
+# Images WebP redimensionnées (bundle ~21 Mo -> ~2 Mo), puis build
+RUN sh scripts/optimize-images.sh && bun run build
 
 # Create data directories and ensure permissions
 RUN mkdir -p /app/data /app/data/uploads

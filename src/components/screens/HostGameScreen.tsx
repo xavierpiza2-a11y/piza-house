@@ -23,7 +23,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
   const [timeLeft, setTimeLeft] = useState(maxTime);
 
   useEffect(() => {
-    if (room.phase !== 'music' || !room.musicStartedAt) return;
+    if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
     const interval = setInterval(() => {
       const remaining = Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000);
       setTimeLeft(remaining);
