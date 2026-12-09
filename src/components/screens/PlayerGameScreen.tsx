@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Player, Room } from '../../types';
-import { CIRC, getAnswerTime, getPlayerStreak, isEliminated, ts } from '../../lib/constants';
+import { CIRC, getAnswerTime, ts } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 
 interface PlayerGameScreenProps {
@@ -41,26 +41,13 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   const myAns = answers[player.id];
   const myScore = room.scores?.[player.id] || 0;
   const isReveal = room.phase === 'reveal';
-  const eliminated = isEliminated(room, player.id);
   const players = Object.values(room.players || {});
   const ansCount = Object.keys(answers).length;
   const isLast = room.currentQ + 1 >= room.questions.length;
 
-  let qLabel = '🎵 Écoute bien…';
-  if (room.gameType === 'speed') qLabel = '⚡ 5s CHRONO ! Vitesse pure';
-  else if (room.gameType === 'survie') qLabel = '🔥 MORT SUBITE - 1 erreur = 💀';
-  else if (room.gameType === 'intrus') qLabel = "🎭 TROUVE L'INTRUS PIÈGE !";
-  else if (room.gameType === 'blitz') qLabel = '💥 COMBO BLITZ ! Multiplicateurs';
-  else if (room.gameType === 'quiz') qLabel = '🧠 Ta réponse ?';
+  const qLabel = room.gameType === 'quiz' ? '🧠 Ta réponse ?' : '🎵 Écoute bien…';
 
-  let qText = currentQ?.title || '';
-  if (room.gameType === 'blitz') {
-    const streak = getPlayerStreak(room, player.id, room.currentQ);
-    if (streak >= 3) qText = `🔥 (COMBO x3!) ${currentQ?.title}`;
-    else if (streak >= 1) qText = `⚡ (COMBO x2!) ${currentQ?.title}`;
-  } else if (room.gameType === 'intrus') {
-    if (!qText.toLowerCase().includes('intrus')) qText = `🎭 ${qText} — Trouve l'intrus !`;
-  }
+  const qText = currentQ?.title || '';
 
   const arcOffset = CIRC * (1 - timeLeft / maxTime);
   const timerColor = timeLeft <= 0 ? 'rgba(255,255,255,.4)' : timeLeft <= 3 ? '#ffd7d0' : '#fff';
@@ -126,11 +113,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
 
           {/* Status Box */}
           <div className="status-box">
-            {eliminated ? (
-              <div className="expired" style={{ background: 'rgba(220,38,38,0.3)', color: '#fca5a5' }}>
-                💀 Éliminé en Mort Subite
-              </div>
-            ) : myAns !== undefined ? (
+            {myAns !== undefined ? (
               <div className="answered">✅ Réponse enregistrée !</div>
             ) : timeLeft <= 0 ? (
               <div className="expired">⏱️ Temps écoulé</div>
@@ -227,10 +210,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
             cls = isCorrect ? 'correct' : isChosen ? 'wrong' : 'dim';
             disabled = true;
           } else {
-            if (eliminated) {
-              cls = 'dim';
-              disabled = true;
-            } else if (myAns !== undefined) {
+            if (myAns !== undefined) {
               cls = myAns.choice === ci ? 'selected' : 'dim';
               disabled = true;
             } else if (timeLeft <= 0) {

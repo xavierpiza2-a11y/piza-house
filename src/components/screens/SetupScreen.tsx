@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { GameType, Question } from '../../types';
 import { GAMES, ts } from '../../lib/constants';
-import { generateQuestions } from '../../lib/claude';
+import { generatePack } from '../../lib/packGeneration';
+import { isArcadeType } from '../../lib/arcade';
 import { extractDeezerTrackId } from '../../lib/deezer';
 import { getAuthCurrentUser } from '../../lib/api';
 
 interface SetupScreenProps {
   gameType: GameType;
   onBack: () => void;
-  onLaunchGame: (title: string, questions: Question[]) => Promise<void>;
-  onSaveGame: (title: string, questions: Question[]) => Promise<void>;
+  onLaunchGame: (title: string, questions: Question[], packId?: string) => Promise<void>;
+  onSaveGame: (title: string, questions: Question[], meta?: { theme?: string; difficulty?: string; source?: 'generated' | 'manual'; verified?: number }) => Promise<string | null>;
   onOpenSavedModal: () => void;
   onOpenDeezerModal: (questionIndex: number) => void;
   questions: Question[];
@@ -36,12 +37,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 }) => {
   const g = GAMES[gameType] || GAMES.blindtest;
   const isQuiz = gameType === 'quiz';
-  const isSpeed = gameType === 'speed';
-  const isSurvie = gameType === 'survie';
-  const isIntrus = gameType === 'intrus';
-  const isBlitz = gameType === 'blitz';
-  const isArcade = isSpeed || isSurvie || isIntrus || isBlitz;
-  const isQuizLike = isQuiz || isArcade;
+  const isArcade = isArcadeType(gameType);
+  const isQuizLike = isQuiz;
 
   const [title, setTitle] = useState(`${g.name} Piza-House`);
   const [theme, setTheme] = useState('');
@@ -50,43 +47,46 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [loadingAi, setLoadingAi] = useState(false);
   const [loadingMsgIdx, setLoadingMsgIdx] = useState(0);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [packInfo, setPackInfo] = useState('');
 
-  let placeholder = 'Ex : variété FR 80s, Pop 2010…';
-  if (isSpeed) placeholder = 'Ex : Hits 2020, Cinéma, Drapeaux, Marvel…';
-  else if (isSurvie) placeholder = 'Ex : Science, Années 90, Gaming, Géographie…';
-  else if (isIntrus) placeholder = 'Ex : Disney, Marques, Capitales, Gastronomie…';
-  else if (isBlitz) placeholder = 'Ex : Pop Culture, Séries TV, Animaux, Histoire…';
-  else if (isQuiz) placeholder = 'Ex : Histoire de France, Cinéma, Géo…';
+  const placeholder = isQuiz ? 'Ex : Histoire de France, Cinéma, Géo…' : 'Ex : variété FR 80s, Pop 2010…';
 
-  const handleAiGenerate = async () => {
+  const handleAiGenerate = async (launchAfter: boolean) => {
     if (!theme.trim()) return;
     if (!getAuthCurrentUser()) {
-      alert("Connecte-toi avec ton compte pour générer des questions avec l'IA. En invité, tu peux créer tes manches à la main.");
+      alert("Connecte-toi avec ton compte pour générer et enregistrer un pack. En invité, tu peux créer tes manches à la main.");
       return;
     }
     setLoadingAi(true);
     setLoadingMsgIdx(0);
+    setPackInfo('');
     const interval = setInterval(() => {
       setLoadingMsgIdx((prev) => (prev + 1) % LOADING_MSGS.length);
     }, 2000);
-
     try {
-      const generated = await generateQuestions(gameType, theme.trim(), count, diff);
-      setTitle(theme.trim().charAt(0).toUpperCase() + theme.trim().slice(1));
-      if (isQuizLike) {
-        await onLaunchGame(
-          theme.trim().charAt(0).toUpperCase() + theme.trim().slice(1),
-          generated
-        );
-      } else {
-        onQuestionsChange(generated);
+      const packTitle = theme.trim().charAt(0).toUpperCase() + theme.trim().slice(1);
+      const pack = await generatePack(gameType, theme.trim(), count, diff, setProgress);
+      setTitle(packTitle);
+      onQuestionsChange(pack.questions);
+      const id = await onSaveGame(packTitle, pack.questions, {
+        theme: theme.trim(), difficulty: diff, source: 'generated', verified: pack.verified,
+      });
+      setPackInfo(
+        `📚 Pack enregistré : ${pack.questions.length} ${isQuiz ? 'questions' : 'manches vérifiées Deezer'}` +
+        (pack.rejected ? ` (${pack.rejected} rejetée${pack.rejected > 1 ? 's' : ''})` : '') +
+        '. Rejouable depuis ta bibliothèque 📂.'
+      );
+      if (launchAfter) {
+        await onLaunchGame(packTitle, pack.questions, id || undefined);
       }
-    } catch (err) {
-      alert('Erreur lors de la génération avec l\'IA. Vérifie ta connexion ou réessaie.');
+    } catch (err: any) {
+      alert(err?.message || "Erreur lors de la génération. Vérifie ta connexion ou réessaie.");
       console.error(err);
     } finally {
       clearInterval(interval);
       setLoadingAi(false);
+      setProgress('');
     }
   };
 
@@ -99,7 +99,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
       alert('Ajoute au moins une manche !');
       return;
     }
-    await onSaveGame(title, questions);
+    await onSaveGame(title, questions, { theme: theme.trim() || undefined, difficulty: diff, source: 'manual' });
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2000);
   };
@@ -178,10 +178,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         >
           📂
         </button>
-        {!isQuizLike && (
+        {!isArcade && (
           <button
             type="button"
-            title="Sauvegarder"
+            title="Sauvegarder dans la bibliothèque"
             className="btn-deezer rounded-xl px-4"
             onClick={handleSave}
           >
@@ -190,7 +190,24 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         )}
       </div>
 
+      {isArcade && (
+        <div className="ai-panel text-center">
+          <div className="text-5xl mb-2">{g.emoji}</div>
+          <p className="font-bold text-sm mb-4">
+            {gameType === 'catch' && 'Glisse ton assiette, attrape les ingrédients, évite les bombes. 30 secondes, combos et dorés !'}
+            {gameType === 'frenzy' && 'Tape les pizzas qui apparaissent, dorées x3, évite les moisies. 30 secondes de frénésie !'}
+            {gameType === 'memory' && 'Mémorise la séquence d\'ingrédients du Chef et reproduis-la. Elle s\'allonge à chaque manche !'}
+            {gameType === 'reflex' && 'Attends le vert et tape le plus vite possible. Faux départ = pénalité. 5 manches !'}
+          </p>
+          <button type="button" className="btn btn-primary mb-0" onClick={() => onLaunchGame(title, [])}>
+            🚀 Ouvrir la salle !
+          </button>
+          <p className="text-[11px] text-white/70 font-bold mt-3">Invite la famille avec le QR code dans le lobby, scores validés par le serveur.</p>
+        </div>
+      )}
+
       {/* AI Panel */}
+      {!isArcade && (
       <div className="ai-panel">
         <div className="flex items-center gap-2 mb-3">
           <span className="text-lg">✨</span>
@@ -204,7 +221,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           value={theme}
           onChange={(e) => setTheme(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') handleAiGenerate();
+            if (e.key === 'Enter') handleAiGenerate(true);
           }}
         />
 
@@ -254,33 +271,29 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </div>
 
         {loadingAi ? (
-          <div className="text-center py-4">
+          <div className="text-center py-4" role="status">
             <span className="spin-icon">⏳</span>
             <div className="text-xs text-white/70 mt-2 font-bold">
-              {LOADING_MSGS[loadingMsgIdx]}
+              {progress || LOADING_MSGS[loadingMsgIdx]}
             </div>
           </div>
-        ) : isQuizLike ? (
-          <button
-            type="button"
-            className="btn btn-primary mb-0"
-            onClick={handleAiGenerate}
-          >
-            ✨ Créer la partie
-          </button>
         ) : (
-          <button
-            type="button"
-            className="btn btn-primary mb-0"
-            onClick={handleAiGenerate}
-          >
-            ✨ Générer les manches
-          </button>
+          <div className="flex flex-col gap-2">
+            <button type="button" className="btn btn-primary mb-0" onClick={() => handleAiGenerate(true)}>
+              ✨ Générer, enregistrer et ouvrir la salle
+            </button>
+            <button type="button" className="btn btn-secondary mb-0" onClick={() => handleAiGenerate(false)}>
+              📚 Générer et enregistrer dans ma bibliothèque
+            </button>
+          </div>
         )}
+        {packInfo && <p className="text-xs font-bold mt-3" role="status">{packInfo}</p>}
       </div>
 
+      )}
+
       {/* Manual questions (Blind test) */}
-      {!isQuizLike && (
+      {gameType === 'blindtest' && (
         <div>
           <div className="divider">ou ajoute à la main</div>
 

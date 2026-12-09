@@ -515,3 +515,38 @@ export async function hostPing(code: string): Promise<void> {
     headers: { 'x-host-token': hostToken },
   }).catch(() => undefined);
 }
+
+// ── Événements arcade (validés côté serveur) ──
+export async function sendArcadeEvent(
+  code: string,
+  playerId: string,
+  round: number,
+  event: { kind: string; itemId?: string; sequence?: number[] }
+): Promise<{ points: number; score: number } | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/arcade-event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId, round, event }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// ── Bibliothèque de packs ──
+export async function renamePack(id: string, title: string): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  return res.ok;
+}
+
+export async function duplicatePack(id: string): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+  return res.ok;
+}

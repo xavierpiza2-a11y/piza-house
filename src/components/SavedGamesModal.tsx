@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { dbGet, dbRemove, getAuthCurrentUser, SAVED_REF } from '../lib/api';
+import { dbGet, dbRemove, duplicatePack, getAuthCurrentUser, renamePack, SAVED_REF } from '../lib/api';
 import { GAMES, fmtDate } from '../lib/constants';
-import { SavedGame } from '../types';
+import { normalizeGameType, SavedGame } from '../types';
 
 interface SavedGamesModalProps {
   isOpen: boolean;
   onClose: () => void;
   onLoadGame: (game: SavedGame) => void;
+  onReplayGame: (game: SavedGame) => void;
 }
 
-export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClose, onLoadGame }) => {
+export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClose, onLoadGame, onReplayGame }) => {
   const [games, setGames] = useState<SavedGame[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -30,6 +31,18 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
     setLoading(false);
   };
 
+  const handleRename = async (g: SavedGame) => {
+    const title = prompt('Nouveau nom du pack :', g.title);
+    if (!title?.trim()) return;
+    await renamePack(g.id, title.trim());
+    loadList();
+  };
+
+  const handleDuplicate = async (id: string) => {
+    await duplicatePack(id);
+    loadList();
+  };
+
   const handleDelete = async (id: string) => {
     if (!confirm('Supprimer cette partie ?')) return;
     await dbRemove(`${SAVED_REF}/${id}`);
@@ -46,7 +59,7 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
       }}
     >
       <div className="modal-box">
-        <div className="modal-title text-center mb-4 font-black text-lg">📂 Parties enregistrées</div>
+        <div className="modal-title text-center mb-4 font-black text-lg">📚 Ma bibliothèque de packs</div>
 
         {loading ? (
           <div className="text-center py-6">
@@ -63,7 +76,7 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
         ) : (
           <div className="max-h-[60vh] overflow-y-auto">
             {games.map((g) => {
-              const def = GAMES[g.gameType] || GAMES.blindtest;
+              const def = GAMES[normalizeGameType(g.gameType)] || GAMES.blindtest;
               return (
                 <div key={g.id} className="a-item">
                   <div className="text-2xl">{def.emoji}</div>
@@ -77,6 +90,16 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
                     <div className="a-item-name">{g.title}</div>
                     <div className="a-item-meta">
                       {def.name} · {g.count} manche{g.count > 1 ? 's' : ''} · {fmtDate(g.savedAt)}
+                      {g.theme ? ` · 🎯 ${g.theme}` : ''}
+                      {g.difficulty ? ` · ${g.difficulty}` : ''}
+                      {g.bestScore ? ` · 🏆 ${g.bestScore} pts${g.bestPlayer ? ` (${g.bestPlayer})` : ''}` : ''}
+                      {g.plays ? ` · ▶️ ${g.plays} partie${g.plays > 1 ? 's' : ''}` : ''}
+                    </div>
+                    <div className="pack-actions">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => { onReplayGame(g); onClose(); }}>▶️ Rejouer</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => { onLoadGame(g); onClose(); }}>✏️ Modifier</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleRename(g)}>Renommer</button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDuplicate(g.id)}>Dupliquer</button>
                     </div>
                   </div>
                   <button
@@ -84,6 +107,7 @@ export const SavedGamesModal: React.FC<SavedGamesModalProps> = ({ isOpen, onClos
                     className="btn-icon"
                     onClick={() => handleDelete(g.id)}
                     title="Supprimer"
+                    aria-label={`Supprimer ${g.title}`}
                   >
                     🗑
                   </button>

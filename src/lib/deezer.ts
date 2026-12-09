@@ -2,6 +2,7 @@ export interface DeezerTrack {
   id: number;
   title: string;
   title_short?: string;
+  preview?: string;
   artist: {
     id: number;
     name: string;

@@ -35,8 +35,9 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { Player, Room, UserProfile } from '../types';
-import { answerTime, computePoints } from './game';
+import { normalizeGameType, Player, Room, SavedGame, UserProfile } from '../types';
+import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
+import { answerTime, computePoints, validateArcadeEvent } from './game';
 
 export const apiRouter = Router();
 
@@ -333,7 +334,7 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/rooms', async (req: Request, res: Response) => {
+apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
   try {
     const { code, room } = req.body || {};
     if (!code || !room || typeof code !== 'string' || code.length > 12) {
@@ -347,11 +348,38 @@ apiRouter.post('/rooms', async (req: Request, res: Response) => {
     if (existing) {
       return res.status(409).json({ error: 'Room already exists' });
     }
-    const questions = Array.isArray(room.questions) ? room.questions.slice(0, 50) : [];
-    for (const q of questions) {
-      if (!q || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 6 ||
-          !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) {
-        return res.status(400).json({ error: 'Questions invalides.' });
+    room.gameType = normalizeGameType(room.gameType);
+    let questions = Array.isArray(room.questions) ? room.questions.slice(0, 50) : [];
+    // Pack rejoué : les questions viennent du serveur, jamais du client
+    if (room.packId) {
+      const pack = (await getAllSavedGames())[String(room.packId)];
+      const authed = req as AuthedRequest;
+      if (!pack || !authed.auth || (pack.ownerUid !== authed.auth.uid && !authed.auth.isAdmin)) {
+        return res.status(403).json({ error: 'Pack introuvable ou non autorisé.' });
+      }
+      room.gameType = normalizeGameType(pack.gameType);
+      room.title = String(room.title || pack.title).slice(0, 80);
+      questions = (pack.questions || []).slice(0, 50);
+      room.packOwnerUid = pack.ownerUid;
+      room.packRecorded = false;
+    }
+    if (isArcadeType(room.gameType)) {
+      // Graine et manches générées côté serveur
+      room.arcade = { seed: crypto.randomInt(1, 2 ** 31), events: {} };
+      const rounds = ARCADE_ROUNDS[room.gameType] || 1;
+      questions = Array.from({ length: rounds }, (_, i) => ({
+        id: `arcade-${i}`,
+        url: '',
+        title: rounds > 1 ? `Manche ${i + 1}` : room.title || 'Mini-jeu',
+        choices: ['🍕', '⭐'],
+        answer: 0,
+      }));
+    } else {
+      for (const q of questions) {
+        if (!q || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 6 ||
+            !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) {
+          return res.status(400).json({ error: 'Questions invalides.' });
+        }
       }
     }
     room.questions = questions;
@@ -409,6 +437,22 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', updated);
+    // Pack rejoué terminé : meilleur score + compteur dans la bibliothèque
+    if (updated.phase === 'scores' && updated.packId && !updated.packRecorded) {
+      const pack = (await getAllSavedGames())[updated.packId];
+      if (pack) {
+        const entries = Object.entries(updated.scores || {});
+        const [bestId, bestScore] = entries.sort((a, b) => b[1] - a[1])[0] || ['', 0];
+        pack.plays = (pack.plays || 0) + 1;
+        pack.lastPlayedAt = Date.now();
+        if (bestScore > (pack.bestScore || 0)) {
+          pack.bestScore = bestScore;
+          pack.bestPlayer = updated.players?.[bestId]?.name || '';
+        }
+        await saveSavedGame(pack.id, pack);
+      }
+      await updateRoom(code, (room) => { room.packRecorded = true; return room; });
+    }
     res.json(sanitizeRoom(updated));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update room' });
@@ -433,7 +477,10 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       return a;
     };
     const updated = await updateRoom(code, (room) => {
-      room.questions = shuffle(room.questions).map((q) => {
+      if (isArcadeType(room.gameType)) {
+        room.arcade = { seed: crypto.randomInt(1, 2 ** 31), events: {} };
+      }
+      room.questions = isArcadeType(room.gameType) ? room.questions : shuffle(room.questions).map((q) => {
         const order = shuffle(q.choices.map((_, i) => i));
         return { ...q, choices: order.map((i) => q.choices[i]), answer: order.indexOf(q.answer) };
       });
@@ -446,6 +493,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.interludeComment = null;
       room.finalComments = null;
       room.rematchCount = (room.rematchCount || 0) + 1;
+      room.packRecorded = false;
       return room;
     });
     broadcastToRoom(code, 'room:update', updated);
@@ -575,6 +623,10 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
     let failure: { status: number; error: string } | null = null;
     let points = 0;
     const room = await updateRoom(code, (r) => {
+      if (isArcadeType(r.gameType)) {
+        failure = { status: 400, error: 'Utilise les événements arcade.' };
+        return null;
+      }
       if (r.phase !== 'music') {
         failure = { status: 409, error: 'La manche est terminée.' };
         return null;
@@ -624,6 +676,38 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
   }
 });
 
+// Événement arcade : validé et scoré côté serveur, jamais de score libre
+apiRouter.post('/rooms/:code/arcade-event', async (req: Request, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const { playerId, round, event } = req.body || {};
+    if (!playerId || typeof playerId !== 'string' || !event || typeof event !== 'object') {
+      return res.status(400).json({ error: 'playerId et event requis' });
+    }
+    let failure: { status: number; error: string } | null = null;
+    let gained = 0;
+    const room = await updateRoom(code, (r) => {
+      if (round !== undefined && Number(round) !== r.currentQ) {
+        failure = { status: 409, error: 'Mauvaise manche.' };
+        return null;
+      }
+      const result = validateArcadeEvent(r, playerId, event, Date.now());
+      if ('error' in result) {
+        failure = result;
+        return null;
+      }
+      gained = result.points;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', room);
+    res.json({ success: true, points: gained, score: room.scores?.[playerId] || 0 });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to record arcade event' });
+  }
+});
+
 apiRouter.post('/rooms/:code/sfx', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
@@ -663,6 +747,44 @@ apiRouter.get('/saved', requireAuth, async (req: AuthedRequest, res: Response) =
   }
 });
 
+function sanitizePack(input: any, existing?: SavedGame): SavedGame | null {
+  if (!input || typeof input.id !== 'string' || !input.id || input.id.length > 80) return null;
+  const gameType = normalizeGameType(input.gameType);
+  if (gameType !== 'blindtest' && gameType !== 'quiz') return null;
+  const rawQuestions = Array.isArray(input.questions) ? input.questions.slice(0, 50) : [];
+  const questions = [];
+  for (const q of rawQuestions) {
+    if (!q || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 6 ||
+        !Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.choices.length) return null;
+    questions.push({
+      id: typeof q.id === 'string' || typeof q.id === 'number' ? q.id : crypto.randomUUID(),
+      url: String(q.url || '').slice(0, 300),
+      title: String(q.title || '').slice(0, 200),
+      choices: q.choices.map((c: any) => String(c).slice(0, 120)),
+      answer: q.answer,
+    });
+  }
+  if (!questions.length) return null;
+  return {
+    id: input.id,
+    ownerUid: existing?.ownerUid,
+    title: String(input.title || 'Pack sans titre').slice(0, 80),
+    gameType,
+    count: questions.length,
+    savedAt: existing?.savedAt || Number(input.savedAt) || Date.now(),
+    questions,
+    theme: input.theme ? String(input.theme).slice(0, 120) : existing?.theme,
+    difficulty: input.difficulty ? String(input.difficulty).slice(0, 30) : existing?.difficulty,
+    source: input.source === 'generated' ? 'generated' : 'manual',
+    verified: Number.isInteger(input.verified) ? Math.min(input.verified, questions.length) : existing?.verified,
+    plays: existing?.plays || 0,
+    bestScore: existing?.bestScore || 0,
+    bestPlayer: existing?.bestPlayer || '',
+    lastPlayedAt: existing?.lastPlayedAt,
+    updatedAt: Date.now(),
+  };
+}
+
 apiRouter.post('/saved', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const game = req.body;
@@ -671,14 +793,60 @@ apiRouter.post('/saved', requireAuth, async (req: AuthedRequest, res: Response) 
     if (existing && existing.ownerUid && existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
       return res.status(403).json({ error: "Cette partie appartient à un autre joueur." });
     }
-    const toSave = {
-      ...game,
-      ownerUid: existing?.ownerUid || req.auth!.uid,
-    };
+    const toSave = sanitizePack(game, existing);
+    if (!toSave) return res.status(400).json({ error: 'Pack invalide (blind test ou quiz, questions complètes).' });
+    toSave.ownerUid = existing?.ownerUid || req.auth!.uid;
     const saved = await saveSavedGame(game.id, toSave);
     res.json(saved);
   } catch (err) {
     res.status(500).json({ error: 'Failed to save game' });
+  }
+});
+
+// Renommer un pack
+apiRouter.put('/saved/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const existing = (await getAllSavedGames())[id];
+    if (!existing) return res.status(404).json({ error: 'Pack introuvable.' });
+    if (existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
+      return res.status(403).json({ error: 'Seul le créateur peut renommer ce pack.' });
+    }
+    const title = String(req.body?.title || '').trim().slice(0, 80);
+    if (!title) return res.status(400).json({ error: 'Titre requis.' });
+    existing.title = title;
+    existing.updatedAt = Date.now();
+    res.json(await saveSavedGame(id, existing));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to rename pack' });
+  }
+});
+
+// Dupliquer un pack
+apiRouter.post('/saved/:id/duplicate', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const existing = (await getAllSavedGames())[id];
+    if (!existing) return res.status(404).json({ error: 'Pack introuvable.' });
+    if (existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
+      return res.status(403).json({ error: 'Seul le créateur peut dupliquer ce pack.' });
+    }
+    const copy: SavedGame = {
+      ...existing,
+      id: 's' + Date.now() + Math.random().toString(36).slice(2, 7),
+      ownerUid: req.auth!.uid,
+      title: `${existing.title} (copie)`.slice(0, 80),
+      savedAt: Date.now(),
+      updatedAt: Date.now(),
+      plays: 0,
+      bestScore: 0,
+      bestPlayer: '',
+      lastPlayedAt: undefined,
+      questions: (existing.questions || []).map((q) => ({ ...q, choices: [...q.choices] })),
+    };
+    res.json(await saveSavedGame(copy.id, copy));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to duplicate pack' });
   }
 });
 

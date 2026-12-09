@@ -107,33 +107,13 @@ export async function generateQuestions(
 ): Promise<Question[]> {
   const seed = Math.random().toString(36).slice(2, 8);
   const isQuiz = gameType === 'quiz';
-  const isSpeed = gameType === 'speed';
-  const isSurvie = gameType === 'survie';
-  const isIntrus = gameType === 'intrus';
-  const isBlitz = gameType === 'blitz';
-  const isArcade = isSpeed || isSurvie || isIntrus || isBlitz;
-  const isQuizLike = isQuiz || isArcade;
+  const isQuizLike = isQuiz;
 
   let prompt = '';
   let system = '';
 
-  if (isIntrus) {
-    prompt = `[SEED:${seed}]
-Génère exactement ${count} questions pour le jeu "L'Intrus". Thème : "${theme}". Difficulté : ${diff}.
-Dans chaque question, 3 choix sont des mots/termes qui appartiennent au thème, et 1 seul choix est L'INTRUS (le piège hors-sujet).
-Le but du joueur est de repérer et cliquer sur L'INTRUS parmi 4 mots !
-Pour chaque question :
-- "question" : Le thème du groupe (ex: "Films de Disney — Trouve l'intrus !" ou "Capitales du monde — Quel est l'intrus ?")
-- "answer" : L'INTRUS exact (la seule mauvaise réponse/le seul mot intrus)
-- "choices" : tableau de 3 mots/termes VRAIS qui appartiennent bien au groupe
-Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown.
-Format : [{"question":"...","answer":"L'intrus","choices":["MotVrai1","MotVrai2","MotVrai3"]},...]`;
-    system = "Tu es un générateur de quiz d'intrus. Tu réponds UNIQUEMENT avec un tableau JSON valide.";
-  } else if (isQuizLike) {
-    let modeInstruction = '';
-    if (isSpeed) modeInstruction = 'Questions très courtes et percutantes, idéales pour un chrono de 5s.';
-    if (isSurvie) modeInstruction = 'Questions à difficulté progressive avec des pièges pour le mode Mort Subite.';
-    if (isBlitz) modeInstruction = 'Questions stimulantes et variées pour enchaîner les combos.';
+  if (isQuizLike) {
+    const modeInstruction = '';
 
     const diffQ: Record<string, string> = {
       facile: 'Questions faciles, grand public.',
