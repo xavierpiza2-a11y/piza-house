@@ -4,6 +4,11 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: piza-house
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
     restart: unless-stopped
     ports:
       - "127.0.0.1:5640:5640"
