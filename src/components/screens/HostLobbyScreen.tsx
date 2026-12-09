@@ -3,6 +3,7 @@ import { Room } from '../../types';
 import { GAMES } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Soundboard } from '../Soundboard';
+import { InviteQr } from '../InviteQr';
 
 interface HostLobbyScreenProps {
   room: Room;
@@ -69,6 +70,18 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
               </div>
             )}
           </div>
+
+          <InviteQr roomCode={roomCode} />
+
+          <a
+            className="btn btn-secondary btn-sm w-full"
+            href={`${window.location.pathname}?tv=${roomCode}`}
+            target="_blank"
+            rel="noreferrer"
+            style={{ display: 'block', textAlign: 'center', marginBottom: 12 }}
+          >
+            📺 Ouvrir le mode TV (grand écran)
+          </a>
 
           {/* Soundboard */}
           <Soundboard roomCode={roomCode} isInline />

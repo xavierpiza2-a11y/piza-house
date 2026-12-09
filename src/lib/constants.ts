@@ -223,9 +223,9 @@ export function isEliminated(room: Room | null, playerId: string): boolean {
     const q = room.questions?.[i];
     const ans = room.answers?.[i]?.[playerId];
     if (i < room.currentQ) {
-      if (!ans || !q || ans.choice !== q.answer) return true;
+      if (!ans || !q || (q.answer >= 0 && ans.choice !== q.answer)) return true;
     } else {
-      if (ans && q && ans.choice !== q.answer) return true;
+      if (ans && q && q.answer >= 0 && ans.choice !== q.answer) return true;
     }
   }
   return false;

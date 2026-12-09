@@ -2428,3 +2428,16 @@ textarea.inp {
   animation: spin .8s linear infinite;
   display: inline-block;
 }
+
+
+/* Accessibilité : focus clavier toujours visible */
+:focus-visible {
+  outline: 3px solid #ffd700;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

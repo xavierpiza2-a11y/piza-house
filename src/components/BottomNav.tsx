@@ -19,11 +19,12 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, i
   if (!isVisible) return null;
 
   return (
-    <nav className="bottom-nav visible">
+    <nav className="bottom-nav visible" aria-label="Navigation principale">
       <button
         type="button"
         className={`nav-tab ${currentTab === 'home' ? 'active' : ''}`}
         onClick={() => onChangeTab('home')}
+        aria-current={currentTab === 'home' ? 'page' : undefined}
       >
         <span className="ico">
           <img src={navHomeImg} alt="Accueil" />
@@ -35,6 +36,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, i
         type="button"
         className={`nav-tab ${currentTab === 'leaderboard' ? 'active' : ''}`}
         onClick={() => onChangeTab('leaderboard')}
+        aria-current={currentTab === 'leaderboard' ? 'page' : undefined}
       >
         <span className="ico">
           <img src={navLeaderboardImg} alt="Classement" />
@@ -46,6 +48,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, i
         type="button"
         className={`nav-tab ${currentTab === 'friends' ? 'active' : ''}`}
         onClick={() => onChangeTab('friends')}
+        aria-current={currentTab === 'friends' ? 'page' : undefined}
       >
         <span className="ico">
           <img src={navFriendsImg} alt="Amis" />
@@ -57,6 +60,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, i
         type="button"
         className={`nav-tab ${currentTab === 'shop' ? 'active' : ''}`}
         onClick={() => onChangeTab('shop')}
+        aria-current={currentTab === 'shop' ? 'page' : undefined}
       >
         <span className="ico">
           <img src={navShopImg} alt="Boutique" />
@@ -68,6 +72,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, i
         type="button"
         className={`nav-tab ${currentTab === 'profile' ? 'active' : ''}`}
         onClick={() => onChangeTab('profile')}
+        aria-current={currentTab === 'profile' ? 'page' : undefined}
       >
         <span className="ico">
           <img src={navProfileImg} alt="Profil" />

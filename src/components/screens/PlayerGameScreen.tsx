@@ -29,7 +29,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   const [timeLeft, setTimeLeft] = useState(maxTime);
 
   useEffect(() => {
-    if (room.phase !== 'music' || !room.musicStartedAt) return;
+    if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
     const interval = setInterval(() => {
       const remaining = Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000);
       setTimeLeft(remaining);
@@ -95,6 +95,12 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
           <span className="g-score-lbl">pts</span>
         </div>
       </div>
+
+      {room.pausedAt && (
+        <div className="final-comment" role="status">
+          ⏸️ Pause — l'hôte s'est déconnecté, la partie reprendra à son retour
+        </div>
+      )}
 
       {/* Stage */}
       {!isReveal ? (

@@ -1,0 +1,63 @@
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+
+// QR code + lien d'invitation : les invités scannent, choisissent un pseudo, jouent.
+// Aucun compte requis.
+export const InviteQr: React.FC<{ roomCode: string }> = ({ roomCode }) => {
+  const [dataUrl, setDataUrl] = useState('');
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.origin}${window.location.pathname}?join=${roomCode}`;
+
+  useEffect(() => {
+    QRCode.toDataURL(link, { width: 220, margin: 1 })
+      .then(setDataUrl)
+      .catch(() => setDataUrl(''));
+  }, [link]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      prompt('Copie ce lien d\'invitation :', link);
+    }
+  };
+
+  const share = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Piza-House', text: `Rejoins la partie ${roomCode} !`, url: link });
+        return;
+      } catch {
+        /* partage annulé */
+      }
+    }
+    copy();
+  };
+
+  return (
+    <div className="card dark" style={{ textAlign: 'center' }}>
+      <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70 mb-2">
+        📱 Scanne pour rejoindre, sans compte
+      </div>
+      {dataUrl && (
+        <img
+          src={dataUrl}
+          alt={`QR code pour rejoindre la salle ${roomCode}`}
+          width={180}
+          height={180}
+          style={{ borderRadius: 16, background: '#fff', padding: 6, margin: '0 auto' }}
+        />
+      )}
+      <div className="flex gap-2 mt-3">
+        <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={copy}>
+          {copied ? '✅ Lien copié' : '🔗 Copier le lien'}
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={share}>
+          📤 Partager
+        </button>
+      </div>
+    </div>
+  );
+};

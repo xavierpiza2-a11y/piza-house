@@ -49,6 +49,10 @@ export interface Room {
     globalComment: string;
     playerComments?: Record<string, string>;
   } | null;
+  // Pause automatique si l'hôte se déconnecte pendant une manche
+  pausedAt?: number | null;
+  hostConnected?: boolean;
+  rematchCount?: number;
   // Interne serveur uniquement : jamais renvoyé aux clients
   hostTokenHash?: string;
   sfxTrigger?: {

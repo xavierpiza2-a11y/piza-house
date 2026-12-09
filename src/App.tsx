@@ -12,6 +12,8 @@ import {
   lsGet,
   lsSet,
   onAuthStateChanged,
+  hostPing,
+  rematchRoom,
   SAVED_REF,
   USERS_REF,
 } from './lib/api';
@@ -66,6 +68,7 @@ import { PlayerGameScreen } from './components/screens/PlayerGameScreen';
 import { InterludeScreen } from './components/screens/InterludeScreen';
 import { FinalScoresScreen } from './components/screens/FinalScoresScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
+import { TvScreen } from './components/screens/TvScreen';
 import { DeezerTrack } from './lib/deezer';
 
 export const App: React.FC = () => {
@@ -89,6 +92,7 @@ export const App: React.FC = () => {
   const [player, setPlayer] = useState<Player | null>(null);
   const [gameType, setGameType] = useState<GameType>('blindtest');
   const [saveId, setSaveId] = useState<string | null>(null);
+  const [tvMode, setTvMode] = useState<boolean>(false);
 
   // Setup state
   const [setupQuestions, setSetupQuestions] = useState<Question[]>([
@@ -120,6 +124,26 @@ export const App: React.FC = () => {
     }
     setGuest(g);
   }, []);
+
+  // Lien d'invitation (?join=CODE) et mode TV (?tv=CODE)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tv = params.get('tv');
+    if (tv) {
+      setTvMode(true);
+      setIsMJ(false);
+      setRoomCode(tv.toUpperCase());
+      setScreen('game');
+    }
+  }, []);
+
+  // Présence de l'hôte : ping régulier, pause auto côté serveur si déconnexion
+  useEffect(() => {
+    if (!isMJ || !roomCode) return;
+    hostPing(roomCode);
+    const interval = setInterval(() => hostPing(roomCode), 4000);
+    return () => clearInterval(interval);
+  }, [isMJ, roomCode]);
 
   // 2. Auth state listener
   useEffect(() => {
@@ -309,7 +333,7 @@ export const App: React.FC = () => {
   const awardXP = async (freshRoom: Room) => {
     if (!currentUser || !profile || !roomCode) return;
     const myId = 'u' + currentUser.uid;
-    const key = `bt:xp:${roomCode}`;
+    const key = `bt:xp:${roomCode}:${freshRoom.rematchCount || 0}`;
     if (lsGet(key)) return;
 
     const playersList = Object.values(freshRoom.players || {});
@@ -718,40 +742,19 @@ export const App: React.FC = () => {
 
   const handleAnswer = async (choiceIndex: number) => {
     if (!room || !roomCode || !player) return;
-    const maxTime = GAMES[room.gameType]?.timer || 20;
-    const left = Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000);
-    if (left <= 0 || room.answers?.[room.currentQ]?.[player.id]) return;
-
-    const currentQuestion = room.questions[room.currentQ];
-    const isCorrect = choiceIndex === currentQuestion.answer;
-
-    let pts = 0;
-    if (isCorrect) {
-      let base = Math.max(50, Math.round(1000 * (left / maxTime)));
-      if (room.gameType === 'speed') {
-        base = base * 2;
-      } else if (room.gameType === 'blitz') {
-        let streak = 0;
-        for (let i = 0; i < room.currentQ; i++) {
-          const ans = room.answers?.[i]?.[player.id];
-          const q = room.questions[i];
-          if (ans && q && ans.choice === q.answer) streak++;
-          else streak = 0;
-        }
-        const mult = streak >= 3 ? 3 : streak >= 1 ? 2 : 1;
-        base = base * mult;
-      }
-      pts = base;
-    }
-
+    if (room.pausedAt) return;
+    if (room.answers?.[room.currentQ]?.[player.id]) return;
+    // Seul le choix est envoyé : temps et points sont calculés par le serveur
     await dbSet(`rooms/${roomCode}/answers/${room.currentQ}/${player.id}`, {
       choice: choiceIndex,
-      points: pts,
-      time: maxTime - left,
-      ts: ts(),
     });
-    const currentScore = room.scores?.[player.id] || 0;
-    await dbSet(`rooms/${roomCode}/scores/${player.id}`, currentScore + pts);
+  };
+
+  // Revanche en un tap : mêmes joueurs, questions mélangées, retour au lobby
+  const handleRematch = async () => {
+    if (!roomCode) return;
+    const ok = await rematchRoom(roomCode);
+    if (!ok) alert("Impossible de lancer la revanche.");
   };
 
   // Shop avatar purchase / equip
@@ -812,6 +815,9 @@ export const App: React.FC = () => {
 
   // Render content based on screen / tabs
   const renderCurrentScreen = () => {
+    if (tvMode && room && roomCode) {
+      return <TvScreen room={room} roomCode={roomCode} />;
+    }
     // If inside an active game room
     if (screen === 'game' && room) {
       const pureMJ = isMJ && !room.hostPlays;
@@ -870,7 +876,7 @@ export const App: React.FC = () => {
             room={room}
             isHost={isMJ}
             xpToastHtml={xpToastHtml}
-            onRestart={() => handleOpenHost(gameType)}
+            onRestart={handleRematch}
             onHome={() => {
               lsDel('bt:session');
               setSession(null);
