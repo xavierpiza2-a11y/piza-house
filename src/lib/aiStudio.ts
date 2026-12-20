@@ -154,12 +154,15 @@ export const AI_PROVIDERS: { id: AiProvider; label: string; emoji: string }[] = 
   { id: 'gemini', label: 'Gemini', emoji: '🔵' },
 ];
 
-// Identifiants vérifiés dans la doc Google AI (décembre 2026) :
-// gemini-3.8-flash (Flash le plus intelligent), gemini-3.5-flash-lite et
-// gemini-3.1-flash-lite (économiques). Claude : modèle déjà en service.
+export const DEFAULT_CLAUDE_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+// Ancien défaut Studio IA : migré vers le nouveau défaut lors de la
+// normalisation, car il n'était pas un choix distinct proposé à l'admin.
+export const LEGACY_DEFAULT_CLAUDE_MODEL = 'claude-sonnet-4-6';
+
 export const AI_MODELS: Record<AiProvider, { id: string; label: string; desc: string }[]> = {
   claude: [
-    { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6', desc: 'Qualité et nuance, génération de playlists.' },
+    { id: DEFAULT_CLAUDE_MODEL, label: 'Sonnet 5.5', desc: 'Qualité et nuance, génération de playlists.' },
   ],
   gemini: [
     { id: 'gemini-3.8-flash', label: 'Flash 3.8', desc: 'Rapide, défaut des commentaires.' },
@@ -170,8 +173,8 @@ export const AI_MODELS: Record<AiProvider, { id: string; label: string; desc: st
 
 export function defaultProviderChoice(block: StudioBlock): AiProviderChoice {
   return block === 'generation'
-    ? { provider: 'claude', model: 'claude-sonnet-4-6' }
-    : { provider: 'gemini', model: 'gemini-3.8-flash' };
+    ? { provider: 'claude', model: DEFAULT_CLAUDE_MODEL }
+    : { provider: 'gemini', model: DEFAULT_GEMINI_MODEL };
 }
 
 export function normalizeProviderChoice(block: StudioBlock, raw: any): AiProviderChoice {
@@ -179,7 +182,10 @@ export function normalizeProviderChoice(block: StudioBlock, raw: any): AiProvide
   const provider: AiProvider = raw?.provider === 'gemini' || raw?.provider === 'claude'
     ? raw.provider : fallback.provider;
   const models = AI_MODELS[provider];
-  const model = models.some((m) => m.id === raw?.model) ? raw.model : models[0].id;
+  const rawModel = provider === 'claude' && raw?.model === LEGACY_DEFAULT_CLAUDE_MODEL
+    ? DEFAULT_CLAUDE_MODEL
+    : raw?.model;
+  const model = models.some((m) => m.id === rawModel) ? rawModel : models[0].id;
   return { provider, model };
 }
 

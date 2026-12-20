@@ -2,7 +2,7 @@
 // (Google AI). Les clés restent dans l'environnement du serveur, jamais
 // exposées au client ni journalisées.
 
-import { AI_MODELS, AiProvider, StudioBlock } from '../lib/aiStudio';
+import { AI_MODELS, AiProvider, DEFAULT_CLAUDE_MODEL, DEFAULT_GEMINI_MODEL, StudioBlock } from '../lib/aiStudio';
 
 export type AiUsage = StudioBlock;
 
@@ -47,8 +47,16 @@ export function providerConfigured(provider: AiProvider, env: Env = process.env)
 }
 
 export function defaultModel(provider: AiProvider, env: Env = process.env): string {
-  if (provider === 'claude') return env.CLAUDE_MODEL || AI_MODELS.claude[0].id;
-  return env.GEMINI_MODEL || AI_MODELS.gemini[0].id;
+  if (provider === 'claude') return env.CLAUDE_MODEL?.trim() || DEFAULT_CLAUDE_MODEL;
+  return env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+// Le fichier .env de l'instance règle le modèle effectif : CLAUDE_MODEL /
+// GEMINI_MODEL, quand ils sont définis, priment sur le modèle transmis par
+// le Studio IA. Sans eux, le choix Studio IA puis le défaut s'appliquent.
+export function effectiveModel(provider: AiProvider, requested: string | undefined, env: Env = process.env): string {
+  const fromEnv = provider === 'claude' ? env.CLAUDE_MODEL?.trim() : env.GEMINI_MODEL?.trim();
+  return fromEnv || requested || defaultModel(provider, env);
 }
 
 // Statut admin : booléens et modèles par défaut uniquement, aucun secret.
@@ -111,7 +119,7 @@ async function callClaude(req: ReturnType<typeof validateAiRequest>, env: Env, f
     throw new AiError(400, 'not_configured',
       'Clé ANTHROPIC_API_KEY non configurée dans l’environnement du serveur.');
   }
-  const model = req.model || defaultModel('claude', env);
+  const model = effectiveModel('claude', req.model, env);
   const data = await fetchJson(fetchFn, 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -145,7 +153,7 @@ async function callGemini(req: ReturnType<typeof validateAiRequest>, env: Env, f
     throw new AiError(400, 'not_configured',
       'Clé GEMINI_API_KEY non configurée dans l’environnement du serveur.');
   }
-  const model = req.model || defaultModel('gemini', env);
+  const model = effectiveModel('gemini', req.model, env);
   // Les tokens de réflexion comptent dans la sortie : on laisse de la marge
   // pour que le JSON ne soit jamais tronqué, réflexion au plus bas niveau
   // utile (LOW partout ; MINIMAL est refusé par gemini-3.8-flash).

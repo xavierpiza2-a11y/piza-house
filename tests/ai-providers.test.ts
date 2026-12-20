@@ -21,7 +21,7 @@ const jsonResponse = (body: any, status = 200) =>
 
 describe('Fournisseurs IA — défauts et migration', () => {
   test('défauts par usage : génération Claude, commentaires Gemini Flash', () => {
-    expect(defaultProviderChoice('generation')).toEqual({ provider: 'claude', model: 'claude-sonnet-4-6' });
+    expect(defaultProviderChoice('generation')).toEqual({ provider: 'claude', model: 'claude-sonnet-5-5' });
     expect(defaultProviderChoice('interlude')).toEqual({ provider: 'gemini', model: 'gemini-3.8-flash' });
     expect(defaultProviderChoice('finalScores')).toEqual({ provider: 'gemini', model: 'gemini-3.8-flash' });
     const config = defaultStudioConfig('bingo_classique');
@@ -32,16 +32,18 @@ describe('Fournisseurs IA — défauts et migration', () => {
   test('anciens réglages sans fournisseur -> défauts, choix invalides corrigés', () => {
     const legacy = normalizeStudioConfig('blindtest', { settings: { comments: { style: 'taquin' } } });
     expect(legacy.settings.providers.interlude.provider).toBe('gemini');
+    const legacyClaude = normalizeStudioConfig('blindtest', { settings: { providers: { generation: { provider: 'claude', model: 'claude-sonnet-4-6' } } } });
+    expect(legacyClaude.settings.providers.generation.model).toBe('claude-sonnet-5-5');
     const bogus = normalizeStudioConfig('blindtest', {
       settings: { providers: { interlude: { provider: 'gemini', model: 'modele-invente' }, generation: { provider: 'autre', model: 'x' } } },
     });
     expect(bogus.settings.providers.interlude).toEqual({ provider: 'gemini', model: 'gemini-3.8-flash' });
-    expect(bogus.settings.providers.generation).toEqual({ provider: 'claude', model: 'claude-sonnet-4-6' });
+    expect(bogus.settings.providers.generation).toEqual({ provider: 'claude', model: 'claude-sonnet-5-5' });
   });
 
   test('copie et reset transportent fournisseur/modèle', () => {
     const source = defaultStudioConfig('blindtest');
-    source.settings.providers.interlude = { provider: 'claude', model: 'claude-sonnet-4-6' };
+    source.settings.providers.interlude = { provider: 'claude', model: 'claude-sonnet-5-5' };
     source.settings.providers.generation = { provider: 'gemini', model: 'gemini-3.5-flash-lite' };
     const copied = copyStudioConfig(source, 'blindtest', 'bingo_defi', defaultStudioConfig('bingo_defi'));
     expect(copied.settings.providers.interlude.provider).toBe('claude');
@@ -91,7 +93,7 @@ describe('Fournisseurs IA — serveur (fetch mocké)', () => {
       }
     );
     expect(claude.provider).toBe('claude');
-    expect(claude.model).toBe('claude-sonnet-4-6');
+    expect(claude.model).toBe('claude-sonnet-5-5');
 
     const gemini = await callAiProvider(
       { provider: 'gemini', prompt: 'x' },
@@ -101,6 +103,19 @@ describe('Fournisseurs IA — serveur (fetch mocké)', () => {
       }
     );
     expect(gemini.model).toBe('gemini-3.5-flash-lite');
+
+    const claudeEnv = await callAiProvider(
+      { provider: 'claude', model: 'claude-sonnet-5-5', prompt: 'x', usage: 'generation' },
+      {
+        env: { ANTHROPIC_API_KEY: 'cle-de-test', CLAUDE_MODEL: 'claude-modele-regle-env' },
+        fetchFn: (async () => jsonResponse({ content: [{ type: 'text', text: '[]' }] })) as any,
+      }
+    );
+    expect(claudeEnv.model).toBe('claude-modele-regle-env');
+    expect(aiProviderStatus({ CLAUDE_MODEL: 'claude-modele-regle-env', GEMINI_MODEL: 'gemini-regle-env' }).claude.model)
+      .toBe('claude-modele-regle-env');
+    expect(aiProviderStatus({}).claude.model).toBe('claude-sonnet-5-5');
+    expect(aiProviderStatus({}).gemini.model).toBe('gemini-3.8-flash');
   });
 
   test('clé absente, refus et statut sans secret', async () => {
@@ -143,7 +158,8 @@ describe('Fournisseurs IA — secours client (fetch mocké)', () => {
       if (body.provider === 'gemini') {
         return jsonResponse({ error: 'Clé GEMINI_API_KEY non configurée', code: 'not_configured' }, 400);
       }
-      return jsonResponse({ text: '{"comment":"secours","emoji":"🎱"}', provider: 'claude', model: 'claude-sonnet-4-6' });
+      expect(body.model).toBe('claude-sonnet-5-5');
+        return jsonResponse({ text: '{"comment":"secours","emoji":"🎱"}', provider: 'claude', model: body.model });
     }) as any;
     const result = await callAi(
       { provider: 'gemini', model: 'gemini-3.8-flash' },
@@ -161,11 +177,11 @@ describe('Fournisseurs IA — secours client (fetch mocké)', () => {
       calls++;
       const body = JSON.parse(init.body);
       return body.provider === 'claude'
-        ? jsonResponse({ text: 'pas du json', provider: 'claude', model: 'claude-sonnet-4-6' })
+        ? jsonResponse({ text: 'pas du json', provider: 'claude', model: 'claude-sonnet-5-5' })
         : jsonResponse({ text: '[{"artist":"A","title":"T","choices":["a","b","c"]}]', provider: 'gemini', model: 'gemini-3.8-flash' });
     }) as any;
     const result = await callAi(
-      { provider: 'claude', model: 'claude-sonnet-4-6' },
+      { provider: 'claude', model: 'claude-sonnet-5-5' },
       'prompt',
       { usage: 'generation', validate: (d) => Array.isArray(d) && d.length > 0 }
     );

@@ -237,10 +237,10 @@ Les valeurs réelles doivent rester dans le fichier `.env` local, jamais dans Gi
 | `ALLOWED_ORIGINS` | Origines supplémentaires autorisées à appeler l'API, séparées par des virgules |
 | `ANTHROPIC_API_KEY` | Clé Claude |
 | `CLAUDE_API_KEY` | Nom alternatif accepté pour la clé Claude |
-| `CLAUDE_MODEL` | Modèle Claude à utiliser |
+| `CLAUDE_MODEL` | Modèle Claude effectif, défaut claude-sonnet-5-5 |
 | `GEMINI_API_KEY` | Clé Gemini |
 | `GOOGLE_AI_API_KEY` | Nom alternatif accepté pour la clé Gemini |
-| `GEMINI_MODEL` | Modèle Gemini à utiliser |
+| `GEMINI_MODEL` | Modèle Gemini effectif, défaut gemini-3.8-flash |
 
 Toutes les variables IA sont optionnelles si les fonctions IA ne sont pas utilisées. Sans clé disponible, les jeux restent utilisables avec les playlists et commentaires déjà stockés.
 

@@ -1671,7 +1671,7 @@ async function callCommentAi(
       return await attempt(
         fallback.provider === other
           ? fallback
-          : { provider: other, model: other === 'claude' ? 'claude-sonnet-4-6' : 'gemini-3.8-flash' }
+          : { provider: other, model: other === 'claude' ? 'claude-sonnet-5-5' : 'gemini-3.8-flash' }
       );
     } catch {
       return null;

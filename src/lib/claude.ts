@@ -144,7 +144,7 @@ export async function callAi(
       provider: other,
       model: defaultProviderChoice(options.usage || 'interlude').provider === other
         ? defaultProviderChoice(options.usage || 'interlude').model
-        : other === 'claude' ? 'claude-sonnet-4-6' : 'gemini-3.8-flash',
+        : other === 'claude' ? 'claude-sonnet-5-5' : 'gemini-3.8-flash',
     };
     try {
       const result = await callAiOnce(fallbackChoice, prompt, options);
@@ -158,7 +158,7 @@ export async function callAi(
 }
 
 export async function callClaude(prompt: string, options: { system?: string; max_tokens?: number; temperature?: number } = {}) {
-  const result = await callAi({ provider: 'claude', model: 'claude-sonnet-4-6' }, prompt, options);
+  const result = await callAi({ provider: 'claude', model: 'claude-sonnet-5-5' }, prompt, options);
   return result?.data ?? null;
 }
 
@@ -220,7 +220,7 @@ Génère exactement ${count} objets.`;
 
   let result: any = null;
   const choice = isQuiz
-    ? { provider: 'claude' as const, model: 'claude-sonnet-4-6' }
+    ? { provider: 'claude' as const, model: 'claude-sonnet-5-5' }
     : toStudioConfig(gameType as StudioGameType, studioRaw).settings.providers.generation;
   const aiResult = await callAi(choice, prompt, {
     system, max_tokens: 4000, temperature: 0.9, usage: 'generation',
@@ -434,7 +434,7 @@ export async function testStudioComment(
   const choices: AiProviderChoice[] = (['claude', 'gemini'] as AiProvider[]).map((provider) =>
     provider === chosen.provider
       ? chosen
-      : { provider, model: provider === 'claude' ? 'claude-sonnet-4-6' : 'gemini-3.8-flash' }
+      : { provider, model: provider === 'claude' ? 'claude-sonnet-5-5' : 'gemini-3.8-flash' }
   );
 
   const entries = await Promise.all(choices.map(async (choice): Promise<StudioTestEntry> => {

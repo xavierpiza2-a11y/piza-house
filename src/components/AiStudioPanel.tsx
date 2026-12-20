@@ -502,7 +502,13 @@ export const AiStudioPanel: React.FC = () => {
         <div className="ai-studio-test-result" role="status" style={{ marginBottom: 12 }}>
           <div>
             🟠 Claude : {providerStatus.claude.configured ? '✅ configuré' : '❌ non configuré'}
-            {' '}· 🔵 Gemini : {providerStatus.gemini.configured ? '✅ configuré' : '❌ non configuré'}
+            {' '}· modèle effectif {providerStatus.claude.model}
+            <br />
+            🔵 Gemini : {providerStatus.gemini.configured ? '✅ configuré' : '❌ non configuré'}
+            {' '}· modèle effectif {providerStatus.gemini.model}
+            <p className="ai-studio-hint" style={{ marginTop: 6 }}>
+              CLAUDE_MODEL et GEMINI_MODEL dans le fichier .env du serveur règlent le modèle effectif.
+            </p>
           </div>
           {!providerStatus.gemini.configured && (
             <p className="ai-studio-hint" style={{ marginTop: 6 }}>
