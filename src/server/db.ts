@@ -18,6 +18,7 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const CATEGORIES_FILE = path.join(DATA_DIR, 'playlist-categories.json');
 const TV_FILE = path.join(DATA_DIR, 'tv-sessions.json');
+const ADMIN_STATE_FILE = path.join(DATA_DIR, 'admin-state.json');
 
 // Mutex par fichier : lecture-modification-écriture sérialisées,
 // pour que des réponses simultanées ne s'écrasent jamais.
@@ -113,6 +114,13 @@ export async function initDatabase(): Promise<void> {
   }
   if (!fs.existsSync(STATS_FILE)) {
     await atomicWriteJson(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() });
+  }
+  if (!fs.existsSync(ADMIN_STATE_FILE)) {
+    await atomicWriteJson(ADMIN_STATE_FILE, defaultAdminState());
+  } else {
+    // Purge définitive de la corbeille expirée au démarrage
+    // (en plus de la purge à l'ouverture du tableau de bord/corbeille).
+    await purgeExpiredTrash();
   }
   console.log(`[DB] Local JSON database initialized at ${DATA_DIR}`);
 }
@@ -366,4 +374,124 @@ export async function mutateTvState<R>(fn: (state: any) => R | null): Promise<R 
     if (result !== null) await writeJsonUnlocked(TV_FILE, state);
     return result;
   });
+}
+
+// ── Administration ──
+// État admin séparé des données de jeu : visibilité de la collection
+// boutique Noël et corbeille 30 jours (joueurs + playlists supprimés).
+// Le fichier est écrit en 0600 comme les autres (writeJsonUnlocked) :
+// un joueur en corbeille y conserve son hash de mot de passe pour une
+// restauration complète, jamais renvoyé par l'API (résumés seulement).
+
+export interface TrashedUser {
+  uid: string;
+  deletedAt: number;
+  expiresAt: number;
+  /** Enregistrement complet tel que stocké (hash inclus, serveur only). */
+  user: Record<string, unknown>;
+}
+
+export interface TrashedPlaylist {
+  id: string;
+  deletedAt: number;
+  expiresAt: number;
+  /** Catégorie d'origine, pour restauration ou refus explicite. */
+  categoryId?: string;
+  categoryName?: string;
+  playlist: SavedGame;
+}
+
+export interface AdminState {
+  shopCollections: { noel: boolean };
+  trash: { users: TrashedUser[]; playlists: TrashedPlaylist[] };
+}
+
+export function defaultAdminState(): AdminState {
+  return { shopCollections: { noel: true }, trash: { users: [], playlists: [] } };
+}
+
+function normalizeAdminState(raw: any): AdminState {
+  const state = defaultAdminState();
+  if (raw && typeof raw === 'object') {
+    if (raw.shopCollections && typeof raw.shopCollections.noel === 'boolean') {
+      state.shopCollections.noel = raw.shopCollections.noel;
+    }
+    if (Array.isArray(raw.trash?.users)) {
+      state.trash.users = raw.trash.users.filter(
+        (e: any) => e && typeof e.uid === 'string' && e.user && typeof e.user === 'object'
+      );
+    }
+    if (Array.isArray(raw.trash?.playlists)) {
+      state.trash.playlists = raw.trash.playlists.filter(
+        (e: any) => e && typeof e.id === 'string' && e.playlist && typeof e.playlist === 'object'
+      );
+    }
+  }
+  return state;
+}
+
+export async function getAdminState(): Promise<AdminState> {
+  const raw = await readJsonFile<any>(ADMIN_STATE_FILE, null);
+  return normalizeAdminState(raw);
+}
+
+export async function mutateAdminState<R>(fn: (state: AdminState) => R | null): Promise<R | null> {
+  return withFileLock(ADMIN_STATE_FILE, async () => {
+    const raw = await readJsonFile<any>(ADMIN_STATE_FILE, null);
+    const state = normalizeAdminState(raw);
+    const result = fn(state);
+    if (result !== null) await writeJsonUnlocked(ADMIN_STATE_FILE, state);
+    return result;
+  });
+}
+
+/**
+ * Purge définitive des entrées de corbeille dont le délai de 30 jours
+ * est écoulé. Renvoie le nombre d'entrées purgées. Appelée au
+ * démarrage et à chaque lecture admin du tableau de bord/corbeille :
+ * entre deux ouvertures admin, une entrée expirée peut donc rester
+ * sur le disque jusqu'à la prochaine purge (jamais restaurable,
+ * les restaurations vérifient aussi l'expiration).
+ */
+export async function purgeExpiredTrash(now = Date.now()): Promise<number> {
+  const purged = await mutateAdminState((state) => {
+    const before = state.trash.users.length + state.trash.playlists.length;
+    state.trash.users = state.trash.users.filter((e) => e.expiresAt > now);
+    state.trash.playlists = state.trash.playlists.filter((e) => e.expiresAt > now);
+    const removed = before - state.trash.users.length - state.trash.playlists.length;
+    return removed > 0 ? removed : null;
+  });
+  return purged || 0;
+}
+
+/**
+ * Dernière sauvegarde détectable depuis l'application, sans jamais
+ * renvoyer de chemin ni de nom de fichier. Cherche dans BACKUP_DIR
+ * (si défini), data/backups, ../backups (installation locale) et
+ * ./backups. Dans le conteneur de production, le dossier backups de
+ * l'hôte n'est pas monté : le résultat est alors « non détectable »,
+ * ce que le tableau de bord affiche tel quel.
+ */
+export async function lastBackupAt(): Promise<number | null> {
+  const candidates = [
+    process.env.BACKUP_DIR || '',
+    path.join(DATA_DIR, 'backups'),
+    path.join(path.dirname(DATA_DIR), 'backups'),
+    path.resolve(process.cwd(), 'backups'),
+  ].filter(Boolean);
+  let latest: number | null = null;
+  for (const dir of new Set(candidates)) {
+    try {
+      const entries = await fs.promises.readdir(dir);
+      for (const entry of entries) {
+        if (entry.startsWith('.')) continue;
+        try {
+          const stat = await fs.promises.stat(path.join(dir, entry));
+          const at = stat.mtimeMs;
+          if (Number.isFinite(at) && (latest === null || at > latest)) latest = at;
+        } catch { /* entrée illisible : ignorée */ }
+      }
+    } catch { /* dossier absent : non détectable ici */ }
+  }
+  return latest;
 }

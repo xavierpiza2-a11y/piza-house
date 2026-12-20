@@ -31,6 +31,8 @@ interface HomeScreenProps {
   session: SessionData | null;
   onReconnect: () => void;
   onDismissReconnect: () => void;
+  /** Raccourci administration : fourni seulement pour l'admin connecté. */
+  onOpenAdmin?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -42,6 +44,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   session,
   onReconnect,
   onDismissReconnect,
+  onOpenAdmin,
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
 
@@ -98,6 +101,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="hdr-name">{isConnected ? profile.name : 'Bienvenue'}</div>
           {isConnected && <PlayerTitle player={profile} />}
         </div>
+        {profile?.isAdmin && onOpenAdmin && (
+          <button type="button" className="hdr-btn ghost" onClick={onOpenAdmin} aria-label="Ouvrir l’administration">
+            <Icon3D name="settings" size={22} /> Admin
+          </button>
+        )}
         {isConnected && (
           <button type="button" className="hdr-btn ghost" onClick={onOpenProfile}>
             <Icon3D name="profile" size={22} /> Profil

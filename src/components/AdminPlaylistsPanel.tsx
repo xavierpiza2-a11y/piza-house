@@ -1,42 +1,109 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { PLAYLIST_GAME_TYPES, PlaylistGameType, SavedGame } from '../types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PLAYLIST_GAME_TYPES, PlaylistGameType } from '../types';
 import { GAMES, ts } from '../lib/constants';
-import { PLAYLIST_SIZES } from '../lib/categories';
+import { isCategoryVisible, PLAYLIST_SIZES, sortCategoriesForAdmin } from '../lib/categories';
 import {
-  createPlaylistCategory, deletePackAdmin, deletePlaylistCategory, duplicatePack,
-  listPlaylistCategories, listSavedGames, PlaylistCategoryWithCount,
-  renamePlaylistCategory, savePackAdmin, updatePackAdmin, CONFIG_REF, dbGet,
+  filterAndSortPlaylists,
+  normalizeAdminSearch,
+  PLAYLIST_SORTS,
+  PlaylistSort,
+} from '../lib/admin';
+import {
+  AdminPlaylistSummary,
+  createPlaylistCategory,
+  deletePackAdmin,
+  deletePlaylistCategory,
+  duplicatePack,
+  listAdminPlaylists,
+  listPlaylistCategories,
+  PlaylistCategoryWithCount,
+  renamePlaylistCategory,
+  savePackAdmin,
+  setPlaylistCategoryVisibility,
+  updatePackAdmin,
+  CONFIG_REF,
+  dbGet,
 } from '../lib/api';
 import { generatePack } from '../lib/packGeneration';
 import { normalizeStudioConfig } from '../lib/aiStudio';
 
-// Bibliothèque admin : catégories par jeu, playlists par catégorie.
-// Seul endroit où l'on crée des playlists (génération IA incluse).
+// Bibliothèque admin : visibilité des catégories, génération IA,
+// recherche/filtres/tris sur toutes les playlists.
 export const AdminPlaylistsPanel: React.FC = () => {
+  // Jeu de génération + gestion des catégories
   const [gameType, setGameType] = useState<PlaylistGameType>('blindtest');
-  const [categories, setCategories] = useState<PlaylistCategoryWithCount[]>([]);
-  const [packs, setPacks] = useState<SavedGame[]>([]);
+  const [categoriesByGame, setCategoriesByGame] = useState<
+    Partial<Record<PlaylistGameType, PlaylistCategoryWithCount[]>>
+  >({});
+  const [packs, setPacks] = useState<AdminPlaylistSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [theme, setTheme] = useState('');
   const [genCategoryId, setGenCategoryId] = useState('');
+  const [categoryQuery, setCategoryQuery] = useState('');
+
+  // Recherche playlists
+  const [query, setQuery] = useState('');
+  const [filterGame, setFilterGame] = useState<PlaylistGameType | 'all'>('all');
+  const [filterCategoryId, setFilterCategoryId] = useState('all');
+  const [sort, setSort] = useState<PlaylistSort>('title');
+
+  const categories = categoriesByGame[gameType] || [];
+  const adminCategories = useMemo(() => sortCategoriesForAdmin(categories), [categories]);
+  const visibleAdminCategories = useMemo(() => {
+    const q = normalizeAdminSearch(categoryQuery);
+    if (!q) return adminCategories;
+    return adminCategories.filter((cat) =>
+      normalizeAdminSearch(`${cat.name} ${GAMES[gameType].name}`).includes(q)
+    );
+  }, [adminCategories, categoryQuery, gameType]);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [cats, list] = await Promise.all([listPlaylistCategories(gameType), listSavedGames(gameType)]);
-    setCategories(cats);
-    setPacks(list.sort((a, b) => a.title.localeCompare(b.title)));
-    setGenCategoryId((prev) => (cats.some((c) => c.id === prev) ? prev : cats[0]?.id || ''));
+    const [lists, summaries] = await Promise.all([
+      Promise.all(
+        PLAYLIST_GAME_TYPES.map((g) => listPlaylistCategories(g, { includeHidden: true }))
+      ),
+      listAdminPlaylists(),
+    ]);
+    const byGame: Partial<Record<PlaylistGameType, PlaylistCategoryWithCount[]>> = {};
+    PLAYLIST_GAME_TYPES.forEach((g, i) => { byGame[g] = lists[i]; });
+    setCategoriesByGame(byGame);
+    setPacks(summaries);
     setLoading(false);
-  }, [gameType]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    setGenCategoryId((prev) =>
+      categories.some((c) => c.id === prev) ? prev : adminCategories[0]?.id || ''
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameType, categoriesByGame]);
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
     try { await fn(); await load(); } catch (e: any) { alert(e?.message || 'Action impossible'); }
     setBusy('');
   };
+
+  const filterCategoryOptions = useMemo(() => {
+    const games = filterGame === 'all' ? PLAYLIST_GAME_TYPES : [filterGame];
+    return games.flatMap((g) =>
+      sortCategoriesForAdmin(categoriesByGame[g] || []).map((c) => ({ ...c, gameLabel: GAMES[g].name }))
+    );
+  }, [categoriesByGame, filterGame]);
+
+  const visiblePacks = useMemo(
+    () => filterAndSortPlaylists(packs, {
+      query,
+      gameType: filterGame,
+      categoryId: filterCategoryId,
+      sort,
+    }),
+    [packs, query, filterGame, filterCategoryId, sort]
+  );
 
   const handleCreateCategory = () => {
     const name = prompt('Nom de la nouvelle catégorie :');
@@ -67,6 +134,16 @@ export const AdminPlaylistsPanel: React.FC = () => {
     setBusy('');
   };
 
+  const promptExact = (action: string, expected: string, extra = ''): string | null => {
+    const typed = prompt(`${action} « ${expected} » ?${extra}\n\nTape exactement ce nom pour confirmer :`);
+    if (typed === null) return null;
+    if (typed !== expected) {
+      alert(`Confirmation refusée : « ${typed} » ≠ « ${expected} ». Rien n'a été supprimé.`);
+      return null;
+    }
+    return typed;
+  };
+
   return (
     <div>
       <div className="pill-row mb-3">
@@ -77,11 +154,79 @@ export const AdminPlaylistsPanel: React.FC = () => {
         ))}
       </div>
 
+      <div className="admin-section admin-visibility-section">
+        <div className="admin-visibility-head">
+          <div>
+            <div className="admin-section-title admin-visibility-title">👁️ Visibilité des catégories</div>
+            <div className="admin-visibility-sub">{GAMES[gameType].emoji} {GAMES[gameType].name} · {categories.length} catégories</div>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={handleCreateCategory}>➕ Nouvelle</button>
+        </div>
+        <input
+          className="inp admin-category-search"
+          type="search"
+          placeholder="Rechercher une catégorie…"
+          value={categoryQuery}
+          onChange={(e) => setCategoryQuery(e.target.value)}
+          aria-label="Rechercher une catégorie"
+        />
+        <p className="admin-visibility-note">Une catégorie masquée n’est pas proposée aux joueurs. Ses playlists sont conservées.</p>
+        {loading ? <div className="text-center py-4"><span className="spin-icon">⏳</span></div> : visibleAdminCategories.length === 0 ? (
+          <div className="text-white/70 text-center py-4">Aucune catégorie ne correspond à cette recherche.</div>
+        ) : visibleAdminCategories.map((cat) => {
+          const visible = isCategoryVisible(cat);
+          return (
+            <div key={cat.id} className="a-item admin-category-item">
+              <div className="admin-category-emoji" aria-hidden="true">{cat.emoji || '🎵'}</div>
+              <div className="a-item-info">
+                <div className="a-item-name">
+                  {cat.name}{' '}
+                  <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">
+                    {visible ? '👁️ VISIBLE' : '🙈 MASQUÉE'}
+                  </span>
+                </div>
+                <div className="a-item-meta">
+                  {cat.playlistCount} playlist{cat.playlistCount > 1 ? 's' : ''} · {visible ? 'proposée aux joueurs' : 'non proposée aux joueurs'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={visible}
+                aria-label={`Catégorie ${cat.name} visible aux joueurs`}
+                title={visible ? `Masquer ${cat.name} aux joueurs` : `Réafficher ${cat.name} aux joueurs`}
+                disabled={!!busy}
+                className={`cfg-toggle ${visible ? 'on' : ''}`}
+                onClick={() => act('cat', async () => {
+                  const r = await setPlaylistCategoryVisibility(cat.id, !visible);
+                  if (!r.ok) alert(r.error || 'Modification impossible');
+                })}
+              />
+              <button type="button" className="btn-sm btn-secondary admin-category-action" onClick={() => {
+                const name = prompt('Renommer la catégorie :', cat.name);
+                if (name?.trim()) act('cat', () => renamePlaylistCategory(cat.id, name.trim()));
+              }}>Renommer</button>
+              <button type="button" className="btn-icon" title={`Supprimer la catégorie ${cat.name}`} onClick={() => {
+                const typed = promptExact('Supprimer la catégorie', cat.name);
+                if (!typed) return;
+                act('cat', async () => {
+                  const r = await deletePlaylistCategory(cat.id, typed);
+                  if (!r.ok) alert(r.error || 'Suppression impossible');
+                });
+              }}>🗑</button>
+            </div>
+          );
+        })}
+      </div>
       <div className="admin-section">
         <div className="admin-section-title">✨ Générer une playlist ({PLAYLIST_SIZES[gameType]} titres)</div>
         <div className="flex flex-col gap-2">
-          <select className="inp mb-0" value={genCategoryId} onChange={(e) => setGenCategoryId(e.target.value)}>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name} ({c.playlistCount})</option>)}
+          <select className="inp mb-0" value={genCategoryId} onChange={(e) => setGenCategoryId(e.target.value)} aria-label="Catégorie de génération">
+            {adminCategories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.emoji} {c.name}{isCategoryVisible(c) ? '' : ' 🙈 masquée'} ({c.playlistCount})
+              </option>
+            ))}
           </select>
           <input className="inp mb-0" placeholder="Thème (vide = nom de la catégorie)" value={theme} onChange={(e) => setTheme(e.target.value)} />
           <button type="button" className="btn btn-primary mb-0" disabled={!!busy || !genCategoryId} onClick={handleGenerate}>
@@ -90,52 +235,127 @@ export const AdminPlaylistsPanel: React.FC = () => {
         </div>
       </div>
 
+      {/* Recherche / filtres / tri sur toute la bibliothèque */}
       <div className="admin-section">
-        <div className="admin-section-title">📂 Catégories {GAMES[gameType].name} ({categories.length})</div>
-        <button type="button" className="btn btn-secondary btn-sm mb-3" disabled={!!busy} onClick={handleCreateCategory}>➕ Nouvelle catégorie</button>
-        {loading ? <div className="text-center py-6"><span className="spin-icon">⏳</span></div> : categories.map((cat) => (
-          <div key={cat.id} className="mb-4">
-            <div className="a-item">
-              <div className="text-2xl">{cat.emoji || '🎵'}</div>
-              <div className="a-item-info">
-                <div className="a-item-name">{cat.name}</div>
-                <div className="a-item-meta">{cat.playlistCount} playlist{cat.playlistCount > 1 ? 's' : ''}</div>
-              </div>
-              <button type="button" className="btn-sm btn-secondary py-1.5 px-3 text-xs" onClick={() => {
-                const name = prompt('Renommer la catégorie :', cat.name);
-                if (name?.trim()) act('cat', () => renamePlaylistCategory(cat.id, name.trim()));
-              }}>Renommer</button>
-              <button type="button" className="btn-icon" title="Supprimer la catégorie" onClick={() => {
-                if (confirm(`Supprimer la catégorie « ${cat.name} » ?`)) act('cat', async () => {
-                  const r = await deletePlaylistCategory(cat.id);
-                  if (!r.ok) alert(r.error || 'Suppression impossible');
-                });
-              }}>🗑</button>
-            </div>
-            {packs.filter((p) => p.categoryId === cat.id).map((p) => (
-              <div key={p.id} className="a-item" style={{ marginLeft: 18 }}>
+        <div className="admin-section-title">
+          🔎 Playlists ({visiblePacks.length}{visiblePacks.length !== packs.length ? ` / ${packs.length}` : ''})
+        </div>
+        <div className="admin-search-row">
+          <input
+            className="inp mb-0"
+            type="search"
+            placeholder="Rechercher un titre, un thème, une catégorie…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Rechercher une playlist"
+          />
+          <select
+            className="inp mb-0"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as PlaylistSort)}
+            aria-label="Trier les playlists"
+          >
+            {PLAYLIST_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </div>
+        <div className="admin-search-row">
+          <select
+            className="inp mb-0"
+            value={filterGame}
+            onChange={(e) => {
+              setFilterGame(e.target.value as PlaylistGameType | 'all');
+              setFilterCategoryId('all');
+            }}
+            aria-label="Filtrer par jeu"
+          >
+            <option value="all">Tous les jeux</option>
+            {PLAYLIST_GAME_TYPES.map((g) => (
+              <option key={g} value={g}>{GAMES[g].emoji} {GAMES[g].name}</option>
+            ))}
+          </select>
+          <select
+            className="inp mb-0"
+            value={filterCategoryId}
+            onChange={(e) => setFilterCategoryId(e.target.value)}
+            aria-label="Filtrer par catégorie"
+          >
+            <option value="all">Toutes les catégories</option>
+            {filterCategoryOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.emoji} {c.name}{filterGame === 'all' ? ` (${c.gameLabel})` : ''}
+                {isCategoryVisible(c) ? '' : ' 🙈 masquée'} ({c.playlistCount})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {loading ? (
+          <div className="text-center py-6"><span className="spin-icon">⏳</span></div>
+        ) : visiblePacks.length === 0 ? (
+          <div className="text-white/70 text-center py-5">Aucune playlist ne correspond à ces critères.</div>
+        ) : (
+          <>
+          {visiblePacks.length > 100 && (
+            <p className="text-xs text-white/70 mb-3">
+              100 premières playlists affichées sur {visiblePacks.length} : précise la recherche ou les filtres pour voir les autres.
+            </p>
+          )}
+          {visiblePacks.slice(0, 100).map((p) => {
+            const sameGameCats = sortCategoriesForAdmin(categoriesByGame[p.gameType] || []);
+            return (
+              <div key={p.id} className="a-item">
                 <div className="a-item-info">
                   <div className="a-item-name">{p.title}</div>
-                  <div className="a-item-meta">{p.count} titres{p.plays ? ` · ▶️ ${p.plays}` : ''}{p.bestScore ? ` · 🏆 ${p.bestScore}` : ''}</div>
+                  <div className="a-item-meta">
+                    {GAMES[p.gameType].emoji} {GAMES[p.gameType].name}
+                    {p.categoryName ? ` · ${p.categoryName}` : ''}
+                    {p.categoryVisible === false ? ' 🙈 masquée' : ''} · {p.count} titres
+                    {p.plays ? ` · ▶️ ${p.plays}` : ''}{p.bestScore ? ` · 🏆 ${p.bestScore}` : ''}
+                  </div>
                   <div className="pack-actions">
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
                       const title = prompt('Renommer la playlist :', p.title);
                       if (title?.trim()) act('pack', () => updatePackAdmin(p.id, { title: title.trim() }));
                     }}>Renommer</button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => act('pack', () => duplicatePack(p.id))}>Dupliquer</button>
-                    <select className="inp mb-0" style={{ width: 'auto', padding: '6px 10px' }} value={p.categoryId} onChange={(e) => act('pack', () => updatePackAdmin(p.id, { categoryId: e.target.value }))} title="Déplacer vers une catégorie">
-                      {categories.map((c) => <option key={c.id} value={c.id}>→ {c.name}</option>)}
+                    <select
+                      className="inp mb-0"
+                      style={{ width: 'auto', padding: '6px 10px' }}
+                      value={p.categoryId || ''}
+                      onChange={(e) => act('pack', () => updatePackAdmin(p.id, { categoryId: e.target.value }))}
+                      title="Déplacer vers une catégorie"
+                      aria-label={`Déplacer ${p.title} vers une catégorie`}
+                    >
+                      {sameGameCats.map((c) => (
+                        <option key={c.id} value={c.id}>→ {c.name}{isCategoryVisible(c) ? '' : ' 🙈'}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
-                <button type="button" className="btn-icon" title="Supprimer la playlist" onClick={() => {
-                  if (confirm(`Supprimer « ${p.title} » ?`)) act('pack', () => deletePackAdmin(p.id));
-                }}>🗑</button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  title={`Supprimer ${p.title} (corbeille 30 jours)`}
+                  onClick={() => {
+                    const typed = promptExact(
+                      'Supprimer la playlist',
+                      p.title,
+                      '\nElle partira dans la corbeille 30 jours, restaurable depuis l’onglet Corbeille.'
+                    );
+                    if (!typed) return;
+                    act('pack', async () => {
+                      const r = await deletePackAdmin(p.id, typed);
+                      if (!r.ok) alert(r.error || 'Suppression impossible');
+                    });
+                  }}
+                >🗑</button>
               </div>
-            ))}
-          </div>
-        ))}
+            );
+          })}
+          </>
+        )}
       </div>
+
     </div>
   );
 };

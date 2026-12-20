@@ -24,6 +24,10 @@ import {
   saveUser,
   updateRoom,
   UPLOADS_DIR,
+  getAdminState,
+  lastBackupAt,
+  mutateAdminState,
+  purgeExpiredTrash,
 } from './db';
 import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
 import {
@@ -60,12 +64,15 @@ import {
   defaultJokerInventory,
   isCosmeticKind,
   isJokerId,
+  isNoelAvatarId,
+  isNoelCosmeticId,
   jokerById,
 } from '../lib/shop';
 import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
 import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
-import { categoryCounts, pickRandomPlaylist } from '../lib/categories';
+import { categoryCounts, isCategoryVisible, isNoelCategory, pickRandomPlaylist } from '../lib/categories';
+import { playlistSummary, TRASH_RETENTION_MS } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import {
   buildCommentPrompt,
@@ -306,6 +313,27 @@ function getParam(param: string | string[] | undefined): string {
 
 function isSelfOrAdmin(req: AuthedRequest, uid: string): boolean {
   return !!req.auth && (req.auth.uid === uid || req.auth.isAdmin);
+}
+
+// ── Administration : confirmations et visibilités ──
+// Suppression admin = taper le nom exact (joueur, playlist, catégorie)
+// ou le code exact (salle). Vérifié côté serveur, pas seulement dans
+// l'interface : un appel direct sans le nom exact est refusé.
+function confirmNameMatches(req: AuthedRequest, expected: string): boolean {
+  const given = (req.body || {}).confirmName;
+  return typeof given === 'string' && given === expected;
+}
+
+function confirmNameError(res: Response, expected: string) {
+  return res.status(400).json({
+    error: `Confirmation refusée : tape exactement « ${expected} » pour confirmer la suppression.`,
+    code: 'confirm_name_mismatch',
+  });
+}
+
+async function isNoelShopVisible(): Promise<boolean> {
+  const state = await getAdminState();
+  return state.shopCollections.noel !== false;
 }
 
 // ── AUTHENTIFICATION : email + mot de passe simple, session longue durée ──
@@ -624,6 +652,18 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
     if (typeof avatarId !== 'string' || !(avatarId in AVATAR_PRICES)) {
       return res.status(400).json({ error: 'Avatar inconnu.' });
     }
+    // Collection Noël masquée par l'admin : aucun nouvel achat, mais un
+    // avatar déjà possédé reste portable (objets conservés).
+    if (isNoelAvatarId(avatarId) && !(await isNoelShopVisible())) {
+      const owner = (await getUser(uid)) as StoredUser | null;
+      const owned = owner ? cleanUnlockedAvatars(owner.unlockedAvatars).includes(avatarId) : false;
+      if (!owned) {
+        return res.status(403).json({
+          error: 'La collection Noël est masquée pour le moment : cet avatar ne peut pas être acheté.',
+          code: 'shop_collection_hidden',
+        });
+      }
+    }
     const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
       const user = sanitizeStoredUser(stored as StoredUser);
       const unlocked = user.unlockedAvatars || ['avatar_rockstar'];
@@ -682,6 +722,18 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
     }
     const item = cosmeticById((req.body || {}).itemId);
     if (!item) return res.status(400).json({ error: 'Article inconnu.' });
+    // Collection Noël masquée : nouvel achat refusé côté serveur.
+    // Déjà possédé : l'équipement reste possible via equip-cosmetic.
+    if (isNoelCosmeticId(item.id) && !(await isNoelShopVisible())) {
+      const owner = (await getUser(uid)) as StoredUser | null;
+      const owned = owner ? cleanUnlockedCosmetics(owner.unlockedCosmetics).includes(item.id) : false;
+      if (!owned) {
+        return res.status(403).json({
+          error: 'La collection Noël est masquée pour le moment : cet article ne peut pas être acheté.',
+          code: 'shop_collection_hidden',
+        });
+      }
+    }
     const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
       const user = sanitizeStoredUser(stored as StoredUser);
       const unlocked = user.unlockedCosmetics || [];
@@ -782,11 +834,27 @@ apiRouter.delete('/users/:uid', requireAdmin, async (req: AuthedRequest, res: Re
       return res.status(400).json({ error: 'Impossible de supprimer ton propre compte.' });
     }
     const target = (await getUser(uid)) as StoredUser | null;
-    if (target && ADMIN_EMAIL && (target.email || '').toLowerCase() === ADMIN_EMAIL) {
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (ADMIN_EMAIL && (target.email || '').toLowerCase() === ADMIN_EMAIL) {
       return res.status(400).json({ error: 'Impossible de supprimer le compte administrateur.' });
     }
+    if (!confirmNameMatches(req, target.name)) return confirmNameError(res, target.name);
+    // Corbeille d'abord, suppression ensuite : en cas d'arrêt entre les
+    // deux, le compte reste actif et la restauration signalera le
+    // conflit au lieu d'écraser quoi que ce soit.
+    const now = Date.now();
+    await mutateAdminState((state) => {
+      state.trash.users = state.trash.users.filter((e) => e.uid !== uid);
+      state.trash.users.push({
+        uid,
+        deletedAt: now,
+        expiresAt: now + TRASH_RETENTION_MS,
+        user: target as unknown as Record<string, unknown>,
+      });
+      return true;
+    });
     const ok = await deleteUser(uid);
-    res.json({ success: ok });
+    res.json({ success: ok, trashed: true, expiresAt: now + TRASH_RETENTION_MS });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete user' });
   }
@@ -935,6 +1003,12 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       const state = await ensurePlaylistCategoriesMigrated();
       const category = state.categories.find((c) => c.id === String(room.categoryId) && c.gameType === room.gameType);
       if (!category) return res.status(404).json({ error: 'Catégorie introuvable pour ce jeu.' });
+      // Catégorie masquée par l'admin : absente côté joueur, aucune
+      // nouvelle partie dessus (l'admin connecté peut encore l'ouvrir
+      // explicitement, ses données restent intactes).
+      if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
+        return res.status(403).json({ error: 'Cette catégorie est masquée pour le moment.' });
+      }
       const key = `${room.gameType}:${category.id}`;
       const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
       if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie pour le moment.' });
@@ -996,8 +1070,17 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
         // playlists du même dossier (même jeu, même propriétaire).
         const authed = req as AuthedRequest;
         if (isPlaylistGameType(room.gameType)) {
+          // Complétion sans fuite saisonnière : les playlists d'une
+          // catégorie masquée ne complètent pas un pool visible.
+          const catState = await ensurePlaylistCategoriesMigrated();
+          const hiddenIds = new Set(
+            catState.categories.filter((c) => !isCategoryVisible(c)).map((c) => c.id)
+          );
+          const completionPacks = Object.values(await getAllSavedGames()).filter(
+            (pack) => !pack.categoryId || !hiddenIds.has(pack.categoryId) || pack.categoryId === room.categoryId
+          );
           const candidates = completionCandidates(
-            Object.values(await getAllSavedGames()),
+            completionPacks,
             room.gameType,
             authed.auth?.uid || '',
             true,
@@ -1304,6 +1387,9 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
     const state = await ensurePlaylistCategoriesMigrated();
     const category = state.categories.find((c) => c.id === existing.categoryId && c.gameType === existing.gameType);
     if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
+    if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
+      return res.status(403).json({ error: 'Cette catégorie est masquée : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer.' });
+    }
     const key = `${existing.gameType}:${category.id}`;
     const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
     if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie.' });
@@ -2120,6 +2206,11 @@ apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         error: "Seul l'hôte de la salle (ou l'administrateur) peut la fermer.",
       });
     }
+    // Suppression admin d'une salle qui n'est pas la sienne : code exact
+    // à taper. L'hôte qui ferme sa propre salle garde le parcours actuel.
+    if (isAdmin && !isHost && !confirmNameMatches(req, code)) {
+      return confirmNameError(res, code);
+    }
     const ok = await deleteRoom(code);
     broadcastToRoom(code, 'room:deleted', { code });
     res.json({ success: ok });
@@ -2796,13 +2887,25 @@ apiRouter.post('/tv/revoke', async (req: Request, res: Response) => {
   }
 });
 
-apiRouter.get('/playlist-categories', async (req: Request, res: Response) => {
+apiRouter.get('/playlist-categories', async (req: AuthedRequest, res: Response) => {
   try {
     const gameType = typeof req.query.gameType === 'string' ? req.query.gameType : '';
     if (!isPlaylistGameType(gameType)) return res.status(400).json({ error: 'Jeu musical invalide.' });
+    // Joueur (admin compris en parcours joueur) : catégories visibles
+    // seulement. includeHidden=1 est réservé à l'écran admin.
+    const includeHidden = req.query.includeHidden === '1';
+    if (includeHidden && !req.auth?.isAdmin) {
+      return res.status(403).json({ error: "Les catégories masquées sont réservées à l'administrateur." });
+    }
     const state = await ensurePlaylistCategoriesMigrated();
     const packs = Object.values(await getAllSavedGames());
-    const categories = categoryCounts(state.categories.filter((c) => c.gameType === gameType), packs)
+    const categories = categoryCounts(
+      state.categories.filter(
+        (c) => c.gameType === gameType && (includeHidden || isCategoryVisible(c))
+      ),
+      packs
+    )
+      .map((c) => ({ ...c, visible: isCategoryVisible(c) }))
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
     res.json(categories);
   } catch { res.status(500).json({ error: 'Failed to fetch categories' }); }
@@ -2814,25 +2917,33 @@ apiRouter.post('/playlist-categories', requireAdmin, async (req: AuthedRequest, 
   if (!isPlaylistGameType(gameType) || !name) return res.status(400).json({ error: 'Jeu et nom de catégorie requis.' });
   const now = Date.now();
   const category = await mutatePlaylistCategoryState((state) => {
-    const cat = { id: `${gameType}:cat-${now}-${crypto.randomBytes(3).toString('hex')}`, gameType, name, emoji: String(req.body?.emoji || '🎵').slice(0, 4), sortOrder: state.categories.filter((c) => c.gameType === gameType).length, createdAt: now, updatedAt: now };
+    const cat = { id: `${gameType}:cat-${now}-${crypto.randomBytes(3).toString('hex')}`, gameType, name, emoji: String(req.body?.emoji || '🎵').slice(0, 4), visible: req.body?.visible !== false, sortOrder: state.categories.filter((c) => c.gameType === gameType).length, createdAt: now, updatedAt: now };
     state.categories.push(cat);
     return cat;
   });
   res.json(category);
 });
 
+// Renommer et/ou montrer/masquer une catégorie (admin). Masquer ne
+// supprime rien : playlists et données restent, réversible à tout moment.
 apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   const id = getParam(req.params.id);
+  const hasName = typeof req.body?.name === 'string';
   const name = String(req.body?.name || '').trim().slice(0, 60);
-  if (!name) return res.status(400).json({ error: 'Nom requis.' });
+  const hasVisible = typeof req.body?.visible === 'boolean';
+  if (hasName && !name) return res.status(400).json({ error: 'Nom requis.' });
+  if (!hasName && !hasVisible && !req.body?.emoji && !Number.isInteger(req.body?.sortOrder)) {
+    return res.status(400).json({ error: 'Rien à modifier : nom ou visibilité requis.' });
+  }
   const category = await mutatePlaylistCategoryState((state) => {
     const cat = state.categories.find((c) => c.id === id);
     if (!cat) return null;
-    cat.name = name;
+    if (hasName) cat.name = name;
+    if (hasVisible) cat.visible = req.body.visible;
     if (req.body?.emoji) cat.emoji = String(req.body.emoji).slice(0, 4);
     if (Number.isInteger(req.body?.sortOrder)) cat.sortOrder = req.body.sortOrder;
     cat.updatedAt = Date.now();
-    return cat;
+    return { ...cat, visible: isCategoryVisible(cat) };
   });
   if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
   res.json(category);
@@ -2840,13 +2951,16 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
 
 apiRouter.delete('/playlist-categories/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   const id = getParam(req.params.id);
-  await ensurePlaylistCategoriesMigrated();
+  const state = await ensurePlaylistCategoriesMigrated();
+  const category = state.categories.find((c) => c.id === id);
+  if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
+  if (!confirmNameMatches(req, category.name)) return confirmNameError(res, category.name);
   const packs = Object.values(await getAllSavedGames());
   if (packs.some((p) => p.categoryId === id)) return res.status(400).json({ error: 'Catégorie non vide : déplace ou supprime ses playlists d\'abord.' });
-  const done = await mutatePlaylistCategoryState((state) => {
-    const before = state.categories.length;
-    state.categories = state.categories.filter((c) => c.id !== id);
-    return state.categories.length !== before ? true : null;
+  const done = await mutatePlaylistCategoryState((st) => {
+    const before = st.categories.length;
+    st.categories = st.categories.filter((c) => c.id !== id);
+    return st.categories.length !== before ? true : null;
   });
   if (!done) return res.status(404).json({ error: 'Catégorie introuvable.' });
   res.json({ success: true });
@@ -2987,28 +3101,59 @@ apiRouter.delete('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Res
   try {
     const id = getParam(req.params.id);
     const existing = (await getAllSavedGames())[id];
-    if (!existing) return res.json({ success: false });
+    if (!existing) return res.status(404).json({ error: 'Playlist introuvable.' });
     if (!isPlaylistGameType(existing.gameType)) {
       return res.status(400).json({ error: 'Cette ancienne playlist n\'appartient à aucun dossier de jeu.' });
     }
+    if (!confirmNameMatches(req, existing.title)) return confirmNameError(res, existing.title);
+    const state = await ensurePlaylistCategoriesMigrated();
+    const category = state.categories.find((c) => c.id === existing.categoryId);
+    const now = Date.now();
+    await mutateAdminState((adminState) => {
+      adminState.trash.playlists = adminState.trash.playlists.filter((e) => e.id !== id);
+      adminState.trash.playlists.push({
+        id,
+        deletedAt: now,
+        expiresAt: now + TRASH_RETENTION_MS,
+        categoryId: existing.categoryId,
+        categoryName: category?.name,
+        playlist: existing,
+      });
+      return true;
+    });
     const ok = await deleteSavedGame(id);
-    res.json({ success: ok });
+    res.json({ success: ok, trashed: true, expiresAt: now + TRASH_RETENTION_MS });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete saved game' });
   }
 });
 
 // ── APP CONFIG & PROMPTS ──
-apiRouter.get('/config', async (_req: Request, res: Response) => {
+// Config publique minimale : seuls les réglages nécessaires aux jeux
+// (interlude). Les prompts Studio IA et le mode commentaires sont
+// réservés à l'admin — un joueur ou un invité ne les lit plus.
+function publicAppConfig(config: any) {
+  const c = config && typeof config === 'object' ? config : {};
+  return {
+    timer: Number.isFinite(c.timer) ? c.timer : 15,
+    rounds: Number.isFinite(c.rounds) ? c.rounds : 10,
+    interludeEnabled: c.interludeEnabled !== false,
+    interludeFreq: Number.isInteger(c.interludeFreq) ? Math.min(5, Math.max(1, c.interludeFreq)) : 3,
+    finalEnabled: c.finalEnabled !== false,
+  };
+}
+
+apiRouter.get('/config', async (req: AuthedRequest, res: Response) => {
   try {
-    const config = await getAppConfig();
-    res.json(config);
+    const full = await getAppConfig();
+    if (req.auth?.isAdmin) return res.json(full);
+    res.json({ config: publicAppConfig(full.config) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to get config' });
   }
 });
 
-apiRouter.get('/config/prompts', async (_req: Request, res: Response) => {
+apiRouter.get('/config/prompts', requireAdmin, async (_req: AuthedRequest, res: Response) => {
   try {
     const full = await getAppConfig();
     res.json(full.prompts || {});
@@ -3017,9 +3162,26 @@ apiRouter.get('/config/prompts', async (_req: Request, res: Response) => {
   }
 });
 
-apiRouter.put('/config', requireAdmin, async (req: Request, res: Response) => {
+apiRouter.put('/config', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
-    const updated = await saveAppConfig(req.body);
+    // Liste blanche : aucun champ arbitraire (ni secret) ne peut être
+    // glissé dans la config par un appel direct, admin compris.
+    const body = (req.body || {}) as Record<string, any>;
+    const incoming = body.config && typeof body.config === 'object' ? body.config : {};
+    const config: Record<string, unknown> = {};
+    if (Number.isFinite(incoming.timer)) config.timer = Math.min(120, Math.max(1, Math.floor(incoming.timer)));
+    if (Number.isFinite(incoming.rounds)) config.rounds = Math.min(80, Math.max(1, Math.floor(incoming.rounds)));
+    if (typeof incoming.interludeEnabled === 'boolean') config.interludeEnabled = incoming.interludeEnabled;
+    if (Number.isInteger(incoming.interludeFreq)) config.interludeFreq = Math.min(5, Math.max(1, incoming.interludeFreq));
+    if (typeof incoming.finalEnabled === 'boolean') config.finalEnabled = incoming.finalEnabled;
+    if (incoming.commentMode === 'ai' || incoming.commentMode === 'bank') config.commentMode = incoming.commentMode;
+    const prompts: Record<string, any> = {};
+    if (body.prompts && typeof body.prompts === 'object') {
+      for (const key of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'interlude', 'final']) {
+        if (key in body.prompts) prompts[key] = body.prompts[key];
+      }
+    }
+    const updated = await saveAppConfig({ config, prompts });
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update config' });
@@ -3112,6 +3274,297 @@ apiRouter.post('/claude', requireAdmin, async (req: AuthedRequest, res: Response
     }
     console.error('[AI] Claude compat proxy error');
     return res.status(500).json({ error: 'Échec de la génération IA.' });
+  }
+});
+
+
+// ── ADMINISTRATION NIVEAU 1 ──
+// Tableau de bord, métadonnées playlists, collection boutique Noël et
+// corbeille 30 jours. Tout est réservé à l'admin côté serveur, aucun
+// secret n'est renvoyé (état IA = booléens + modèles, corbeille =
+// résumés sans hash, sauvegarde = date seule sans chemin).
+
+apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  try {
+    await purgeExpiredTrash();
+    const [users, rooms, saved, catState, adminState, backupAt] = await Promise.all([
+      getAllUsers(),
+      getAllRooms(),
+      getAllSavedGames(),
+      ensurePlaylistCategoriesMigrated(),
+      getAdminState(),
+      lastBackupAt(),
+    ]);
+    const packs = Object.values(saved).filter((pack) => isPlaylistGameType(pack.gameType));
+    const tracksOf = (list: typeof packs) =>
+      list.reduce((sum, pack) => sum + (pack.questions?.length || pack.count || 0), 0);
+    const byGame = (['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi'] as const).map(
+      (gameType) => {
+        const cats = catState.categories.filter((c) => c.gameType === gameType);
+        const gamePacks = packs.filter((pack) => pack.gameType === gameType);
+        return {
+          gameType,
+          categories: cats.length,
+          visibleCategories: cats.filter(isCategoryVisible).length,
+          hiddenCategories: cats.filter((c) => !isCategoryVisible(c)).length,
+          playlists: gamePacks.length,
+          tracks: tracksOf(gamePacks),
+        };
+      }
+    );
+    const noelCats = catState.categories.filter(isNoelCategory);
+    const noelIds = new Set(noelCats.map((c) => c.id));
+    const noelPacks = packs.filter((pack) => pack.categoryId && noelIds.has(pack.categoryId));
+    const roomList = Object.values(rooms);
+    const now = Date.now();
+    const trashEntries = [...adminState.trash.users, ...adminState.trash.playlists];
+    res.json({
+      generatedAt: now,
+      accounts: {
+        total: Object.keys(users).length,
+        admins: Object.values(users as Record<string, StoredUser>).filter(
+          (u) => !!ADMIN_EMAIL && (u.email || '').toLowerCase() === ADMIN_EMAIL
+        ).length,
+      },
+      rooms: {
+        total: roomList.length,
+        active: roomList.filter((r) => r.phase !== 'scores').length,
+        finished: roomList.filter((r) => r.phase === 'scores').length,
+      },
+      library: {
+        categories: catState.categories.length,
+        visibleCategories: catState.categories.filter(isCategoryVisible).length,
+        hiddenCategories: catState.categories.filter((c) => !isCategoryVisible(c)).length,
+        playlists: packs.length,
+        tracks: tracksOf(packs),
+        byGame,
+        noel: {
+          categories: noelCats.length,
+          visibleCategories: noelCats.filter(isCategoryVisible).length,
+          playlists: noelPacks.length,
+          tracks: tracksOf(noelPacks),
+        },
+      },
+      ai: aiProviderStatus(),
+      shopCollections: { noel: { visible: adminState.shopCollections.noel !== false } },
+      trash: {
+        users: adminState.trash.users.length,
+        playlists: adminState.trash.playlists.length,
+        expiringWithin7Days: trashEntries.filter(
+          (e) => e.expiresAt > now && e.expiresAt - now <= 7 * 24 * 60 * 60 * 1000
+        ).length,
+      },
+      backup: backupAt
+        ? { detected: true, at: backupAt }
+        : { detected: false, at: null },
+      health: {
+        status: 'ok',
+        checkedAt: now,
+        uptimeSec: Math.floor(process.uptime()),
+        dataReadable: true,
+      },
+    });
+  } catch (err) {
+    console.error('[ADMIN] dashboard error:', err);
+    res.status(500).json({ error: 'Tableau de bord indisponible pour le moment.' });
+  }
+});
+
+// Métadonnées de toutes les playlists (recherche/filtres/tri admin),
+// sans les questions : léger même avec 280 playlists.
+apiRouter.get('/admin/playlists', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  try {
+    const state = await ensurePlaylistCategoriesMigrated();
+    const byId = new Map(state.categories.map((c) => [c.id, c]));
+    const list = Object.values(await getAllSavedGames())
+      .filter((pack) => isPlaylistGameType(pack.gameType))
+      .map((pack) => playlistSummary(pack, pack.categoryId ? byId.get(pack.categoryId) : null))
+      .sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    res.json(list);
+  } catch {
+    res.status(500).json({ error: 'Playlists indisponibles pour le moment.' });
+  }
+});
+
+// État public de la collection boutique Noël : la boutique masque les
+// articles non possédés quand elle est masquée. Aucune donnée sensible.
+apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
+  try {
+    res.json({ collections: { noel: { visible: await isNoelShopVisible() } } });
+  } catch {
+    res.status(500).json({ error: 'Collections boutique indisponibles.' });
+  }
+});
+
+apiRouter.put('/admin/shop-collections/noel', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    if (typeof req.body?.visible !== 'boolean') {
+      return res.status(400).json({ error: 'visible (true/false) requis.' });
+    }
+    const visible = req.body.visible;
+    await mutateAdminState((state) => {
+      state.shopCollections.noel = visible;
+      return true;
+    });
+    res.json({ collections: { noel: { visible } } });
+  } catch {
+    res.status(500).json({ error: 'Modification impossible pour le moment.' });
+  }
+});
+
+// Corbeille : résumés uniquement, jamais le hash ni les questions.
+apiRouter.get('/admin/trash', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  try {
+    await purgeExpiredTrash();
+    const state = await getAdminState();
+    res.json({
+      retentionDays: 30,
+      users: state.trash.users
+        .map((e) => {
+          const u = e.user as unknown as StoredUser;
+          return {
+            uid: e.uid,
+            name: u.name || 'Joueur',
+            email: u.email || '',
+            xp: u.xp || 0,
+            stars: u.stars || 0,
+            deletedAt: e.deletedAt,
+            expiresAt: e.expiresAt,
+          };
+        })
+        .sort((a, b) => b.deletedAt - a.deletedAt),
+      playlists: state.trash.playlists
+        .map((e) => ({
+          id: e.id,
+          title: e.playlist.title,
+          gameType: e.playlist.gameType,
+          categoryId: e.categoryId,
+          categoryName: e.categoryName,
+          count: e.playlist.questions?.length || e.playlist.count || 0,
+          deletedAt: e.deletedAt,
+          expiresAt: e.expiresAt,
+        }))
+        .sort((a, b) => b.deletedAt - a.deletedAt),
+    });
+  } catch {
+    res.status(500).json({ error: 'Corbeille indisponible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/trash/users/:uid/restore', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    await purgeExpiredTrash();
+    const uid = getParam(req.params.uid);
+    const state = await getAdminState();
+    const entry = state.trash.users.find((e) => e.uid === uid);
+    if (!entry) return res.status(404).json({ error: 'Ce joueur n’est plus dans la corbeille (restauré, purgé ou délai de 30 jours écoulé).' });
+    const trashed = entry.user as unknown as StoredUser;
+    const email = (trashed.email || '').toLowerCase();
+    const users = (await getAllUsers()) as Record<string, StoredUser>;
+    const conflict = Object.values(users).find(
+      (u) => u.uid === uid || (!!email && (u.email || '').toLowerCase() === email)
+    );
+    if (conflict) {
+      // Compte recréé avec la même adresse : on n'écrase jamais.
+      return res.status(409).json({
+        error: `Restauration impossible : un compte actif (« ${conflict.name} ») utilise déjà cette adresse e-mail. Le joueur supprimé reste dans la corbeille ; supprime d’abord le compte actif ou purge définitivement l’ancien.`,
+        code: 'restore_conflict',
+      });
+    }
+    const restored = sanitizeStoredUser(trashed);
+    await saveUser(restored as UserProfile);
+    await mutateAdminState((adminState) => {
+      adminState.trash.users = adminState.trash.users.filter((e) => e.uid !== uid);
+      return true;
+    });
+    res.json({ success: true, user: publicUser(restored) });
+  } catch {
+    res.status(500).json({ error: 'Restauration impossible pour le moment.' });
+  }
+});
+
+apiRouter.delete('/admin/trash/users/:uid', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const state = await getAdminState();
+    const entry = state.trash.users.find((e) => e.uid === uid);
+    if (!entry) return res.status(404).json({ error: 'Ce joueur n’est plus dans la corbeille.' });
+    const name = (entry.user as unknown as StoredUser).name || 'Joueur';
+    if (!confirmNameMatches(req, name)) return confirmNameError(res, name);
+    await mutateAdminState((adminState) => {
+      adminState.trash.users = adminState.trash.users.filter((e) => e.uid !== uid);
+      return true;
+    });
+    res.json({ success: true, purged: true });
+  } catch {
+    res.status(500).json({ error: 'Purge impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/trash/playlists/:id/restore', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    await purgeExpiredTrash();
+    const id = getParam(req.params.id);
+    const state = await getAdminState();
+    const entry = state.trash.playlists.find((e) => e.id === id);
+    if (!entry) return res.status(404).json({ error: 'Cette playlist n’est plus dans la corbeille (restaurée, purgée ou délai de 30 jours écoulé).' });
+    const existing = (await getAllSavedGames())[id];
+    if (existing) {
+      return res.status(409).json({
+        error: `Restauration impossible : une playlist active (« ${existing.title} ») porte déjà cet identifiant. La playlist supprimée reste dans la corbeille.`,
+        code: 'restore_conflict',
+      });
+    }
+    const catState = await ensurePlaylistCategoriesMigrated();
+    // Catégorie d'origine par id, ou recréée depuis avec le même nom
+    // pour le même jeu. Sinon refus explicite, playlist conservée.
+    const category =
+      catState.categories.find(
+        (c) => c.id === entry.categoryId && c.gameType === entry.playlist.gameType
+      ) ||
+      (entry.categoryName
+        ? catState.categories.find(
+            (c) =>
+              c.gameType === entry.playlist.gameType &&
+              c.name.toLowerCase() === entry.categoryName!.toLowerCase()
+          )
+        : undefined);
+    if (!category) {
+      return res.status(409).json({
+        error: `Restauration impossible : la catégorie d’origine${entry.categoryName ? ` « ${entry.categoryName} »` : ''} n’existe plus pour ce jeu. Recrée une catégorie du même nom puis réessaie, ou purge définitivement la playlist. Elle reste dans la corbeille.`,
+        code: 'restore_category_missing',
+      });
+    }
+    const restored: SavedGame = { ...entry.playlist, categoryId: category.id, updatedAt: Date.now() };
+    await saveSavedGame(id, restored);
+    await mutateAdminState((adminState) => {
+      adminState.trash.playlists = adminState.trash.playlists.filter((e) => e.id !== id);
+      return true;
+    });
+    res.json({
+      success: true,
+      playlist: playlistSummary(restored, category),
+      categoryVisible: isCategoryVisible(category),
+    });
+  } catch {
+    res.status(500).json({ error: 'Restauration impossible pour le moment.' });
+  }
+});
+
+apiRouter.delete('/admin/trash/playlists/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const state = await getAdminState();
+    const entry = state.trash.playlists.find((e) => e.id === id);
+    if (!entry) return res.status(404).json({ error: 'Cette playlist n’est plus dans la corbeille.' });
+    if (!confirmNameMatches(req, entry.playlist.title)) return confirmNameError(res, entry.playlist.title);
+    await mutateAdminState((adminState) => {
+      adminState.trash.playlists = adminState.trash.playlists.filter((e) => e.id !== id);
+      return true;
+    });
+    res.json({ success: true, purged: true });
+  } catch {
+    res.status(500).json({ error: 'Purge impossible pour le moment.' });
   }
 });
 

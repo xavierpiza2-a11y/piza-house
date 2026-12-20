@@ -115,6 +115,7 @@ export const App: React.FC = () => {
   // App Navigation
   const [currentTab, setCurrentTab] = useState<TabType>('home');
   const [screen, setScreen] = useState<string>('home');
+  const [adminReturnTab, setAdminReturnTab] = useState<'home' | 'profile'>('home');
   // Anti-double génération d'interlude dans cet onglet (clé salle:manche -> ts)
   const interludeGenRef = useRef<Map<string, number>>(new Map());
 
@@ -1147,7 +1148,7 @@ export const App: React.FC = () => {
           currentProfile={profile}
           onBack={() => {
             setScreen('home');
-            setCurrentTab('profile');
+            setCurrentTab(adminReturnTab);
           }}
           onEditPlayer={(p) => {
             setEditingPlayer(p);
@@ -1186,7 +1187,7 @@ export const App: React.FC = () => {
             onOpenLogin={handleOpenLogin}
             onOpenEditProfile={() => setUserProfileModalOpen(true)}
             onOpenAdmin={() => {
-              if (profile?.isAdmin) setScreen('admin');
+              if (profile?.isAdmin) { setAdminReturnTab('profile'); setScreen('admin'); }
             }}
             onLogout={handleLogout}
             onOpenShop={() => setCurrentTab('shop')}
@@ -1207,6 +1208,7 @@ export const App: React.FC = () => {
             session={session}
             onReconnect={handleReconnect}
             onDismissReconnect={handleDismissReconnect}
+            onOpenAdmin={profile?.isAdmin ? () => { setAdminReturnTab('home'); setScreen('admin'); } : undefined}
           />
         );
     }

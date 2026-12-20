@@ -33,6 +33,7 @@ export function defaultCategories(now = Date.now()): PlaylistCategory[] {
     gameType,
     name: def.name,
     emoji: def.emoji,
+    visible: true,
     sortOrder: i,
     createdAt: now,
     updatedAt: now,
@@ -73,6 +74,7 @@ export function ensureDefaultCategories(
         gameType,
         name: def.name,
         emoji: def.emoji,
+        visible: true,
         sortOrder,
         createdAt: now,
         updatedAt: now,
@@ -128,4 +130,21 @@ export function categoryCounts(categories: PlaylistCategory[], packs: SavedGame[
     ...category,
     playlistCount: packs.filter((p) => p.gameType === category.gameType && p.categoryId === category.id).length,
   }));
+}
+
+/** Une catégorie est visible aux joueurs sauf masquage explicite admin. */
+export function isCategoryVisible(category: Pick<PlaylistCategory, 'visible'>): boolean {
+  return category.visible !== false;
+}
+
+export function isNoelCategory(category: Pick<PlaylistCategory, 'id' | 'name'>): boolean {
+  return category.id.endsWith(':noel') || norm(category.name) === 'noel';
+}
+
+/** Ordre d'administration : même ordre que l'écran des joueurs. */
+export function sortCategoriesForAdmin<T extends PlaylistCategory>(categories: T[]): T[] {
+  return [...categories].sort((a, b) =>
+    a.sortOrder - b.sortOrder ||
+    a.name.localeCompare(b.name, 'fr')
+  );
 }

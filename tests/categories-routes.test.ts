@@ -49,14 +49,14 @@ describe('catégories et bibliothèque admin', () => {
     expect(created.status).toBe(200);
     const cat = await created.json();
     expect((await req('PUT',`/api/playlist-categories/${encodeURIComponent(cat.id)}`,adminToken,{name:'Test renommée'})).status).toBe(200);
-    expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent(cat.id)}`,adminToken)).status).toBe(200);
+    expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent(cat.id)}`,adminToken,{confirmName:'Test renommée'})).status).toBe(200);
   });
   test('admin: Noël gérable comme les autres, suppression non ressuscitée', async () => {
     const cats = await (await req('GET','/api/playlist-categories?gameType=bingo_defi')).json();
     expect(cats.find((c:any)=>c.id==='bingo_defi:noel')).toMatchObject({ name: 'Noël', emoji: '🎄' });
     expect((await req('PUT',`/api/playlist-categories/${encodeURIComponent('bingo_defi:noel')}`,adminToken,{name:'Noël en famille'})).status).toBe(200);
     expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent('bingo_defi:noel')}`,userToken)).status).toBe(403);
-    expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent('bingo_defi:noel')}`,adminToken)).status).toBe(200);
+    expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent('bingo_defi:noel')}`,adminToken,{confirmName:'Noël en famille'})).status).toBe(200);
     const after = await (await req('GET','/api/playlist-categories?gameType=bingo_defi')).json();
     expect(after.some((c:any)=>c.id==='bingo_defi:noel')).toBe(false);
     expect(after).toHaveLength(6);

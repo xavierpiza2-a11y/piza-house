@@ -1,5 +1,8 @@
 import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
+import type { AdminPlaylistSummary } from './admin';
+
+export type { AdminPlaylistSummary } from './admin';
 
 export const USERS_REF = 'users';
 export const CONFIG_REF = 'app/config';
@@ -887,11 +890,28 @@ export async function reportAudioStarted(code: string, round: number): Promise<b
 
 // ── Catégories de playlists ──
 export type PlaylistCategoryWithCount = PlaylistCategory & { playlistCount: number };
-export async function listPlaylistCategories(gameType: PlaylistGameType): Promise<PlaylistCategoryWithCount[]> {
-  const res = await apiFetch(`${API_BASE}/playlist-categories?gameType=${encodeURIComponent(gameType)}`);
+export async function listPlaylistCategories(
+  gameType: PlaylistGameType,
+  options: { includeHidden?: boolean } = {}
+): Promise<PlaylistCategoryWithCount[]> {
+  const hidden = options.includeHidden ? '&includeHidden=1' : '';
+  const res = await apiFetch(`${API_BASE}/playlist-categories?gameType=${encodeURIComponent(gameType)}${hidden}`);
   if (!res.ok) return [];
   const arr = await res.json();
   return Array.isArray(arr) ? arr : [];
+}
+export async function setPlaylistCategoryVisibility(
+  id: string,
+  visible: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visible }),
+  });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
 }
 export async function createPlaylistCategory(gameType: PlaylistGameType, name: string, emoji = '🎵'): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/playlist-categories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameType, name, emoji }) });
@@ -901,8 +921,15 @@ export async function renamePlaylistCategory(id: string, name: string): Promise<
   const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
   return res.ok;
 }
-export async function deletePlaylistCategory(id: string): Promise<{ ok: boolean; error?: string }> {
-  const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export async function deletePlaylistCategory(
+  id: string,
+  confirmName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmName }),
+  });
   if (res.ok) return { ok: true };
   const err = await res.json().catch(() => ({}));
   return { ok: false, error: err.error };
@@ -915,9 +942,18 @@ export async function updatePackAdmin(id: string, patch: { title?: string; categ
   const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
   return res.ok;
 }
-export async function deletePackAdmin(id: string): Promise<boolean> {
-  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  return res.ok;
+export async function deletePackAdmin(
+  id: string,
+  confirmName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmName }),
+  });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
 }
 export async function rerollPlaylist(code: string): Promise<Room | null> {
   const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
@@ -1214,3 +1250,135 @@ export async function revokeTvScreens(): Promise<boolean> {
     return false;
   }
 }
+
+// ── Administration ──
+export interface AdminDashboard {
+  generatedAt: number;
+  accounts: { total: number; admins: number };
+  rooms: { total: number; active: number; finished: number };
+  library: {
+    categories: number;
+    visibleCategories: number;
+    hiddenCategories: number;
+    playlists: number;
+    tracks: number;
+    byGame: {
+      gameType: PlaylistGameType;
+      categories: number;
+      visibleCategories: number;
+      hiddenCategories: number;
+      playlists: number;
+      tracks: number;
+    }[];
+    noel: { categories: number; visibleCategories: number; playlists: number; tracks: number };
+  };
+  ai: Record<'claude' | 'gemini', { configured: boolean; model: string }>;
+  shopCollections: { noel: { visible: boolean } };
+  trash: { users: number; playlists: number; expiringWithin7Days: number };
+  backup: { detected: boolean; at: number | null };
+  health: { status: string; checkedAt: number; uptimeSec: number; dataReadable: boolean };
+}
+
+export async function getAdminDashboard(): Promise<AdminDashboard | null> {
+  const res = await apiFetch(`${API_BASE}/admin/dashboard`);
+  return res.ok ? ((await res.json()) as AdminDashboard) : null;
+}
+
+export async function listAdminPlaylists(): Promise<AdminPlaylistSummary[]> {
+  const res = await apiFetch(`${API_BASE}/admin/playlists`);
+  if (!res.ok) return [];
+  const arr = await res.json();
+  return Array.isArray(arr) ? arr : [];
+}
+
+export async function deleteUserAdmin(
+  uid: string,
+  confirmName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmName }),
+  });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
+}
+
+export async function deleteRoomAdmin(
+  code: string,
+  confirmName: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirmName }),
+  });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
+}
+
+export async function getShopCollections(): Promise<{ noelVisible: boolean }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/shop/collections`);
+    if (!res.ok) return { noelVisible: true };
+    const data = await res.json();
+    return { noelVisible: data?.collections?.noel?.visible !== false };
+  } catch {
+    return { noelVisible: true };
+  }
+}
+
+export async function setNoelShopVisible(
+  visible: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/shop-collections/noel`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visible }),
+  });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
+}
+
+export interface AdminTrash {
+  retentionDays: number;
+  users: {
+    uid: string; name: string; email: string; xp: number; stars: number;
+    deletedAt: number; expiresAt: number;
+  }[];
+  playlists: {
+    id: string; title: string; gameType: string; categoryId?: string;
+    categoryName?: string; count: number; deletedAt: number; expiresAt: number;
+  }[];
+}
+
+export async function getAdminTrash(): Promise<AdminTrash | null> {
+  const res = await apiFetch(`${API_BASE}/admin/trash`);
+  return res.ok ? ((await res.json()) as AdminTrash) : null;
+}
+
+async function trashAction(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<{ ok: boolean; error?: string; data?: any }> {
+  const res = await apiFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, data } : { ok: false, error: data.error, data };
+}
+
+export const restoreTrashUser = (uid: string) =>
+  trashAction(`${API_BASE}/admin/trash/users/${encodeURIComponent(uid)}/restore`, 'POST', {});
+export const purgeTrashUser = (uid: string, confirmName: string) =>
+  trashAction(`${API_BASE}/admin/trash/users/${encodeURIComponent(uid)}`, 'DELETE', { confirmName });
+export const restoreTrashPlaylist = (id: string) =>
+  trashAction(`${API_BASE}/admin/trash/playlists/${encodeURIComponent(id)}/restore`, 'POST', {});
+export const purgeTrashPlaylist = (id: string, confirmName: string) =>
+  trashAction(`${API_BASE}/admin/trash/playlists/${encodeURIComponent(id)}`, 'DELETE', { confirmName });

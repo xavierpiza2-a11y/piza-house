@@ -104,6 +104,24 @@ export function isJokerId(value: unknown): value is JokerId {
   return typeof value === 'string' && (JOKER_IDS as string[]).includes(value);
 }
 
+// Collection boutique Noël : cosmétiques + avatars saisonniers.
+// Masquer la collection bloque les nouveaux achats, jamais les objets
+// déjà possédés/équipés (voir routes buy-avatar / buy-cosmetic).
+export const NOEL_AVATAR_IDS = [
+  'avatar_noel_chat', 'avatar_noel_pingouin', 'avatar_noel_lutin',
+  'avatar_noel_bonhomme', 'avatar_noel_renne', 'avatar_noel_pizza',
+] as const;
+
+export function isNoelAvatarId(id: unknown): boolean {
+  return typeof id === 'string' && (NOEL_AVATAR_IDS as readonly string[]).includes(id);
+}
+
+export function isNoelCosmeticId(id: unknown): boolean {
+  return typeof id === 'string' && SHOP_COSMETICS.some(
+    (c) => c.id === id && (c.id.includes('_noel_') || c.id === 'victory_noel')
+  );
+}
+
 export function cosmeticById(id: unknown): ShopCosmetic | undefined {
   return typeof id === 'string' ? SHOP_COSMETICS.find((c) => c.id === id) : undefined;
 }

@@ -1,7 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppConfig, Room, UserProfile } from '../../types';
-import { CONFIG_REF, dbGet, dbRemove, dbSet, USERS_REF } from '../../lib/api';
-import { GAMES, levelFor } from '../../lib/constants';
+import {
+  AdminDashboard,
+  AdminTrash,
+  CONFIG_REF,
+  dbGet,
+  dbSet,
+  deleteRoomAdmin,
+  deleteUserAdmin,
+  getAdminDashboard,
+  getAdminTrash,
+  getShopCollections,
+  purgeTrashPlaylist,
+  purgeTrashUser,
+  restoreTrashPlaylist,
+  restoreTrashUser,
+  setNoelShopVisible,
+  USERS_REF,
+} from '../../lib/api';
+import { DESIGN_AVATARS, GAMES, levelFor } from '../../lib/constants';
+import { isNoelAvatarId, isNoelCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
+import {
+  filterAndSortPlayers,
+  PLAYER_SORTS,
+  PlayerSort,
+  trashDaysLeft,
+} from '../../lib/admin';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AiStudioPanel } from '../AiStudioPanel';
 import { AdminPlaylistsPanel } from '../AdminPlaylistsPanel';
@@ -13,17 +37,49 @@ interface AdminScreenProps {
   onEditPlayer: (player: UserProfile) => void;
 }
 
+type AdminTab = 'dashboard' | 'rooms' | 'profiles' | 'playlists' | 'shop' | 'trash' | 'config';
+
+const fmtDateTime = (at: number | null | undefined) =>
+  at
+    ? new Date(at).toLocaleString('fr-FR', {
+        day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      })
+    : '—';
+
+const fmtUptime = (sec: number) => {
+  if (sec < 60) return `${sec} s`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} min`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} min`;
+  return `${Math.floor(sec / 86400)} j ${Math.floor((sec % 86400) / 3600)} h`;
+};
+
+// Confirmation forte : taper le nom exact. Renvoie le nom tapé si exact.
+function promptExactName(action: string, expected: string, extra = ''): string | null {
+  const typed = prompt(
+    `${action} « ${expected} » ?${extra}\n\nTape exactement ce nom pour confirmer :`
+  );
+  if (typed === null) return null;
+  if (typed !== expected) {
+    alert(`Confirmation refusée : tu as tapé « ${typed} » au lieu de « ${expected} ». Rien n'a été supprimé.`);
+    return null;
+  }
+  return typed;
+}
+
 export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack, onEditPlayer }) => {
-  const [tab, setTab] = useState<'rooms' | 'profiles' | 'playlists' | 'config'>('rooms');
+  const [tab, setTab] = useState<AdminTab>('dashboard');
   const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState('');
 
-  // Rooms
+  const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [rooms, setRooms] = useState<{ code: string; room: Room }[]>([]);
-
-  // Profiles
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [playerQuery, setPlayerQuery] = useState('');
+  const [playerSort, setPlayerSort] = useState<PlayerSort>('xp-desc');
+  const [trash, setTrash] = useState<AdminTrash | null>(null);
+  const [aiStatus, setAiStatus] = useState<AdminDashboard['ai'] | null>(null);
+  const [noelShopVisible, setNoelShopVisibleState] = useState<boolean | null>(null);
 
-  // Config
   const [config, setConfig] = useState<AppConfig>({
     timer: 15,
     rounds: 10,
@@ -33,61 +89,94 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     commentMode: 'ai',
   });
 
-  useEffect(() => {
-    loadTabContent();
+  const loadTabContent = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (tab === 'dashboard') {
+        setDashboard(await getAdminDashboard());
+      } else if (tab === 'rooms') {
+        const data = await dbGet<Record<string, Room>>('rooms');
+        setRooms(
+          data
+            ? Object.entries(data)
+                .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0))
+                .map(([code, room]) => ({ code, room }))
+            : []
+        );
+      } else if (tab === 'profiles') {
+        const data = await dbGet<Record<string, UserProfile>>(USERS_REF);
+        setProfiles(data ? Object.values(data) : []);
+      } else if (tab === 'shop') {
+        const shop = await getShopCollections();
+        setNoelShopVisibleState(shop.noelVisible);
+      } else if (tab === 'trash') {
+        setTrash(await getAdminTrash());
+      } else if (tab === 'config') {
+        const [cfg, dash] = await Promise.all([
+          dbGet<AppConfig>(CONFIG_REF),
+          getAdminDashboard(),
+        ]);
+        if (cfg) setConfig((prev) => ({ ...prev, ...cfg }));
+        if (dash) setAiStatus(dash.ai);
+      }
+    } finally {
+      setLoading(false);
+    }
   }, [tab]);
 
-  const loadTabContent = async () => {
-    setLoading(true);
-    if (tab === 'rooms') {
-      const data = await dbGet<Record<string, Room>>('rooms');
-      if (data) {
-        const list = Object.entries(data)
-          .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0))
-          .map(([code, room]) => ({ code, room }));
-        setRooms(list);
-      } else {
-        setRooms([]);
-      }
-    } else if (tab === 'profiles') {
-      const data = await dbGet<Record<string, UserProfile>>(USERS_REF);
-      if (data) {
-        const list = Object.values(data).sort((a, b) => (b.xp || 0) - (a.xp || 0));
-        setProfiles(list);
-      } else {
-        setProfiles([]);
-      }
-    } else if (tab === 'config') {
-      const cfg = await dbGet<AppConfig>(CONFIG_REF);
-      if (cfg) setConfig((prev) => ({ ...prev, ...cfg }));
-    }
-    setLoading(false);
-  };
+  useEffect(() => {
+    loadTabContent();
+  }, [loadTabContent]);
 
-  const handleDeleteRoom = async (code: string) => {
-    if (!confirm(`Supprimer la salle ${code} ?`)) return;
-    await dbRemove(`rooms/${code}`);
+  const visibleProfiles = useMemo(
+    () => filterAndSortPlayers(profiles, playerQuery, playerSort),
+    [profiles, playerQuery, playerSort]
+  );
+
+  const handleDeleteRoom = async (code: string, title: string) => {
+    const typed = prompt(
+      `Supprimer la salle « ${title || 'Sans titre'} » (${code}) ?\n\nTape exactement le code ${code} pour confirmer :`
+    );
+    if (typed === null) return;
+    if (typed !== code) {
+      alert(`Confirmation refusée : code « ${typed} » différent de ${code}. Rien n'a été supprimé.`);
+      return;
+    }
+    const r = await deleteRoomAdmin(code, typed);
+    if (!r.ok) alert(r.error || 'Suppression impossible.');
     loadTabContent();
   };
 
   const handlePurgeRooms = async () => {
-    const finished = rooms.filter((r) => r.room.phase === 'scores').map((r) => r.code);
+    const finished = rooms.filter((r) => r.room.phase === 'scores');
     if (!finished.length) {
       alert('Aucune partie terminée.');
       return;
     }
-    if (!confirm(`Supprimer ${finished.length} partie(s) terminée(s) ?`)) return;
-    await Promise.all(finished.map((c) => dbRemove(`rooms/${c}`)));
+    const typed = prompt(
+      `Supprimer ${finished.length} partie(s) terminée(s) (${finished.map((r) => r.code).join(', ')}) ?\n\nTape exactement PURGER pour confirmer :`
+    );
+    if (typed !== 'PURGER') {
+      if (typed !== null) alert('Confirmation refusée. Rien n\'a été supprimé.');
+      return;
+    }
+    for (const { code } of finished) await deleteRoomAdmin(code, code);
     loadTabContent();
   };
 
-  const handleDeleteProfile = async (uid: string) => {
-    if (uid === currentProfile?.uid) {
+  const handleDeleteProfile = async (player: UserProfile) => {
+    if (player.uid === currentProfile?.uid) {
       alert('Impossible de supprimer ton propre profil');
       return;
     }
-    if (!confirm('Supprimer ce joueur ?')) return;
-    await dbRemove(`${USERS_REF}/${uid}`);
+    const typed = promptExactName(
+      'Supprimer le joueur',
+      player.name,
+      '\nIl partira dans la corbeille 30 jours, restaurable depuis l’onglet Corbeille.'
+    );
+    if (!typed) return;
+    const r = await deleteUserAdmin(player.uid, typed);
+    if (!r.ok) alert(r.error || 'Suppression impossible.');
     loadTabContent();
   };
 
@@ -97,8 +186,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     await dbSet(CONFIG_REF, updated);
   };
 
-  // Bouton commentaires IA : activé = IA quand l'admin héberge,
-  // désactivé = banque préenregistrée pour tout le monde.
   const handleToggleCommentMode = async () => {
     const updated = {
       ...config,
@@ -115,15 +202,86 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     await dbSet(CONFIG_REF, updated);
   };
 
-  const phaseLabel = (p: string) => {
-    return p === 'lobby'
-      ? '🕐 Lobby'
-      : p === 'scores'
-      ? '🏁 Terminée'
-      : p === 'interlude'
-      ? '🎙️ Interlude'
-      : '🎵 En jeu';
+  const handleToggleNoelShop = async () => {
+    if (noelShopVisible === null || busy) return;
+    const next = !noelShopVisible;
+    setBusy('shop-noel');
+    const r = await setNoelShopVisible(next);
+    setBusy('');
+    if (!r.ok) {
+      alert(r.error || 'Modification impossible.');
+      return;
+    }
+    setNoelShopVisibleState(next);
+    setDashboard((prev) => prev ? {
+      ...prev,
+      shopCollections: { ...prev.shopCollections, noel: { visible: next } },
+    } : prev);
   };
+
+  const trashAct = async (label: string, fn: () => Promise<{ ok: boolean; error?: string }>) => {
+    setBusy(label);
+    const r = await fn();
+    setBusy('');
+    if (!r.ok) alert(r.error || 'Action impossible.');
+    loadTabContent();
+  };
+
+  const phaseLabel = (p: string) =>
+    p === 'lobby' ? '🕐 Lobby' : p === 'scores' ? '🏁 Terminée' : p === 'interlude' ? '🎙️ Interlude' : '🎵 En jeu';
+
+  const tabs: { id: AdminTab; label: React.ReactNode }[] = [
+    { id: 'dashboard', label: '📊 Tableau de bord' },
+    { id: 'rooms', label: '🗂️ Salles' },
+    {
+      id: 'profiles',
+      label: <span className="admin-tab-icon"><Icon3D name="friends" size={22} /> Joueurs</span>,
+    },
+    { id: 'playlists', label: '🎵 Playlists' },
+    {
+      id: 'shop',
+      label: <span className="admin-tab-icon"><Icon3D name="shop" size={22} /> Boutique</span>,
+    },
+    { id: 'trash', label: '🗑️ Corbeille' },
+    {
+      id: 'config',
+      label: <span className="admin-tab-icon"><Icon3D name="settings" size={22} /> Config</span>,
+    },
+  ];
+
+  const shopFamilies = [
+    {
+      title: '🎭 Avatars',
+      items: Object.values(DESIGN_AVATARS).map((item) => ({
+        id: item.id, name: item.name, desc: item.desc, price: item.price, seasonal: isNoelAvatarId(item.id),
+      })),
+    },
+    ...([
+      ['frame', '🖼️ Cadres'],
+      ['title', '🏷️ Titres'],
+      ['stamp', '🟠 Tampons'],
+      ['victory', '🎉 Effets de victoire'],
+    ] as const).map(([kind, title]) => ({
+      title,
+      items: SHOP_COSMETICS.filter((item) => item.kind === kind).map((item) => ({
+        id: item.id, name: `${item.icon} ${item.name}`, desc: item.desc, price: item.price, seasonal: isNoelCosmeticId(item.id),
+      })),
+    })),
+    {
+      title: '🃏 Jokers',
+      items: SHOP_JOKERS.map((item) => ({
+        id: item.id, name: `${item.icon} ${item.name}`, desc: item.desc, price: item.price, seasonal: false,
+      })),
+    },
+  ];
+
+  const statCard = (label: string, value: React.ReactNode, sub?: string) => (
+    <div className="admin-stat-card" key={label}>
+      <div className="admin-stat-value">{value}</div>
+      <div className="admin-stat-label">{label}</div>
+      {sub && <div className="admin-stat-sub">{sub}</div>}
+    </div>
+  );
 
   return (
     <div className="game-screen active overflow-y-auto bg-[var(--bg)]">
@@ -134,44 +292,119 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
         <Icon3D name="settings" size={40} />
         <div className="admin-header-info">
           <div className="admin-header-title">Panneau Admin</div>
-          <div className="admin-header-sub">
-            {currentProfile?.name} · Administrateur
-          </div>
+          <div className="admin-header-sub">{currentProfile?.name} · Administrateur</div>
         </div>
       </div>
 
-      <div className="admin-tabs">
-        <div
-          className={`admin-tab ${tab === 'rooms' ? 'active' : ''}`}
-          onClick={() => setTab('rooms')}
-        >
-          🗂️ Salles
-        </div>
-        <div
-          className={`admin-tab ${tab === 'profiles' ? 'active' : ''}`}
-          onClick={() => setTab('profiles')}
-        >
-          <span className="admin-tab-icon"><Icon3D name="friends" size={22} /> Joueurs</span>
-        </div>
-        <div
-          className={`admin-tab ${tab === 'playlists' ? 'active' : ''}`}
-          onClick={() => setTab('playlists')}
-        >
-          🎵 Playlists
-        </div>
-        <div
-          className={`admin-tab ${tab === 'config' ? 'active' : ''}`}
-          onClick={() => setTab('config')}
-        >
-          <span className="admin-tab-icon"><Icon3D name="settings" size={22} /> Config</span>
-        </div>
+      <div className="admin-tabs" role="tablist" aria-label="Administration">
+        {tabs.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`admin-tab ${tab === id ? 'active' : ''}`}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       <div className="admin-content">
-        {loading ? (
-          <div className="spin-load">
-            <span className="spin-icon">⏳</span>
-          </div>
+        {loading && tab !== 'playlists' ? (
+          <div className="spin-load"><span className="spin-icon">⏳</span></div>
+        ) : tab === 'dashboard' ? (
+          dashboard ? (
+            <div>
+              <div className="admin-section">
+                <div className="admin-section-title">📊 Tableau de bord</div>
+                <div className="admin-stat-grid">
+                  {statCard('Comptes', dashboard.accounts.total, `${dashboard.accounts.admins} admin`)}
+                  {statCard('Salles actives', dashboard.rooms.active, `${dashboard.rooms.total} au total · ${dashboard.rooms.finished} terminée(s)`)}
+                  {statCard('Catégories', dashboard.library.categories, `${dashboard.library.visibleCategories} visible(s) · ${dashboard.library.hiddenCategories} masquée(s)`)}
+                  {statCard('Playlists', dashboard.library.playlists, `${dashboard.library.tracks} titres`)}
+                  {statCard('🎄 Noël', `${dashboard.library.noel.playlists} playlists`, `${dashboard.library.noel.categories} catégories (${dashboard.library.noel.visibleCategories} visible(s)) · ${dashboard.library.noel.tracks} titres`)}
+                  {statCard('🗑️ Corbeille', dashboard.trash.users + dashboard.trash.playlists, `${dashboard.trash.users} joueur(s) · ${dashboard.trash.playlists} playlist(s)${dashboard.trash.expiringWithin7Days ? ` · ⚠️ ${dashboard.trash.expiringWithin7Days} expire(nt) sous 7 jours` : ''}`)}
+                </div>
+              </div>
+
+              <div className="admin-section">
+                <div className="admin-section-title">🎵 Bibliothèque par jeu</div>
+                {dashboard.library.byGame.map((g) => (
+                  <div key={g.gameType} className="a-item">
+                    <div className="text-2xl">{GAMES[g.gameType].emoji}</div>
+                    <div className="a-item-info">
+                      <div className="a-item-name">{GAMES[g.gameType].name}</div>
+                      <div className="a-item-meta">
+                        {g.categories} catégories ({g.visibleCategories} visible(s)
+                        {g.hiddenCategories ? `, ${g.hiddenCategories} masquée(s)` : ''}) ·{' '}
+                        {g.playlists} playlists · {g.tracks} titres
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="admin-section">
+                <div className="admin-section-title">🤖 Intelligence artificielle</div>
+                {(['claude', 'gemini'] as const).map((provider) => (
+                  <div key={provider} className="a-item">
+                    <div className="text-2xl">{provider === 'claude' ? '🟠' : '🔵'}</div>
+                    <div className="a-item-info">
+                      <div className="a-item-name">{provider === 'claude' ? 'Claude' : 'Gemini'}</div>
+                      <div className="a-item-meta">
+                        {dashboard.ai[provider].configured ? '✅ Configuré' : '⚠️ Non configuré'} · modèle par défaut {dashboard.ai[provider].model}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <div className="a-item">
+                  <div className="text-2xl">🎄</div>
+                  <div className="a-item-info">
+                    <div className="a-item-name">Collection saisonnière Noël</div>
+                    <div className="a-item-meta">
+                      {dashboard.shopCollections.noel.visible
+                        ? '👁️ Visible : nouveaux achats possibles'
+                        : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="admin-section">
+                <div className="admin-section-title">🩺 Santé et sauvegarde</div>
+                <div className="a-item">
+                  <div className="text-2xl">💚</div>
+                  <div className="a-item-info">
+                    <div className="a-item-name">Serveur {dashboard.health.status === 'ok' ? 'en forme' : dashboard.health.status}</div>
+                    <div className="a-item-meta">
+                      Données lisibles · en marche depuis {fmtUptime(dashboard.health.uptimeSec)} · vérifié le {fmtDateTime(dashboard.health.checkedAt)}
+                    </div>
+                  </div>
+                </div>
+                <div className="a-item">
+                  <div className="text-2xl">💾</div>
+                  <div className="a-item-info">
+                    <div className="a-item-name">Dernière sauvegarde</div>
+                    <div className="a-item-meta">
+                      {dashboard.backup.detected
+                        ? fmtDateTime(dashboard.backup.at)
+                        : 'Non détectable depuis l’application (dossier de sauvegarde non accessible au serveur).'}
+                    </div>
+                  </div>
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={loadTabContent}>
+                  🔄 Actualiser
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="text-white/70 text-center py-5">
+              Tableau de bord indisponible.
+              <div><button type="button" className="btn btn-secondary btn-sm mt-3" onClick={loadTabContent}>Réessayer</button></div>
+            </div>
+          )
         ) : tab === 'rooms' ? (
           <div className="admin-section">
             <div className="admin-section-title">Salles ({rooms.length})</div>
@@ -184,20 +417,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                   <div key={code} className="a-item">
                     <div className="text-2xl">{def.emoji}</div>
                     <div className="a-item-info">
-                      <div className="a-item-name">
-                        {room.title || 'Sans titre'} · {code}
-                      </div>
+                      <div className="a-item-name">{room.title || 'Sans titre'} · {code}</div>
                       <div className="a-item-meta">
-                        {phaseLabel(room.phase)} · {Object.keys(room.players || {}).length} joueur(s) ·{' '}
-                        {(room.questions || []).length} manche(s)
+                        {phaseLabel(room.phase)} · {Object.keys(room.players || {}).length} joueur(s) · {(room.questions || []).length} manche(s)
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      onClick={() => handleDeleteRoom(code)}
-                      title="Supprimer"
-                    >
+                    <button type="button" className="btn-icon" onClick={() => handleDeleteRoom(code, room.title)} title={`Supprimer la salle ${code}`}>
                       🗑
                     </button>
                   </div>
@@ -205,11 +430,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               })
             )}
             {rooms.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-danger mt-2"
-                onClick={handlePurgeRooms}
-              >
+              <button type="button" className="btn btn-danger mt-2" onClick={handlePurgeRooms}>
                 🧹 Purger les parties terminées
               </button>
             )}
@@ -218,45 +439,50 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
           <AdminPlaylistsPanel />
         ) : tab === 'profiles' ? (
           <div className="admin-section">
-            <div className="admin-section-title">Joueurs ({profiles.length})</div>
-            {profiles.map((p) => {
+            <div className="admin-section-title">
+              Joueurs ({visibleProfiles.length}{visibleProfiles.length !== profiles.length ? ` / ${profiles.length}` : ''})
+            </div>
+            <div className="admin-search-row">
+              <input
+                className="inp mb-0"
+                type="search"
+                placeholder="🔎 Rechercher un joueur (nom ou e-mail)…"
+                value={playerQuery}
+                onChange={(e) => setPlayerQuery(e.target.value)}
+                aria-label="Rechercher un joueur"
+              />
+              <select
+                className="inp mb-0"
+                value={playerSort}
+                onChange={(e) => setPlayerSort(e.target.value as PlayerSort)}
+                aria-label="Trier les joueurs"
+              >
+                {PLAYER_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </div>
+            {visibleProfiles.length === 0 && (
+              <div className="text-white/70 text-center py-5">Aucun joueur ne correspond à « {playerQuery} ».</div>
+            )}
+            {visibleProfiles.map((p) => {
               const lv = levelFor(p.xp);
-              const stars = p.stars || 0;
-              const avs = (p.unlockedAvatars || []).length;
-              const bdg = (p.badges || []).length;
               return (
                 <div key={p.uid} className="a-item">
-                  <div className="rank-avatar">
-                    <AvatarDisplay player={p} size={40} />
-                  </div>
+                  <div className="rank-avatar"><AvatarDisplay player={p} size={40} /></div>
                   <div className="a-item-info">
                     <div className="a-item-name">
                       {p.name}{' '}
-                      {p.isAdmin && (
-                        <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">
-                          ADMIN
-                        </span>
-                      )}
+                      {p.isAdmin && <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">ADMIN</span>}
                     </div>
                     <div className="a-item-meta">
-                      {lv.icon} {lv.name} · {p.xp || 0} XP · ⭐ {stars} · 🎭 {avs} · 🏆 {bdg}
+                      {p.email ? `${p.email} · ` : ''}{lv.icon} {lv.name} · {p.xp || 0} XP · ⭐ {p.stars || 0} · 🎭 {(p.unlockedAvatars || []).length} · 🏆 {(p.badges || []).length}
                     </div>
                   </div>
                   <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      className="btn-sm btn-primary py-1.5 px-3 text-xs"
-                      onClick={() => onEditPlayer(p)}
-                    >
+                    <button type="button" className="btn-sm btn-primary py-1.5 px-3 text-xs" onClick={() => onEditPlayer(p)}>
                       ✏️ Éditer
                     </button>
                     {!p.isAdmin && (
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        onClick={() => handleDeleteProfile(p.uid)}
-                        title="Supprimer le joueur"
-                      >
+                      <button type="button" className="btn-icon" onClick={() => handleDeleteProfile(p)} title={`Supprimer ${p.name} (corbeille 30 jours)`}>
                         🗑
                       </button>
                     )}
@@ -265,8 +491,143 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               );
             })}
           </div>
+        ) : tab === 'shop' ? (
+          <div>
+            <div className="admin-section">
+              <div className="admin-section-title">🛍️ Boutique</div>
+              <div className="card dark py-1.5 px-3.5">
+                <div className="config-row">
+                  <div>
+                    <div className="config-label">🎄 Collection saisonnière Noël</div>
+                    <div className="config-sub">
+                      {noelShopVisible === null
+                        ? 'État inconnu pour le moment.'
+                        : noelShopVisible
+                          ? 'Activée : les joueurs peuvent acheter les articles de Noël.'
+                          : 'Désactivée : nouveaux achats refusés, articles déjà achetés ou équipés conservés.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!noelShopVisible}
+                    aria-label="Collection saisonnière Noël activée"
+                    disabled={noelShopVisible === null || !!busy}
+                    className={`cfg-toggle ${noelShopVisible ? 'on' : ''}`}
+                    onClick={handleToggleNoelShop}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-white/70 mt-3">
+                Catalogue et prix en lecture seule. Les articles de la collection saisonnière sont signalés par 🎄.
+              </p>
+            </div>
+
+            {shopFamilies.map((family) => (
+              <div key={family.title} className="admin-section">
+                <div className="admin-section-title">{family.title} ({family.items.length})</div>
+                {family.items.map((item) => (
+                  <div key={item.id} className="a-item">
+                    <div className="a-item-info">
+                      <div className="a-item-name">
+                        {item.name}{' '}
+                        {item.seasonal && <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">🎄 Saisonnière</span>}
+                      </div>
+                      <div className="a-item-meta">{item.desc}</div>
+                    </div>
+                    <div className="font-black whitespace-nowrap">{item.price} ⭐</div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : tab === 'trash' ? (
+          <div>
+            <div className="admin-section">
+              <div className="admin-section-title">🗑️ Corbeille — restauration pendant 30 jours</div>
+              <p className="text-xs text-white/70 mb-3">
+                Joueurs et playlists supprimés restent restaurables 30 jours, puis sont purgés
+                définitivement. La purge manuelle demande de taper le nom exact.
+              </p>
+              {!trash || (trash.users.length === 0 && trash.playlists.length === 0) ? (
+                <div className="text-white/70 text-center py-5">Corbeille vide 🎉</div>
+              ) : (
+                <>
+                  {trash.users.map((u) => (
+                    <div key={u.uid} className="a-item">
+                      <div className="text-2xl">👤</div>
+                      <div className="a-item-info">
+                        <div className="a-item-name">{u.name}</div>
+                        <div className="a-item-meta">
+                          {u.email} · {u.xp} XP · ⭐ {u.stars} · supprimé le {fmtDateTime(u.deletedAt)} ·{' '}
+                          {trashDaysLeft(u.expiresAt)} jour(s) restant(s)
+                        </div>
+                        <div className="pack-actions">
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy}
+                            onClick={() => trashAct('restore-user', () => restoreTrashUser(u.uid))}>
+                            ↩️ Restaurer
+                          </button>
+                          <button type="button" className="btn btn-danger btn-sm" disabled={!!busy}
+                            onClick={() => {
+                              const typed = promptExactName('Purger définitivement le joueur', u.name, '\nCette purge est irréversible.');
+                              if (typed) trashAct('purge-user', () => purgeTrashUser(u.uid, typed));
+                            }}>
+                            Purger définitivement
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  {trash.playlists.map((pl) => (
+                    <div key={pl.id} className="a-item">
+                      <div className="text-2xl">🎵</div>
+                      <div className="a-item-info">
+                        <div className="a-item-name">{pl.title}</div>
+                        <div className="a-item-meta">
+                          {GAMES[pl.gameType as keyof typeof GAMES]?.name || pl.gameType}
+                          {pl.categoryName ? ` · catégorie d’origine « ${pl.categoryName} »` : ''} · {pl.count} titres ·{' '}
+                          supprimée le {fmtDateTime(pl.deletedAt)} · {trashDaysLeft(pl.expiresAt)} jour(s) restant(s)
+                        </div>
+                        <div className="pack-actions">
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy}
+                            onClick={() => trashAct('restore-playlist', () => restoreTrashPlaylist(pl.id))}>
+                            ↩️ Restaurer
+                          </button>
+                          <button type="button" className="btn btn-danger btn-sm" disabled={!!busy}
+                            onClick={() => {
+                              const typed = promptExactName('Purger définitivement la playlist', pl.title, '\nCette purge est irréversible.');
+                              if (typed) trashAct('purge-playlist', () => purgeTrashPlaylist(pl.id, typed));
+                            }}>
+                            Purger définitivement
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
         ) : (
           <div>
+            <div className="admin-section">
+              <div className="admin-section-title">🤖 État de l’IA</div>
+              <div className="card dark py-1.5 px-3.5">
+                {(['claude', 'gemini'] as const).map((provider) => (
+                  <div key={provider} className="config-row">
+                    <div>
+                      <div className="config-label">{provider === 'claude' ? '🟠 Claude' : '🔵 Gemini'}</div>
+                      <div className="config-sub">
+                        {aiStatus
+                          ? `${aiStatus[provider].configured ? '✅ Configuré' : '⚠️ Non configuré (clé absente du serveur)'} · modèle par défaut ${aiStatus[provider].model}`
+                          : 'État inconnu pour le moment.'}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="admin-section">
               <div className="admin-section-title">Paramètres</div>
               <div className="card dark py-1.5 px-3.5">
@@ -276,9 +637,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="config-sub">Xav commente entre les manches (Blind Test et bingos)</div>
                   </div>
                   <div onClick={() => handleToggleConfig('interludeEnabled')}>
-                    <div
-                      className={`cfg-toggle ${config.interludeEnabled ? 'on' : ''}`}
-                    />
+                    <div className={`cfg-toggle ${config.interludeEnabled ? 'on' : ''}`} />
                   </div>
                 </div>
 
@@ -294,21 +653,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="config-sub">Toutes les N manches (1 = chaque manche)</div>
                   </div>
                   <div className="config-val">
-                    <button
-                      type="button"
-                      className="config-btn"
-                      onClick={() => handleUpdateFreq(-1)}
-                    >
-                      −
-                    </button>
+                    <button type="button" className="config-btn" onClick={() => handleUpdateFreq(-1)}>−</button>
                     <span>{config.interludeFreq}</span>
-                    <button
-                      type="button"
-                      className="config-btn"
-                      onClick={() => handleUpdateFreq(1)}
-                    >
-                      +
-                    </button>
+                    <button type="button" className="config-btn" onClick={() => handleUpdateFreq(1)}>+</button>
                   </div>
                 </div>
 
@@ -322,9 +669,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     </div>
                   </div>
                   <div onClick={handleToggleCommentMode}>
-                    <div
-                      className={`cfg-toggle ${config.commentMode !== 'bank' ? 'on' : ''}`}
-                    />
+                    <div className={`cfg-toggle ${config.commentMode !== 'bank' ? 'on' : ''}`} />
                   </div>
                 </div>
 
@@ -334,9 +679,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="config-sub">Xav analyse le podium</div>
                   </div>
                   <div onClick={() => handleToggleConfig('finalEnabled')}>
-                    <div
-                      className={`cfg-toggle ${config.finalEnabled ? 'on' : ''}`}
-                    />
+                    <div className={`cfg-toggle ${config.finalEnabled ? 'on' : ''}`} />
                   </div>
                 </div>
               </div>

@@ -325,6 +325,9 @@ export interface PlaylistCategory {
   gameType: PlaylistGameType;
   name: string;
   emoji?: string;
+  // Absent = visible (anciennes bases).
+  // false = masquée aux joueurs, conservée côté admin et en données.
+  visible?: boolean;
   sortOrder: number;
   createdAt: number;
   updatedAt: number;

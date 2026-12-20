@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { UserProfile } from '../../types';
 import { DESIGN_AVATARS } from '../../lib/constants';
-import { SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
+import { isNoelAvatarId, isNoelCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
+import { getShopCollections } from '../../lib/api';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Icon3D } from '../Icon3D';
 import {
@@ -53,6 +54,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // Collection Noël masquée par l'admin : les articles non possédés
+  // disparaissent de la boutique, les possédés/équipés restent.
+  const [noelVisible, setNoelVisible] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    getShopCollections().then(({ noelVisible: visible }) => {
+      if (!cancelled) setNoelVisible(visible);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   if (!profile) {
     return (
@@ -103,7 +114,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     }
   };
 
-  const cosmetics = normalizeCatalog(SHOP_COSMETICS);
+  const cosmetics = normalizeCatalog(SHOP_COSMETICS).filter(
+    (c) => noelVisible || !isNoelCosmeticId(itemId(c)) || unlockedCosmetics.includes(itemId(c))
+  );
   const jokerItems = normalizeCatalog(SHOP_JOKERS);
   const jokerById = new Map(jokerItems.map((j) => [itemId(j), j]));
 
@@ -199,10 +212,12 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
       {tab === 'avatars' && (
         <>
           <div className="sect-title my-4 font-black text-base text-white">
-            🎭 Collection d'Avatars 3D ({unlockedAvatars.length}/{Object.keys(DESIGN_AVATARS).length})
+            🎭 Collection d'Avatars 3D ({unlockedAvatars.length}/{Object.values(DESIGN_AVATARS).filter((a) => noelVisible || !isNoelAvatarId(a.id) || unlockedAvatars.includes(a.id)).length})
           </div>
           <div className="shop-grid">
-            {Object.values(DESIGN_AVATARS).map((a) => {
+            {Object.values(DESIGN_AVATARS)
+              .filter((a) => noelVisible || !isNoelAvatarId(a.id) || unlockedAvatars.includes(a.id))
+              .map((a) => {
               const isUnlocked = unlockedAvatars.includes(a.id);
               const isEquipped = currentAvatar === a.id;
               const busy = busyId === a.id;
