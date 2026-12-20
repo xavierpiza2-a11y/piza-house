@@ -220,7 +220,7 @@ curl http://localhost:5640/api/health
 
 Le volume `./data:/app/data` conserve les comptes, parties, playlists et réglages entre les reconstructions du conteneur.
 
-Les scripts `install.sh` et `update.sh` sont fournis pour les installations Ubuntu/Debian. Avant de les utiliser sur une installation existante, lire leur contenu : `update.sh` sauvegarde `data/`, puis synchronise les fichiers suivis avec la branche Git distante, ce qui peut écraser des modifications locales du code.
+Les scripts `install.sh` et `update.sh` sont fournis pour les installations Ubuntu/Debian. Lors d'une première installation, `install.sh` demande l'adresse e-mail de l'administrateur ; elle peut aussi être fournie avec `ADMIN_EMAIL=admin@exemple.com ./install.sh`, ou laissée vide puis renseignée dans `.env` avant la première connexion administrateur. Avant de les utiliser sur une installation existante, lire leur contenu : `update.sh` sauvegarde `data/`, puis synchronise les fichiers suivis avec la branche Git distante, ce qui peut écraser des modifications locales du code.
 
 ## Variables d'environnement
 

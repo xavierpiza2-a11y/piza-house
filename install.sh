@@ -65,13 +65,25 @@ echo -e "${GREEN}Dossiers persistants 'data/' et 'backups/' prêts.${NC}"
 # 4. Fichier d'environnement local
 if [ ! -f .env ]; then
   echo -e "${BLUE}[4/5] Création du fichier de configuration .env...${NC}"
+  ADMIN_EMAIL_VALUE="${ADMIN_EMAIL:-}"
+  if [ -z "$ADMIN_EMAIL_VALUE" ] && [ -t 0 ]; then
+    read -r -p "Adresse e-mail de l'administrateur (laisser vide pour la définir plus tard) : " ADMIN_EMAIL_VALUE || true
+  fi
+  ADMIN_EMAIL_VALUE="$(printf '%s' "$ADMIN_EMAIL_VALUE" | tr -d '\015\012' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  if [ -n "$ADMIN_EMAIL_VALUE" ] && ! printf '%s' "$ADMIN_EMAIL_VALUE" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'; then
+    echo -e "${RED}Erreur : adresse e-mail administrateur invalide.${NC}"
+    exit 1
+  fi
   cat <<EOF > .env
 PORT=5640
 NODE_ENV=production
 DATA_DIR=/app/data
-ADMIN_EMAIL=xavier.piza2@gmail.com
-VITE_ADMIN_EMAIL=xavier.piza2@gmail.com
+ADMIN_EMAIL=$ADMIN_EMAIL_VALUE
+VITE_ADMIN_EMAIL=$ADMIN_EMAIL_VALUE
 EOF
+  if [ -z "$ADMIN_EMAIL_VALUE" ]; then
+    echo -e "${YELLOW}ADMIN_EMAIL laissé vide : renseignez-le dans .env avant la première connexion administrateur.${NC}"
+  fi
   echo -e "${GREEN}Fichier .env généré (Port 5640).${NC}"
 else
   echo -e "${GREEN}Fichier .env existant conservé.${NC}"
