@@ -53,7 +53,7 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
         {announcements.length > 0 && (
           <div className="bingo-announce interlude-announce">
             {announcements.map((a, i) => (
-              <div key={i}>{ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts</div>
+              <div key={i}>{ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}</div>
             ))}
           </div>
         )}

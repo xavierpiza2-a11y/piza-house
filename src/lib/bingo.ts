@@ -71,6 +71,20 @@ export function originalDrawIntervalSec(room?: { originalDrawIntervalSec?: numbe
 
 export const BINGO_POINTS = { cell: 10, quine: 100, double: 200, carton: 300, challenge: 50 };
 
+// Bonus unique pour le premier joueur de la partie à franchir chaque
+// étape, en plus du bonus d'étape normal touché par tous les suivants.
+export const BINGO_FIRST_BONUS = { quine: 50, double: 100, carton: 150 } as const;
+export type BingoMilestoneKind = keyof typeof BINGO_FIRST_BONUS;
+
+// Bonus rapidité d'une case correcte : 0 à 10 pts, décroissance
+// régulière sur la fenêtre de réponse. Exemples sur 30 s : 1 s -> +10,
+// 5 s -> +8, 10 s -> +7, 20 s -> +3, 30 s et au-delà -> +0.
+export function bingoSpeedBonus(elapsedMs: number, windowSec: number): number {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(windowSec) || windowSec <= 0) return 0;
+  const ratio = Math.max(0, Math.min(1, elapsedMs / (windowSec * 1000)));
+  return Math.round(10 * (1 - ratio));
+}
+
 // Bingo Original en 3 étapes avec arrêts (demande Xavier, 16 décembre 2026)
 export const ORIGINAL_STAGES = [
   { stage: 1, kind: 'quine', label: 'Quine', emoji: '🎱', points: BINGO_POINTS.quine },

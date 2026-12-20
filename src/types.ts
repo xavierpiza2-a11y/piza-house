@@ -103,6 +103,9 @@ export interface BingoAttempt {
   // Renseignés seulement à la révélation (jamais avant, anti-fuite)
   correct?: boolean;
   points?: number;
+  // Détail des points, renseigné seulement à la révélation musicale
+  speedBonus?: number;
+  firstBonus?: number;
   // Vrai quand cellId est masqué avant révélation (anti-copie entre joueurs)
   masked?: boolean;
 }
@@ -112,6 +115,8 @@ export interface BingoAnnouncement {
   playerId: string;
   kind: 'quine' | 'double' | 'carton' | 'challenge';
   points: number;
+  // Part « premier de la partie » incluse dans points, si applicable
+  firstBonus?: number;
   ts: number;
 }
 
@@ -131,6 +136,11 @@ export interface BingoState {
   grids: Record<string, BingoCell[]>;
   attempts: Record<string, Record<string, BingoAttempt>>;
   milestones: Record<string, { quine?: boolean; double?: boolean; carton?: boolean }>;
+  // Premier(s) joueur(s) de la partie par étape (égalité exacte partagée)
+  firstMilestones?: Partial<Record<'quine' | 'double' | 'carton', string[]>>;
+  // Totaux affichés aux scores finaux
+  speedBonusTotals?: Record<string, number>;
+  firstBonusTotals?: Record<string, number>;
   announcements: BingoAnnouncement[];
   challenges?: Record<string, { label: string; playerId: string; points: number; ts: number }>;
   poolCompletedFromLibrary?: number;

@@ -2,7 +2,7 @@
 // connectent. Source unique pour le lobby hôte, le lobby joueur et la TV :
 // les textes décrivent le barème réel du serveur (src/server/game.ts).
 import { GameType } from '../types';
-import { BINGO_POINTS } from './bingo';
+import { BINGO_FIRST_BONUS, BINGO_POINTS } from './bingo';
 
 export interface GameRules {
   title: string;
@@ -10,8 +10,9 @@ export interface GameRules {
 }
 
 const BINGO_POINTS_LINE =
-  `Case tamponnée : ${BINGO_POINTS.cell} pts · Quine : +${BINGO_POINTS.quine} · ` +
-  `Double ligne : +${BINGO_POINTS.double} · Carton plein : +${BINGO_POINTS.carton}`;
+  `Case tamponnée : ${BINGO_POINTS.cell} pts + bonus rapidité jusqu’à +10 selon ton temps de réponse · ` +
+  `Quine : +${BINGO_POINTS.quine} · Double ligne : +${BINGO_POINTS.double} · Carton plein : +${BINGO_POINTS.carton}. ` +
+  `Le premier de la partie sur chaque étape touche en plus +${BINGO_FIRST_BONUS.quine} / +${BINGO_FIRST_BONUS.double} / +${BINGO_FIRST_BONUS.carton} pts.`;
 
 export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
   blindtest: {
@@ -57,7 +58,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
     lines: [
       'Ta grille 5×5 de numéros (1 à 75) est unique, le centre est déjà tamponné. Aucune musique, que des numéros !',
       'Les numéros défilent tout seuls, un nouveau toutes les 10 secondes par défaut (l’hôte peut régler la vitesse de 5 à 20 secondes, même pendant la partie), sans révélation. Dès qu’un numéro sorti est sur ta grille, clique sa case : elle est validée tout de suite.',
-      'Aucune limite de clics : tu peux rattraper à tout moment tes numéros déjà sortis, dans n’importe quel ordre. Un numéro pas encore sorti ne valide rien, sans pénalité.',
+      'Aucune limite de clics : tu peux rattraper à tout moment tes numéros déjà sortis, dans n’importe quel ordre, pour les points de base. Le bonus rapidité ne concerne que le numéro en cours. Un numéro pas encore sorti ne valide rien, sans pénalité.',
       BINGO_POINTS_LINE + '.',
       'Partie en 3 étapes : le jeu s’arrête dès le premier clic qui complète la quine, puis la double quine, puis le carton plein. L’hôte relance entre chaque étape, sur les mêmes grilles.',
       'Après le carton plein, scores finaux. Le plus de points gagne.',

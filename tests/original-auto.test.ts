@@ -67,13 +67,13 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     drawNumbersOf(room, 'p1', [0, 1, 2]);
     for (const i of [2, 0, 1]) { // n'importe quel ordre, plusieurs clics
       const res = recordBingoTap(room, 'p1', room.bingo!.grids.p1[i].id, T0 + 1000);
-      expect(res).toMatchObject({ ok: true, stamped: true, points: 10 });
+      expect(res).toMatchObject({ ok: true, stamped: true }); // courant = rapidité, anciens = base
     }
-    expect(room.scores!.p1).toBe(30);
+    expect(room.scores!.p1).toBe(39); // 2 rattrapages à 10 + courant à 19
     // Déjà tamponnée : rien, pas de double point
     const again = recordBingoTap(room, 'p1', room.bingo!.grids.p1[0].id, T0 + 2000);
     expect(again).toMatchObject({ ok: true, stamped: false, points: 0, reason: 'already-stamped' });
-    expect(room.scores!.p1).toBe(30);
+    expect(room.scores!.p1).toBe(39); // 2 rattrapages à 10 + courant à 19
   });
 
   test('clic numéro pas encore sorti : rien, aucune pénalité, clic libre ensuite', () => {
@@ -99,7 +99,7 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     for (const i of [5, 6, 7, 8]) recordBingoTap(room, 'p2', room.bingo!.grids.p2[i].id, T0 + 1000);
     // Léa clique la première : elle prend l'étape
     const res = recordBingoTap(room, 'p1', room.bingo!.grids.p1[4].id, T0 + 2000);
-    expect(res).toMatchObject({ stamped: true, points: 110 });
+    expect(res).toMatchObject({ stamped: true, points: 160, firstBonus: 50 }); // rattrapage + quine + premier
     expect(room.bingo!.stageStop).toMatchObject({ completedStages: [1], nextStage: 2 });
     expect(room.bingo!.stageStop!.winners['1']).toEqual(['p1']);
     expect(room.phase).toBe('music');
@@ -113,7 +113,7 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     expect(resumeOriginalStage(room)).toBe(true);
     expect(room.bingo!.originalStage).toBe(2);
     expect(recordBingoTap(room, 'p2', room.bingo!.grids.p2[9].id, T0 + 4000))
-      .toMatchObject({ stamped: true, points: 110 });
+      .toMatchObject({ stamped: true, points: 116, speedBonus: 6, firstBonus: 0 }); // quine normale, premier déjà pris
     expect(room.bingo!.stageStop).toBeNull();
   });
 
@@ -132,7 +132,7 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     drawNumbersOf(room, 'p1', rest);
     let last: unknown;
     for (const i of rest) last = recordBingoTap(room, 'p1', room.bingo!.grids.p1[i].id, T0 + 2000);
-    expect(last).toMatchObject({ stamped: true, points: 310 }); // case + carton
+    expect(last).toMatchObject({ stamped: true, points: 468, speedBonus: 8, firstBonus: 150 }); // case + carton + premier
     expect(room.bingo!.stageStop).toMatchObject({ completedStages: [3], nextStage: null });
     expect(room.phase).toBe('scores');
     expect(resumeOriginalStage(room)).toBe(false);
@@ -145,7 +145,7 @@ describe('Bingo Original — défilement continu sans révélation', () => {
       recordBingoTap(room, 'p1', room.bingo!.grids.p1[i].id, T0 + 1000);
     }
     const res = recordBingoTap(room, 'p1', room.bingo!.grids.p1[0].id, T0 + 2000);
-    expect(res).toMatchObject({ stamped: true, points: 310 }); // 10 + 100 + 200
+    expect(res).toMatchObject({ stamped: true, points: 460, firstBonus: 150 }); // 10 + quine 150 + double 300
     expect(room.bingo!.stageStop!.completedStages).toEqual([1, 2]);
     expect(room.bingo!.stageStop!.nextStage).toBe(3);
   });
@@ -157,7 +157,7 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     expect(advanceOriginalAuto(room, T0 + 60_000, { hostPresent: true })).toBe(false);
     // Rattrapage pendant la pause
     expect(recordBingoTap(room, 'p1', room.bingo!.grids.p1[0].id, T0 + 5_000))
-      .toMatchObject({ stamped: true, points: 10 });
+      .toMatchObject({ stamped: true, points: 16, speedBonus: 6 }); // horloge bonus figée à la pause
     expect(setOriginalAutoPaused(room, false, T0 + 60_000)).toBe(true);
     expect(room.musicStartedAt).toBe(T0 + 56_000);
     expect(advanceOriginalAuto(room, T0 + 65_999, { hostPresent: true })).toBe(false);

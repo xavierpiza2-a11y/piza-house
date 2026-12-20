@@ -219,7 +219,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     <div className="tvs-announce" role="status" aria-live="polite">
       {announcements.slice(-3).map((a, i) => (
         <div key={`${a.playerId}-${a.kind}-${i}`} className="tvs-announce-line">
-          {ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>
+          {ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
         </div>
       ))}
       {announcements.length > 3 && <div className="tvs-announce-more">…et {announcements.length - 3} autre{announcements.length - 3 > 1 ? 's' : ''} annonce{announcements.length - 3 > 1 ? 's' : ''} !</div>}

@@ -113,6 +113,12 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
                 <div className="fr-comment">
                   {playerComments[p.id] ? `💬 ${playerComments[p.id]}` : '💬 …'}
                 </div>
+                {room.bingo && ((room.bingo.speedBonusTotals?.[p.id] || 0) > 0 || (room.bingo.firstBonusTotals?.[p.id] || 0) > 0) && (
+                  <div className="fr-comment">
+                    ⚡ Rapidité +{room.bingo.speedBonusTotals?.[p.id] || 0} pts
+                    {(room.bingo.firstBonusTotals?.[p.id] || 0) > 0 ? ` · 🥇 Premier +${room.bingo.firstBonusTotals?.[p.id]} pts` : ''}
+                  </div>
+                )}
               </div>
               <span className="fr-pts">{room.scores?.[p.id] || 0} pts</span>
             </div>

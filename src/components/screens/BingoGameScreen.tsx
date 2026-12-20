@@ -252,6 +252,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
               {stageStop.completedStages.map((s) => (
                 <div key={s}>
                   {s === 3 ? '🏆' : s === 2 ? '🎱🎱' : '🎱'} {originalStageLabel(s)} pour {stageWinners(s)} !
+                  {(() => { const a = announcements.find((x) => x.kind === (s === 3 ? 'carton' : s === 2 ? 'double' : 'quine') && x.firstBonus); return a ? ` 🥇 Premier : +${a.firstBonus} pts bonus` : ''; })()}
                 </div>
               ))}
               <div className="bingo-stage-stop-sub">
@@ -287,7 +288,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                   : myAttempt.cellId === null
                     ? '🙈 Pas sur ta grille, noté !'
                     : myAttempt.correct
-                      ? `✅ Case tamponnée ! +${myAttempt.points || 0} points`
+                      ? `✅ Case tamponnée ! +${myAttempt.points || 0} points${myAttempt.speedBonus ? ` (dont +${myAttempt.speedBonus} rapidité)` : ''}${myAttempt.firstBonus ? ` (dont +${myAttempt.firstBonus} premier)` : ''}`
                       : isOriginal ? '❌ Ce n\'était pas ce numéro…' : '❌ Ce n\'était pas cette case…'}
               </div>
             </div>
@@ -297,7 +298,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             <div className="bingo-announce" role="status">
               {announcements.slice(-3).map((a, i) => (
                 <div key={i}>
-                  {ANNOUNCE_LABEL[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts
+                  {ANNOUNCE_LABEL[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
                 </div>
               ))}
             </div>

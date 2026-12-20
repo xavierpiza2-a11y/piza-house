@@ -183,7 +183,7 @@ describe('validation serveur musicale', () => {
     if (correctCell) {
       expect(attempt.correct).toBe(true);
       expect(correctCell.stamped).toBe(true);
-      expect(room.scores!.p1).toBe(10);
+      expect(room.scores!.p1).toBe(20); // case 10 + rapidité 10
     } else {
       expect(attempt.correct).toBe(false);
       expect(room.scores!.p1 || 0).toBe(0);
@@ -207,7 +207,7 @@ describe('validation serveur musicale', () => {
     expect(recordBingoTap(room, 'p1', grid[2].id, Date.now())).toEqual({ ok: true });
     applyBingoReveal(room, targetIndex);
     expect(room.bingo!.milestones.p1.quine).toBe(true);
-    expect(room.scores!.p1).toBe(110); // case 10 + quine 100
+    expect(room.scores!.p1).toBe(170); // case 20 + quine 100 + premier 50
     expect(room.bingo!.announcements.some((a) => a.kind === 'quine')).toBe(true);
   });
 
@@ -273,13 +273,13 @@ describe('Bingo Original : numéros 1-75 B-I-N-G-O', () => {
 
     // Tampon immédiat, sans révélation, points tout de suite
     expect(recordBingoTap(room, 'p1', numberCell.id, Date.now()))
-      .toMatchObject({ ok: true, stamped: true, points: 10 });
+      .toMatchObject({ ok: true, stamped: true, points: 20, speedBonus: 10 });
     expect(numberCell.stamped).toBe(true);
-    expect(room.scores!.p1).toBe(10);
+    expect(room.scores!.p1).toBe(20);
     // Re-clic : rien, pas de double point
     expect(recordBingoTap(room, 'p1', numberCell.id, Date.now()))
       .toMatchObject({ ok: true, stamped: false, points: 0 });
-    expect(room.scores!.p1).toBe(10);
+    expect(room.scores!.p1).toBe(20);
     // Numéro pas encore sorti : rien, aucune pénalité
     const notDrawn = grid.find(
       (c) => c.kind === 'number' && !c.stamped && room.bingoInternal!.cellNumber!.p1[c.id] !== n
@@ -292,7 +292,7 @@ describe('Bingo Original : numéros 1-75 B-I-N-G-O', () => {
     room.currentQ = 5;
     expect(recordBingoTap(room, 'p1', notDrawn.id, Date.now()))
       .toMatchObject({ ok: true, stamped: true, points: 10 });
-    expect(room.scores!.p1).toBe(20);
+    expect(room.scores!.p1).toBe(30); // rattrapage : base seule
   });
 
   test('grilles numéros uniques par joueur', () => {

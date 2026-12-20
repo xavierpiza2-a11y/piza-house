@@ -2,9 +2,12 @@ import { GameType, isBingoType, JokerId, Room } from '../types';
 import { cleanEquippedCosmetics } from '../lib/shop';
 import { audioSyncPending, effectiveMusicStartedAt } from '../lib/audioSync';
 import {
+  BINGO_FIRST_BONUS,
   BINGO_POINTS,
   BINGO_PRESETS,
   bingoChallengeForRound,
+  bingoSpeedBonus,
+  BingoMilestoneKind,
   cellMatchesQuestion,
   completedLines,
   generateDrawOrder,
@@ -534,6 +537,9 @@ export function initBingoState(room: Room): void {
     grids: {},
     attempts: {},
     milestones: {},
+    firstMilestones: {},
+    speedBonusTotals: {},
+    firstBonusTotals: {},
     announcements: [],
     challenges: {},
     poolCompletedFromLibrary: room.bingo?.poolCompletedFromLibrary,
@@ -555,6 +561,39 @@ export function initBingoState(room: Room): void {
     drawOrder: preset.kind === 'numbers' ? generateDrawOrder() : undefined,
   };
   for (const playerId of Object.keys(room.players || {})) ensureBingoGrid(room, playerId);
+}
+
+
+type BingoMilestone = BingoMilestoneKind;
+
+// Parties commencées avant le bonus premier : on reconstruit le premier
+// de chaque étape depuis les annonces existantes, sans le réattribuer.
+function ensureFirstMilestones(room: Room): Partial<Record<BingoMilestone, string[]>> {
+  if (!room.bingo) return {};
+  if (!room.bingo.firstMilestones) {
+    const first: Partial<Record<BingoMilestone, string[]>> = {};
+    const sorted = [...(room.bingo.announcements || [])].sort((a, b) => a.round - b.round || a.ts - b.ts);
+    for (const a of sorted) {
+      if (a.kind === 'challenge' || first[a.kind]) continue;
+      first[a.kind] = sorted
+        .filter((x) => x.kind === a.kind && x.round === a.round && x.ts === a.ts)
+        .map((x) => x.playerId);
+    }
+    room.bingo.firstMilestones = first;
+  }
+  if (!room.bingo.speedBonusTotals) room.bingo.speedBonusTotals = {};
+  if (!room.bingo.firstBonusTotals) room.bingo.firstBonusTotals = {};
+  return room.bingo.firstMilestones;
+}
+
+function addBingoBonusTotals(room: Room, playerId: string, speedBonus: number, firstBonus: number): void {
+  ensureFirstMilestones(room);
+  if (speedBonus) {
+    room.bingo!.speedBonusTotals![playerId] = (room.bingo!.speedBonusTotals![playerId] || 0) + speedBonus;
+  }
+  if (firstBonus) {
+    room.bingo!.firstBonusTotals![playerId] = (room.bingo!.firstBonusTotals![playerId] || 0) + firstBonus;
+  }
 }
 
 export function ensureBingoGrid(room: Room, playerId: string): void {
@@ -588,6 +627,8 @@ export type BingoTapResult =
       ok: true;
       stamped?: boolean;
       points?: number;
+      speedBonus?: number;
+      firstBonus?: number;
       secondChanceUsed?: boolean;
       reason?: 'not-drawn' | 'already-stamped' | 'free' | 'pass';
     }
@@ -625,28 +666,41 @@ function stampOriginalCell(
   }
 
   cell.stamped = true;
-  let points = BINGO_POINTS.cell;
+  // Bonus rapidité uniquement sur le numéro en cours, décroissant sur
+  // la cadence réglée par l'hôte. Rattrapage d'un ancien numéro : base
+  // seule. Pendant une pause manuelle, l'horloge du bonus est figée.
+  const isCurrentNumber = number === room.bingo.currentNumber;
+  const bonusNow = room.bingo.autoPaused && room.bingo.autoPausedAt ? room.bingo.autoPausedAt : now;
+  const speedBonus = isCurrentNumber && room.musicStartedAt
+    ? bingoSpeedBonus(bonusNow - room.musicStartedAt, originalDrawIntervalSec(room))
+    : 0;
+  let points = BINGO_POINTS.cell + speedBonus;
+  let firstBonusTotal = 0;
+  const firstMilestones = ensureFirstMilestones(room);
   const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
   const lines = completedLines(grid, room.bingo.size);
   const newly: number[] = [];
-  if (lines >= 1 && !milestones.quine) {
-    milestones.quine = true;
-    points += BINGO_POINTS.quine;
-    newly.push(1);
-    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'quine', points: BINGO_POINTS.quine, ts: now });
-  }
-  if (lines >= 2 && !milestones.double) {
-    milestones.double = true;
-    points += BINGO_POINTS.double;
-    newly.push(2);
-    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'double', points: BINGO_POINTS.double, ts: now });
-  }
-  if (isCartonPlein(grid) && !milestones.carton) {
-    milestones.carton = true;
-    points += BINGO_POINTS.carton;
-    newly.push(3);
-    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'carton', points: BINGO_POINTS.carton, ts: now });
-  }
+  const awardMilestone = (kind: BingoMilestone, stage: number) => {
+    milestones[kind] = true;
+    let firstBonus = 0;
+    if (!firstMilestones[kind]?.length) {
+      firstMilestones[kind] = [playerId];
+      firstBonus = BINGO_FIRST_BONUS[kind];
+      firstBonusTotal += firstBonus;
+    }
+    points += BINGO_POINTS[kind] + firstBonus;
+    newly.push(stage);
+    room.bingo!.announcements.push({
+      round: room.currentQ, playerId, kind,
+      points: BINGO_POINTS[kind] + firstBonus,
+      ...(firstBonus ? { firstBonus } : {}),
+      ts: now,
+    });
+  };
+  if (lines >= 1 && !milestones.quine) awardMilestone('quine', 1);
+  if (lines >= 2 && !milestones.double) awardMilestone('double', 2);
+  if (isCartonPlein(grid) && !milestones.carton) awardMilestone('carton', 3);
+  addBingoBonusTotals(room, playerId, speedBonus, firstBonusTotal);
   if (!room.scores) room.scores = {};
   room.scores[playerId] = (room.scores[playerId] || 0) + points;
   // Compatibilité XP/badges : la réponse est rattachée au tirage du numéro
@@ -679,7 +733,7 @@ function stampOriginalCell(
     room.bingo.originalStage = nextStage ?? 3;
     if (!nextStage) room.phase = 'scores'; // carton plein : fin de partie
   }
-  return { ok: true, stamped: true, points };
+  return { ok: true, stamped: true, points, speedBonus, firstBonus: firstBonusTotal };
 }
 
 export function recordBingoTap(
@@ -740,7 +794,10 @@ export function recordBingoTap(
       room.bingoInternal.cellQuestion[playerId] || {},
         room.bingoInternal.cellCategory[playerId] || {}
       ));
-  room.bingo.attempts[roundKey][playerId] = { cellId, ts: now };
+  const speedBonus = cellId === null
+    ? 0
+    : bingoSpeedBonus(now - effectiveMusicStartedAt(room, now), answerTime(room.gameType));
+  room.bingo.attempts[roundKey][playerId] = { cellId, ts: now, speedBonus };
   if (!room.bingoInternal.attemptCorrect[roundKey]) room.bingoInternal.attemptCorrect[roundKey] = {};
   room.bingoInternal.attemptCorrect[roundKey][playerId] = correct;
   if (secondChance && internal) {
@@ -766,48 +823,99 @@ export function applyBingoReveal(room: Room, round: number, now: number = Date.n
   if (!room.answers[round]) room.answers[round] = {};
   if (!room.scores) room.scores = {};
 
-  for (const [playerId, attempt] of Object.entries(attempts)) {
-    const correct = !!room.bingoInternal.attemptCorrect[roundKey]?.[playerId];
+  // Ordre chronologique des tentatives : le bonus premier de la manche
+  // va à la tentative gagnante la plus rapide. Égalité exacte au
+  // milliseconde : le bonus est partagé entre les ex æquo, jamais doublé.
+  const entries = Object.entries(attempts).sort(
+    ([aId, a], [bId, b]) => a.ts - b.ts || aId.localeCompare(bId)
+  );
+  interface RevealPlan {
+    playerId: string;
+    attempt: (typeof entries)[number][1];
+    correct: boolean;
+    speedBonus: number;
+    kinds: BingoMilestone[];
+    points: number;
+    firstBonus: number;
+  }
+  const plans: RevealPlan[] = entries.map(([playerId, attempt]) => {
+    const correct = !!room.bingoInternal!.attemptCorrect[roundKey]?.[playerId];
+    const grid = room.bingo!.grids[playerId] || [];
+    const cell = attempt.cellId ? grid.find((c) => c.id === attempt.cellId) : undefined;
+    const kinds: BingoMilestone[] = [];
+    let speedBonus = 0;
+    let points = 0;
+    if (correct && cell && !cell.stamped) {
+      speedBonus = attempt.speedBonus ?? bingoSpeedBonus(
+        attempt.ts - (room.musicStartedAt || attempt.ts),
+        answerTime(room.gameType)
+      );
+      points = BINGO_POINTS.cell + speedBonus;
+      const simulated = grid.map((c) => c.id === cell.id ? { ...c, stamped: true } : c);
+      const milestones = room.bingo!.milestones[playerId] || {};
+      const lines = completedLines(simulated, room.bingo!.size);
+      if (lines >= 1 && !milestones.quine) kinds.push('quine');
+      if (lines >= 2 && !milestones.double) kinds.push('double');
+      if (isCartonPlein(simulated) && !milestones.carton) kinds.push('carton');
+      for (const kind of kinds) points += BINGO_POINTS[kind];
+    }
+    return { playerId, attempt, correct, speedBonus, kinds, points, firstBonus: 0 };
+  });
+
+  const firstMilestones = ensureFirstMilestones(room);
+  const firstShare = new Map<string, number>();
+  for (const kind of ['quine', 'double', 'carton'] as BingoMilestone[]) {
+    if (firstMilestones[kind]?.length) continue;
+    const candidates = plans.filter((plan) => plan.kinds.includes(kind));
+    if (!candidates.length) continue;
+    const fastestTs = Math.min(...candidates.map((plan) => plan.attempt.ts));
+    const winners = candidates.filter((plan) => plan.attempt.ts === fastestTs);
+    const share = Math.floor(BINGO_FIRST_BONUS[kind] / winners.length);
+    firstMilestones[kind] = winners.map((plan) => plan.playerId);
+    for (const winner of winners) {
+      winner.firstBonus += share;
+      winner.points += share;
+      firstShare.set(`${winner.playerId}:${kind}`, share);
+    }
+  }
+
+  for (const plan of plans) {
+    const { playerId, attempt, correct } = plan;
     // Bouclier évalué ici, sur la tentative finale, à la révélation :
     // avant, rien ne doit révéler que la tentative était incorrecte.
     markShieldProtection(room, playerId, round, correct);
-    let points = 0;
-    if (correct && attempt.cellId) {
+    if (plan.kinds.length || (correct && attempt.cellId)) {
       const grid = room.bingo.grids[playerId] || [];
-      const cell = grid.find((c) => c.id === attempt.cellId);
+      const cell = attempt.cellId ? grid.find((c) => c.id === attempt.cellId) : undefined;
       if (cell && !cell.stamped) {
         cell.stamped = true;
-        points += BINGO_POINTS.cell;
         const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
-        const lines = completedLines(grid, room.bingo.size);
-        if (lines >= 1 && !milestones.quine) {
-          milestones.quine = true;
-          points += BINGO_POINTS.quine;
-          room.bingo.announcements.push({ round, playerId, kind: 'quine', points: BINGO_POINTS.quine, ts: now });
-        }
-        if (lines >= 2 && !milestones.double) {
-          milestones.double = true;
-          points += BINGO_POINTS.double;
-          room.bingo.announcements.push({ round, playerId, kind: 'double', points: BINGO_POINTS.double, ts: now });
-        }
-        if (isCartonPlein(grid) && !milestones.carton) {
-          milestones.carton = true;
-          points += BINGO_POINTS.carton;
-          room.bingo.announcements.push({ round, playerId, kind: 'carton', points: BINGO_POINTS.carton, ts: now });
+        for (const kind of plan.kinds) {
+          milestones[kind] = true;
+          const firstBonus = firstShare.get(`${playerId}:${kind}`) || 0;
+          room.bingo.announcements.push({
+            round, playerId, kind,
+            points: BINGO_POINTS[kind] + firstBonus,
+            ...(firstBonus ? { firstBonus } : {}),
+            ts: now,
+          });
         }
       }
     }
     attempt.correct = correct;
-    attempt.points = points;
+    attempt.points = plan.points;
+    attempt.speedBonus = plan.speedBonus;
+    attempt.firstBonus = plan.firstBonus;
+    addBingoBonusTotals(room, playerId, plan.speedBonus, plan.firstBonus);
     // Compatibilité XP/badges/classement : choice = bonne réponse si juste
     const q = room.questions[round];
     room.answers[round][playerId] = {
       choice: correct && q ? q.answer : -1,
-      points,
+      points: plan.points,
       time: Math.max(0, (attempt.ts - (room.musicStartedAt || attempt.ts)) / 1000),
       ts: attempt.ts,
     };
-    room.scores[playerId] = (room.scores[playerId] || 0) + points;
+    room.scores[playerId] = (room.scores[playerId] || 0) + plan.points;
   }
 
 }

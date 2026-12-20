@@ -61,7 +61,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     expect(room.bingo!.originalStage).toBe(1);
     prestamp(room, 'p1', [0, 1, 2, 3]); // ligne 1 sauf dernière case
     drawAndReveal(room, [{ playerId: 'p1', index: 4 }]);
-    expect(room.scores!.p1).toBe(110); // case 10 + quine 100
+    expect(room.scores!.p1).toBe(170); // case 20 + quine 100 + premier 50
     expect(room.bingo!.stageStop).toMatchObject({
       round: 0, completedStages: [1], nextStage: 2,
     });
@@ -81,7 +81,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     ]);
     expect(room.bingo!.stageStop!.completedStages).toEqual([1]);
     expect(room.bingo!.stageStop!.winners['1']).toEqual(['p1']);
-    expect(room.scores!.p1).toBe(110);
+    expect(room.scores!.p1).toBe(170);
     expect(room.scores!.p2 || 0).toBe(0); // clic gelé pendant l'arrêt
   });
 
@@ -90,7 +90,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     // Ligne 1 et diagonale complétées par la même case (indice 0)
     prestamp(room, 'p1', [1, 2, 3, 4, 6, 12, 18, 24]);
     drawAndReveal(room, [{ playerId: 'p1', index: 0 }]);
-    expect(room.scores!.p1).toBe(310); // 10 + 100 + 200
+    expect(room.scores!.p1).toBe(470); // case 20 + quine 150 + double 300
     expect(room.bingo!.stageStop!.completedStages).toEqual([1, 2]);
     expect(room.bingo!.stageStop!.nextStage).toBe(3);
   });
@@ -101,7 +101,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     room.bingo!.milestones.p1 = { quine: true, double: true };
     prestamp(room, 'p1', Array.from({ length: 24 }, (_, i) => i));
     drawAndReveal(room, [{ playerId: 'p1', index: 24 }]);
-    expect(room.scores!.p1).toBe(310); // case 10 + carton 300
+    expect(room.scores!.p1).toBe(470); // case 20 + carton 300 + premier 150
     expect(room.bingo!.stageStop!.completedStages).toEqual([3]);
     expect(room.bingo!.stageStop!.nextStage).toBeNull();
     expect(room.phase).toBe('scores');
@@ -113,7 +113,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     room.bingo!.originalStage = 2;
     prestamp(room, 'p2', [0, 1, 2, 3]); // première ligne de p2 seulement
     drawAndReveal(room, [{ playerId: 'p2', index: 4 }]);
-    expect(room.scores!.p2).toBe(110); // bonus quine quand même touché
+    expect(room.scores!.p2).toBe(170); // quine + premier quand même touchés
     expect(room.bingo!.stageStop).toBeNull();
   });
 
@@ -128,7 +128,7 @@ describe('Bingo Original — 3 étapes avec arrêts', () => {
     room.audioStartedRound = qIdx; // musique déjà audible
     expect('ok' in recordBingoTap(room, 'p1', cellId, Date.now())).toBe(true);
     applyBingoReveal(room, qIdx);
-    expect(room.scores!.p1).toBe(110);
+    expect(room.scores!.p1).toBe(170);
     expect(room.bingo!.stageStop).toBeUndefined();
     expect(room.bingo!.originalStage).toBeUndefined();
   });

@@ -188,12 +188,12 @@ describe('interlude IA — transition reveal -> interlude -> music', () => {
     room.musicStartedAt = Date.now();
     advanceBingoDraw(room);
     expect(room.bingo!.drawnNumbers).toEqual([n]);
-    expect(recordBingoTap(room, 'p1', cell.id, Date.now())).toMatchObject({ ok: true, stamped: true, points: 10 });
-    expect(room.scores!.p1).toBe(10);
+    expect(recordBingoTap(room, 'p1', cell.id, Date.now())).toMatchObject({ ok: true, stamped: true, points: 20, speedBonus: 10 });
+    expect(room.scores!.p1).toBe(20);
     expect(cell.stamped).toBe(true);
     // Pas de révélation ni d'interlude en Original, même rejoués
     applyBingoReveal(room, 0);
-    expect(room.scores!.p1).toBe(10);
+    expect(room.scores!.p1).toBe(20);
     expect(shouldShowInterlude({ gameType: 'bingo_original', currentQ: 2, totalRounds: 75, enabled: true, freq: 1 })).toBe(false);
     expect(isInterludeEligible('bingo_original')).toBe(false);
   });
