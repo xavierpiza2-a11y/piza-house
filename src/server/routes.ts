@@ -1,8 +1,5 @@
 import { Router, Request, Response } from 'express';
-import multer from 'multer';
 import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
 import {
   DATA_DIR,
   deleteRoom,
@@ -24,7 +21,6 @@ import {
   saveSavedGame,
   saveUser,
   updateRoom,
-  UPLOADS_DIR,
   getAdminState,
   lastBackupAt,
   mutateAdminState,
@@ -208,13 +204,6 @@ function cleanStats(value: unknown): { games: number; correct: number; answered:
   };
 }
 
-function cleanPhoto(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 500) return '';
-  if (value === '') return '';
-  if (/^\/api\/uploads\/avatar_[A-Za-z0-9_-]+\.(jpg|png|gif|webp)$/.test(value)) return value;
-  if (/^https:\/\/[^\s"'<>]+$/.test(value)) return value;
-  return '';
-}
 
 // Ne garde que les champs prévus d'un profil stocké : purge tout champ
 // arbitraire hérité (password en clair, role, etc.) à la prochaine écriture.
@@ -227,15 +216,15 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
   const equippedCosmetics = cleanEquippedCosmetics(user.equippedCosmetics, unlockedCosmetics);
   const jokers = cleanJokerInventory(user.jokers);
   const avatar =
-    typeof user.avatar === 'string' && user.avatar in AVATAR_PRICES
+    typeof user.avatar === 'string' &&
+    user.avatar in AVATAR_PRICES &&
+    unlockedAvatars.includes(user.avatar)
       ? user.avatar
       : 'avatar_rockstar';
   return {
     uid: user.uid,
     email: typeof user.email === 'string' ? user.email : '',
     name: typeof user.name === 'string' && user.name.trim() ? user.name.trim().slice(0, 40) : 'Joueur',
-    photoURL: cleanPhoto(user.photoURL),
-    customPhoto: cleanPhoto(user.customPhoto),
     color:
       typeof user.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(user.color)
         ? user.color
@@ -278,8 +267,6 @@ function publicUser(user: StoredUser): UserProfile {
     uid: clean.uid,
     email: clean.email,
     name: clean.name,
-    photoURL: clean.photoURL,
-    customPhoto: clean.customPhoto,
     color: clean.color,
     avatar: clean.avatar,
     isAdmin: clean.isAdmin,
@@ -305,36 +292,6 @@ function uidForEmail(email: string): string {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// ── Upload photo : mémoire, validation par magic bytes, extension déduite ──
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
-});
-
-function detectImageType(buf: Buffer): { ext: string; mime: string } | null {
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return { ext: '.jpg', mime: 'image/jpeg' };
-  }
-  if (
-    buf.length >= 8 &&
-    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
-    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
-  ) {
-    return { ext: '.png', mime: 'image/png' };
-  }
-  if (buf.length >= 6 && buf.toString('ascii', 0, 6).match(/^GIF8[79]a$/)) {
-    return { ext: '.gif', mime: 'image/gif' };
-  }
-  if (
-    buf.length >= 12 &&
-    buf.toString('ascii', 0, 4) === 'RIFF' &&
-    buf.toString('ascii', 8, 12) === 'WEBP'
-  ) {
-    return { ext: '.webp', mime: 'image/webp' };
-  }
-  return null;
-}
 
 function getParam(param: string | string[] | undefined): string {
   if (Array.isArray(param)) return param[0] || '';
@@ -560,7 +517,6 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
           uid,
           email: cleanEmail,
           name: cleanName || cleanEmail.split('@')[0].slice(0, 40),
-          photoURL: '',
           // Avatar Cat par défaut : aucun choix à la création, même si
           // un client envoie un autre avatar.
           avatar: 'avatar_rockstar',
@@ -620,21 +576,19 @@ apiRouter.get('/leaderboard', async (_req: Request, res: Response) => {
   try {
     const users = await getAllUsers();
     const list = Object.values(users as Record<string, StoredUser>)
-      .map((u) => ({
-        uid: u.uid,
-        name: u.name,
-        avatar: u.avatar,
-        customPhoto: u.customPhoto || '',
-        photoURL: u.photoURL || '',
-        color: u.color,
-        xp: u.xp || 0,
-        // Affichage seulement : cosmétiques équipés (validés possédés),
-        // jamais l'inventaire de jokers ni les étoiles.
-        equippedCosmetics: cleanEquippedCosmetics(
-          u.equippedCosmetics,
-          cleanUnlockedCosmetics(u.unlockedCosmetics)
-        ),
-      }))
+      .map((raw) => {
+        // Même profil nettoyé que partout : nom, avatar officiel
+        // débloqué, couleur de halo valide, cosmétiques possédés.
+        const u = sanitizeStoredUser(raw);
+        return {
+          uid: u.uid,
+          name: u.name,
+          avatar: u.avatar,
+          color: u.color,
+          xp: u.xp || 0,
+          equippedCosmetics: u.equippedCosmetics,
+        };
+      })
       .sort((a, b) => b.xp - a.xp)
       .slice(0, 10);
     res.json(list);
@@ -695,11 +649,6 @@ apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Respon
     ) {
       merged.avatar = body.avatar;
     }
-    if (typeof body.customPhoto === 'string') {
-      const photo = cleanPhoto(body.customPhoto);
-      // Chaîne vide = retrait de la photo ; format invalide = ignoré
-      if (body.customPhoto === '' || photo) merged.customPhoto = photo;
-    }
     if (req.auth?.isAdmin) {
       if (body.xp !== undefined) merged.xp = cleanCount(body.xp);
       if (body.stars !== undefined) merged.stars = cleanCount(body.stars);
@@ -712,7 +661,11 @@ apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Respon
     return { next: merged as UserProfile, result: merged };
     });
     if (!merged) return res.status(404).json({ error: 'User not found' });
-    res.json(publicUser(merged));
+    const profile = publicUser(merged);
+    // Nom/avatar/halo modifiés : les salles où ce compte joue déjà
+    // (salon, partie, scores, TV) reçoivent le nouveau profil.
+    await refreshProfileInRooms(uid, profile);
+    res.json(profile);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update user' });
   }
@@ -760,6 +713,7 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
     });
     if (!outcome) return res.status(404).json({ error: 'User not found' });
     if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
+    await refreshProfileInRooms(uid, outcome.profile);
     res.json({ purchased: outcome.purchased, profile: outcome.profile });
   } catch (err) {
     res.status(500).json({ error: "Échec de l'achat avatar" });
@@ -771,17 +725,36 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
 // vérifiés ici, étoiles déduites atomiquement (mutateUser). Achat
 // uniquement pour soi-même, compte requis (les invités n'ont ni
 // cosmétiques ni jokers).
-async function refreshCosmeticsInRooms(uid: string, equipped: UserProfile['equippedCosmetics']): Promise<void> {
+// Propagation du profil dans les salles existantes : nom affiché,
+// avatar officiel, couleur de halo et cosmétiques équipés (cadre,
+// titre…) suivent le compte partout (salon, jeu, scores, TV), sans
+// attendre une nouvelle partie. Seuls les joueurs liés à ce compte
+// (uid posé par le serveur) sont mis à jour ; un id usurpé sans uid
+// lié et les invités ne sont jamais touchés.
+async function refreshProfileInRooms(
+  uid: string,
+  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null | undefined
+): Promise<void> {
+  if (!profile) return;
   const rooms = await getAllRooms();
   for (const code of Object.keys(rooms)) {
     let changed = false;
     const updated = await updateRoom(code, (room) => {
       for (const player of Object.values(room.players || {})) {
-        if (player.uid === uid || player.id === 'u' + uid) {
-          // Ne lier l'uid que si le joueur est bien ce compte : un id
-          // usurpé sans uid lié ne reçoit pas les cosmétiques.
-          if (player.uid !== uid) continue;
-          player.cosmetics = { ...(equipped || {}) };
+        if (player.uid !== uid) continue;
+        const next = {
+          name: profile.name,
+          avatar: profile.avatar,
+          color: profile.color,
+          cosmetics: { ...(profile.equippedCosmetics || {}) },
+        };
+        if (
+          player.name !== next.name ||
+          player.avatar !== next.avatar ||
+          player.color !== next.color ||
+          JSON.stringify(player.cosmetics || {}) !== JSON.stringify(next.cosmetics)
+        ) {
+          Object.assign(player, next);
           changed = true;
         }
       }
@@ -829,7 +802,7 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
     });
     if (!outcome) return res.status(404).json({ error: 'User not found' });
     if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
-    await refreshCosmeticsInRooms(uid, outcome.profile?.equippedCosmetics);
+    await refreshProfileInRooms(uid, outcome.profile);
     res.json({ purchased: true, profile: outcome.profile });
   } catch (err) {
     res.status(500).json({ error: "Échec de l'achat" });
@@ -869,7 +842,7 @@ apiRouter.post('/users/:uid/equip-cosmetic', requireAuth, async (req: AuthedRequ
     if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
     // Équipement en cours de partie : instantané mis à jour dans les
     // salles où le joueur est lié à ce compte.
-    await refreshCosmeticsInRooms(uid, outcome.profile?.equippedCosmetics);
+    await refreshProfileInRooms(uid, outcome.profile);
     res.json({ profile: outcome.profile });
   } catch (err) {
     res.status(500).json({ error: "Échec de l'équipement" });
@@ -937,41 +910,6 @@ apiRouter.delete('/users/:uid', requireAdmin, async (req: AuthedRequest, res: Re
   }
 });
 
-apiRouter.post(
-  '/users/:uid/upload-photo',
-  requireAuth,
-  upload.single('photo'),
-  async (req: AuthedRequest, res: Response) => {
-    try {
-      const uid = getParam(req.params.uid);
-      if (!isSelfOrAdmin(req, uid)) {
-        return res.status(403).json({ error: "Tu ne peux changer que ta propre photo." });
-      }
-      if (!req.file) {
-        return res.status(400).json({ error: 'No photo file provided' });
-      }
-      const detected = detectImageType(req.file.buffer);
-      if (!detected) {
-        return res.status(400).json({
-          error: 'Fichier refusé : envoie une vraie image (JPEG, PNG, WebP ou GIF).',
-        });
-      }
-      const filename = `avatar_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${detected.ext}`;
-      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
-      await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), req.file.buffer);
-      const photoUrl = `/api/uploads/${filename}`;
-      const user = (await getUser(uid)) as StoredUser | null;
-      if (user) {
-        const clean = sanitizeStoredUser(user);
-        clean.customPhoto = photoUrl;
-        await saveUser(clean as UserProfile);
-      }
-      res.json({ photoUrl });
-    } catch (err) {
-      res.status(500).json({ error: 'Photo upload failed' });
-    }
-  }
-);
 
 // ── ROOMS & SERVER-SENT EVENTS (SSE) ──
 // Création/join/réponses restent ouverts aux invités (étape 2 : intégrité).
@@ -1012,29 +950,54 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
 function cleanPlayerSnapshot(
   raw: any,
   authUid: string | undefined,
-  equipped: UserProfile['equippedCosmetics']
+  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null
 ): Player | null {
   if (!raw || typeof raw.id !== 'string' || !raw.id || raw.id.length > 80) return null;
   const isAuthedSelf = !!authUid && raw.id === 'u' + authUid;
+  // Compte connecté : nom, avatar, halo et cosmétiques viennent du
+  // profil serveur, jamais d'un instantané client périmé (reconnexion,
+  // reprise, invitation). Invité : pseudo/avatar envoyés, neutre.
+  if (isAuthedSelf && profile) {
+    return {
+      id: raw.id,
+      name: profile.name,
+      avatar: profile.avatar,
+      color: profile.color,
+      guest: false,
+      lvl: raw.lvl ? String(raw.lvl).slice(0, 10) : undefined,
+      uid: authUid,
+      cosmetics: { ...(profile.equippedCosmetics || {}) },
+      jokerUsed: null,
+    };
+  }
   return {
     id: raw.id,
     name: String(raw.name || 'Joueur').slice(0, 30),
     avatar: String(raw.avatar || 'avatar_rockstar').slice(0, 60),
-    color: raw.color ? String(raw.color).slice(0, 20) : undefined,
-    photoURL: raw.photoURL ? String(raw.photoURL).slice(0, 300) : undefined,
-    customPhoto: raw.customPhoto ? String(raw.customPhoto).slice(0, 300) : undefined,
-    guest: isAuthedSelf ? false : !!raw.guest || raw.id.startsWith('u'),
+    color:
+      typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color)
+        ? raw.color
+        : undefined,
+    guest: !!raw.guest || raw.id.startsWith('u'),
     lvl: raw.lvl ? String(raw.lvl).slice(0, 10) : undefined,
-    ...(isAuthedSelf
-      ? { uid: authUid, cosmetics: { ...(equipped || {}) }, jokerUsed: null }
-      : { cosmetics: {}, jokerUsed: null }),
+    cosmetics: {},
+    jokerUsed: null,
   };
 }
 
-async function authEquippedCosmetics(req: AuthedRequest): Promise<UserProfile['equippedCosmetics']> {
-  if (!req.auth) return {};
+async function authProfileSnapshot(
+  req: AuthedRequest
+): Promise<Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null> {
+  if (!req.auth) return null;
   const user = (await getUser(req.auth.uid)) as StoredUser | null;
-  return user ? sanitizeStoredUser(user).equippedCosmetics : {};
+  if (!user) return null;
+  const clean = sanitizeStoredUser(user);
+  return {
+    name: clean.name,
+    avatar: clean.avatar,
+    color: clean.color,
+    equippedCosmetics: clean.equippedCosmetics,
+  };
 }
 
 apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
@@ -1063,10 +1026,10 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     delete room.shopInternal;
     delete room.rewardsApplied;
     {
-      const equipped = await authEquippedCosmetics(req);
+      const profile = await authProfileSnapshot(req);
       const cleaned: Record<string, Player> = {};
       for (const rawPlayer of Object.values(room.players || {})) {
-        const clean = cleanPlayerSnapshot(rawPlayer, req.auth?.uid, equipped);
+        const clean = cleanPlayerSnapshot(rawPlayer, req.auth?.uid, profile);
         if (clean) cleaned[clean.id] = clean;
       }
       room.players = cleaned;
@@ -2082,8 +2045,8 @@ apiRouter.post('/rooms/:code/host-plays', async (req: AuthedRequest, res: Respon
     }
     const enabled = req.body?.enabled;
     if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled requis.' });
-    const equipped = await authEquippedCosmetics(req);
-    const clean = enabled ? cleanPlayerSnapshot(req.body?.player, req.auth?.uid, equipped) : null;
+    const profile = await authProfileSnapshot(req);
+    const clean = enabled ? cleanPlayerSnapshot(req.body?.player, req.auth?.uid, profile) : null;
     if (enabled && (!clean || clean.id !== existing.hostId)) {
       return res.status(400).json({ error: 'Joueur hôte invalide.' });
     }
@@ -2323,8 +2286,8 @@ apiRouter.post('/rooms/:code/join', async (req: AuthedRequest, res: Response) =>
         });
       }
     }
-    const equipped = isAuthedSelf ? await authEquippedCosmetics(req) : {};
-    const clean = cleanPlayerSnapshot(player, isAuthedSelf ? req.auth!.uid : undefined, equipped);
+    const profile = isAuthedSelf ? await authProfileSnapshot(req) : null;
+    const clean = cleanPlayerSnapshot(player, isAuthedSelf ? req.auth!.uid : undefined, profile);
     if (!clean) return res.status(400).json({ error: 'Player data with id required' });
     let failure: { status: number; error: string } | null = null;
     const room = await updateRoom(code, (r) => {
@@ -3543,6 +3506,7 @@ apiRouter.post('/admin/users/:uid/rename', requireAdmin, async (req: AuthedReque
       detail: `Prénom changé de « ${target.name} » en « ${name} »`,
       reason: String(req.body?.reason || 'Correction du prénom').trim().slice(0, 240),
     }).catch((err) => console.error('[ADMIN] rename journal error:', err));
+    await refreshProfileInRooms(uid, publicUser(updated as StoredUser));
     res.json({ success: true, user: publicUser(updated as StoredUser) });
   } catch (err) {
     console.error('[ADMIN] rename error:', err);

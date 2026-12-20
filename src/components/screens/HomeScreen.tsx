@@ -131,7 +131,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {session && (
         <div className="card dark mt-3">
           <div className="font-black text-sm mb-1">
-            {session.role === 'mj' ? '🎤 Partie en cours — Hôte' : `🎮 Partie en cours — ${session.name}`}
+            {session.role === 'mj' ? '🎤 Partie en cours — Hôte' : `🎮 Partie en cours — ${profile?.name || session.name}`}
           </div>
           <div className="text-xs text-white/70 mb-3">
             Salle {session.code} · {session.title || 'Partie'}

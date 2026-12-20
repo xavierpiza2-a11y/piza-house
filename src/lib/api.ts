@@ -15,7 +15,6 @@ export interface AuthUser {
   uid: string;
   email?: string;
   displayName?: string;
-  photoURL?: string;
 }
 
 // Global internal auth state management
@@ -24,9 +23,14 @@ const authListeners = new Set<(user: AuthUser | null) => void>();
 
 export function getAuthCurrentUser(): AuthUser | null {
   if (currentUser) return currentUser;
-  const saved = lsGet<AuthUser>('piza_auth_user');
+  const saved = lsGet<AuthUser & Record<string, unknown>>('piza_auth_user');
   if (saved) {
+    // Ancien cache local : ne jamais ressusciter une photo de profil.
+    delete saved.customPhoto;
+    delete saved.photoURL;
+    delete saved.photoUrl;
     currentUser = saved;
+    lsSet('piza_auth_user', saved);
     return currentUser;
   }
   return null;
@@ -87,7 +91,6 @@ export function ensureAuthCurrentUser(): Promise<AuthUser | null> {
         uid: data.user.uid,
         email: data.user.email,
         displayName: data.user.name,
-        photoURL: data.user.photoURL,
       };
       setAuthCurrentUser(authUser);
       return authUser;
@@ -151,7 +154,6 @@ export async function loginWithEmail(
     uid: data.user.uid,
     email: data.user.email,
     displayName: data.user.name,
-    photoURL: data.user.photoURL,
   };
   lsSet('piza_auth_token', data.token);
   setAuthCurrentUser(authUser);
@@ -565,23 +567,6 @@ export function dbOff(sub: RealtimeSubscription | null): void {
   }
 }
 
-// ── USER PHOTO UPLOAD TO LOCAL /data/uploads/ ──
-export async function uploadUserPhoto(uid: string, file: File): Promise<string> {
-  const formData = new FormData();
-  formData.append('photo', file);
-
-  const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}/upload-photo`, {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!res.ok) {
-    throw new Error('Échec du téléversement de la photo');
-  }
-
-  const data = await res.json();
-  return data.photoUrl;
-}
 
 // ── Revanche + présence de l'hôte ──
 export async function rematchRoom(code: string): Promise<boolean> {

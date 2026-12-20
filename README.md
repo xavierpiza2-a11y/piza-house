@@ -254,8 +254,7 @@ Le dossier `data/` contient notamment :
 - `playlist-categories.json` : catégories de playlists ;
 - `config.json` : réglages et Studio IA ;
 - `comments-bank.json` : commentaires préenregistrés ;
-- `tv-sessions.json` : appairages des écrans TV ;
-- `uploads/` : images de profil téléversées.
+- `tv-sessions.json` : appairages des écrans TV.
 
 Ces données, les sauvegardes et les fichiers `.env*` sont exclus du dépôt par `.gitignore`. Il faut les sauvegarder séparément et protéger leurs permissions sur le serveur.
 

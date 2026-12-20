@@ -954,7 +954,7 @@ textarea.inp {
   text-align: center;
   padding: 14px 0 4px;
 }
-.profile-photo {
+.profile-avatar {
   width: 110px;
   height: 110px;
   border-radius: 50%;
@@ -967,7 +967,7 @@ textarea.inp {
   border: 4px solid rgba(255,255,255,.4);
   margin-bottom: 12px;
 }
-.profile-photo img {
+.profile-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -3344,6 +3344,27 @@ textarea.inp {
 /* Les conteneurs d'avatar ne doivent pas rogner l'anneau */
 .p-avatar { overflow: visible; }
 .rank-avatar, .fr-avatar, .pod-avatar { overflow: visible; }
+/* Halo de base (couleur simple du profil) : anneau + lueur autour de
+   l'avatar quand aucun cadre cosmétique n'est équipé. Le cadre équipé
+   remplace ce halo (voir AvatarDisplay), jamais de double anneau. */
+.avatar-halo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 var(--avatar-halo-width, 3px) var(--avatar-halo),
+    0 0 12px 2px var(--avatar-halo);
+}
+.avatar-halo > img,
+.avatar-halo > span {
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hdr-avatar, .profile-avatar { overflow: visible; }
 
 /* Titre équipé sous le pseudo */
 .player-title {
@@ -4250,6 +4271,7 @@ textarea.inp {
 .tvs-avatar > img, .tvs-avatar > span { width: 100% !important; height: 100% !important; }
 .tvs-avatar > span { display: inline-flex; align-items: center; justify-content: center; font-size: calc(var(--u) * 2.2) !important; line-height: 1; }
 .tvs-avatar > span > svg { width: 100%; height: 100%; display: block; }
+.tvs-avatar > .avatar-halo > img, .tvs-avatar > .avatar-halo > span { width: 100% !important; height: 100% !important; }
 .tvs-avatar--chip { width: calc(var(--u) * 3); height: calc(var(--u) * 3); }
 .tvs-avatar--leader { width: calc(var(--u) * 4.2); height: calc(var(--u) * 4.2); }
 .tvs-avatar--pod { width: calc(var(--u) * 6); height: calc(var(--u) * 6); }
@@ -4901,3 +4923,9 @@ textarea.inp {
   .admin-quality-issue > button,
   .admin-tv-card > button { width: 100%; }
 }
+
+/* Annonces/suspense : avatar (halo ou cadre) aligné avec le nom */
+.announce-line { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.tvs-announce-line, .tvs-suspense-line { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * .5); flex-wrap: wrap; }
+.profile-halo-name { display: inline-flex; align-items: center; gap: 7px; }
+.profile-halo-dot { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 0 8px rgba(255,255,255,.25); }

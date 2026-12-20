@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
-import { initDatabase, UPLOADS_DIR } from './src/server/db';
+import { initDatabase } from './src/server/db';
 import { apiRouter } from './src/server/routes';
 
 async function startServer() {
@@ -41,16 +41,6 @@ async function startServer() {
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
-  // Static uploads directory (photos de profil) : jamais exécutable/affichable en HTML
-  app.use(
-    '/api/uploads',
-    express.static(UPLOADS_DIR, {
-      setHeaders: (res) => {
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', 'sandbox');
-      },
-    })
-  );
 
   // Mount API router
   app.use('/api', apiRouter);

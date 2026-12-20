@@ -64,8 +64,6 @@ export interface Player {
   name: string;
   avatar: string;
   color?: string;
-  photoURL?: string;
-  customPhoto?: string;
   guest?: boolean;
   lvl?: string;
   // Compte lié côté serveur (jamais un uid client non authentifié) et
@@ -265,8 +263,6 @@ export interface UserProfile {
   uid: string;
   email?: string;
   name: string;
-  photoURL?: string;
-  customPhoto?: string;
   color?: string;
   avatar: string;
   isAdmin?: boolean;

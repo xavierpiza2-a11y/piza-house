@@ -24,7 +24,7 @@ COPY . .
 RUN sh scripts/optimize-images.sh && bun run build
 
 # Create data directories and ensure permissions
-RUN mkdir -p /app/data /app/data/uploads
+RUN mkdir -p /app/data
 
 # Expose custom port 5640
 EXPOSE 5640

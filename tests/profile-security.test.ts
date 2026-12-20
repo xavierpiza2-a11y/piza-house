@@ -46,8 +46,6 @@ const joueur = {
   uid: 'u_joueur',
   email: 'joueur@exemple.com',
   name: 'Joueur',
-  photoURL: '',
-  customPhoto: '',
   color: '#F5C518',
   avatar: 'avatar_rockstar',
   isAdmin: false,
@@ -66,7 +64,6 @@ const admin = {
   uid: 'u_admin',
   email: 'admin@exemple.com',
   name: 'Admin',
-  photoURL: '',
   avatar: 'avatar_rockstar',
   isAdmin: true,
   xp: 0,
@@ -180,19 +177,28 @@ describe('PUT /api/users/:uid — liste blanche du profil', () => {
     expect(stored.passwordHash).toBe('hash-illisible');
   });
 
-  test('modification légitime nom/couleur/avatar débloqué/photo toujours OK', async () => {
+  test('modification légitime nom/couleur/avatar débloqué, ancienne photo ignorée', async () => {
     const res = await request('PUT', '/api/users/u_joueur', userToken, {
       name: '  Nouveau Nom  ',
       color: '#2ABFBF',
       avatar: 'avatar_rockstar',
-      customPhoto: '/api/uploads/avatar_123_abcd.jpg',
+      customPhoto: '/ancien/avatar.jpg',
+      photoURL: 'https://example.invalid/photo.jpg',
     });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.name).toBe('Nouveau Nom');
     expect(data.color).toBe('#2ABFBF');
     expect(data.avatar).toBe('avatar_rockstar');
-    expect(data.customPhoto).toBe('/api/uploads/avatar_123_abcd.jpg');
+    expect(data.customPhoto).toBeUndefined();
+    expect(data.photoURL).toBeUndefined();
+    expect(storedJoueur().customPhoto).toBeUndefined();
+    expect(storedJoueur().photoURL).toBeUndefined();
+  });
+
+  test('ancien endpoint upload photo supprimé', async () => {
+    const res = await request('POST', '/api/users/u_joueur/upload-photo', userToken, {});
+    expect(res.status).toBe(404);
   });
 
   test('valeurs invalides ou avatar non débloqué ignorés', async () => {
@@ -207,7 +213,7 @@ describe('PUT /api/users/:uid — liste blanche du profil', () => {
     expect(data.name).toBe('Nouveau Nom');
     expect(data.color).toBe('#2ABFBF');
     expect(data.avatar).toBe('avatar_rockstar');
-    expect(data.customPhoto).toBe('/api/uploads/avatar_123_abcd.jpg');
+    expect(data.customPhoto).toBeUndefined();
   });
 
   test('/auth/me et classement ne renvoient aucun champ arbitraire', async () => {

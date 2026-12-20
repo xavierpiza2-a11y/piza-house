@@ -83,7 +83,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </div>
 
       <div className="profile-hero">
-        <div className="profile-photo">
+        <div className="profile-avatar">
           <AvatarDisplay player={profile} size={110} />
         </div>
         <div className="profile-name">{profile.name}</div>
@@ -131,6 +131,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <div className="profile-style-box">
           <span className="profile-style-label">🖼️ Cadre</span>
           <strong>{nameOf(equippedFrame) || 'Aucun'}</strong>
+        </div>
+        <div className="profile-style-box">
+          <span className="profile-style-label">✨ Halo de base</span>
+          <strong className="profile-halo-name">
+            <span
+              className="profile-halo-dot"
+              style={{ background: profile.color || '#F5C518' }}
+              aria-hidden="true"
+            />
+            {equippedFrame ? 'Remplacé par le cadre' : 'Visible partout'}
+          </strong>
         </div>
         <div className="profile-style-box">
           <span className="profile-style-label">👑 Titre</span>

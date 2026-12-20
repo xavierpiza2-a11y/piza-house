@@ -7,6 +7,8 @@ import { gameBlindtestImg } from '../../assets/images';
 import { BingoTileArt } from '../BingoTileArt';
 import { Icon3D } from '../Icon3D';
 import { QrScanner, type QrScanResult } from '../QrScanner';
+import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
 
 export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
 
@@ -80,8 +82,12 @@ export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
     <div className="game-entry-join">
       <div className="card dark">
         {profile ? (
-          <p className="game-entry-connected">
-            Tu rejoins avec ton compte <strong>{profile.name}</strong>.
+          <p className="game-entry-connected announce-line">
+            <AvatarDisplay player={profile} size={34} />
+            <span>
+              Tu rejoins avec ton compte <strong>{profile.name}</strong>
+              <PlayerTitle player={profile} />
+            </span>
           </p>
         ) : (
           <>

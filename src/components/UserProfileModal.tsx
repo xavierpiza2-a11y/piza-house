@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { UserProfile } from '../types';
 import { COLORS, DESIGN_AVATARS } from '../lib/constants';
-import { AuthUser, dbSet, uploadUserPhoto, USERS_REF } from '../lib/api';
+import { AuthUser, dbSet, USERS_REF } from '../lib/api';
+import { AvatarDisplay } from './AvatarDisplay';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -21,8 +22,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [name, setName] = useState(profile?.name || '');
   const [color, setColor] = useState(profile?.color || '#F5C518');
   const [avatar, setAvatar] = useState(profile?.avatar || 'avatar_rockstar');
-  const [photo, setPhoto] = useState(profile?.customPhoto || profile?.photoURL || '');
-  const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -30,26 +29,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       setName(profile.name || '');
       setColor(profile.color || '#F5C518');
       setAvatar(profile.avatar || 'avatar_rockstar');
-      setPhoto(profile.customPhoto || profile.photoURL || '');
     }
   }, [profile, isOpen]);
 
   if (!isOpen || !user || !profile) return null;
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !user) return;
-    try {
-      setUploading(true);
-      setErrorMsg('');
-      const url = await uploadUserPhoto(user.uid, file);
-      setPhoto(url);
-    } catch (err: any) {
-      setErrorMsg("Erreur lors de l'envoi de la photo : " + (err?.message || err));
-    } finally {
-      setUploading(false);
-    }
-  };
 
   const handleSave = async () => {
     const trimmed = name.trim();
@@ -57,23 +41,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       setErrorMsg('Saisis ton prénom');
       return;
     }
-    const customPhoto = photo;
     await dbSet(`${USERS_REF}/${user.uid}/name`, trimmed);
     await dbSet(`${USERS_REF}/${user.uid}/color`, color);
     await dbSet(`${USERS_REF}/${user.uid}/avatar`, avatar);
-    await dbSet(`${USERS_REF}/${user.uid}/customPhoto`, customPhoto);
 
     onProfileUpdated({
       ...profile,
       name: trimmed,
       color,
       avatar,
-      customPhoto,
     });
     onClose();
   };
 
-  const activeAvatarObj = DESIGN_AVATARS[avatar];
 
   return (
     <div
@@ -92,32 +72,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         )}
 
         <div className="flex flex-col items-center mb-4">
-          <div
-            className="w-20 h-20 rounded-full overflow-hidden border-3 border-[#ffd700] shadow-lg flex items-center justify-center bg-black/40 mb-2 relative"
-            style={{ borderColor: color }}
-          >
-            {photo ? (
-              <img src={photo} alt="" className="w-full h-full object-cover" />
-            ) : activeAvatarObj && activeAvatarObj.image ? (
-              <img src={activeAvatarObj.image} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-3xl">👤</span>
-            )}
+          {/* Aperçu fidèle au rendu partout : cadre équipé prioritaire,
+              sinon anneau de la couleur de halo choisie. */}
+          <div className="mb-2 flex items-center justify-center">
+            <AvatarDisplay
+              player={{ ...profile, avatar, color }}
+              size={80}
+              color={color}
+            />
           </div>
-
-          <input
-            type="file"
-            id="upPhotoInput"
-            accept="image/*"
-            className="hidden"
-            onChange={handlePhotoUpload}
-          />
-          <label
-            htmlFor="upPhotoInput"
-            className="btn btn-secondary btn-sm text-center cursor-pointer mb-0"
-          >
-            {uploading ? '⏳ Envoi…' : '📤 Importer une photo personnalisée'}
-          </label>
+          <div className="font-black text-white">{name.trim() || profile.name}</div>
         </div>
 
         <div className="modal-label">Nom affiché</div>
@@ -148,7 +112,6 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               onClick={() => {
                 if (!unlocked) return;
                 setAvatar(a.id);
-                setPhoto(''); // Clear photo so avatar displays
               }}
               title={unlocked ? a.name : `${a.name} — à débloquer dans la boutique (${a.price} ⭐)`}
             >
@@ -166,6 +129,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
         </div>
 
         <div className="modal-label">Couleur de halo</div>
+        <p className="text-xs text-white/60 font-bold mb-2">Visible autour de ton avatar partout. Si un cadre boutique est équipé, il remplace cet anneau.</p>
         <div className="color-grid">
           {COLORS.map((c) => (
             <div

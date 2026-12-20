@@ -291,7 +291,6 @@ export const App: React.FC = () => {
         name: profile.name,
         avatar: profile.avatar || 'avatar_rockstar',
         color: profile.color || '#F5C518',
-        photoURL: profile.customPhoto || profile.photoURL || '',
         connected: true,
         lvl: levelFor(profile.xp).icon,
         stars: profile.stars || 0,
@@ -303,7 +302,6 @@ export const App: React.FC = () => {
       name: guest.name || 'Invité',
       avatar: guest.avatar || 'avatar_rockstar',
       color: '#1A1A2E',
-      photoURL: '',
       connected: false,
       guest: true,
       stars: 0,
@@ -328,7 +326,6 @@ export const App: React.FC = () => {
       name: nameOverride || idn.name,
       avatar: idn.avatar,
       color: idn.color,
-      photoURL: idn.photoURL,
       guest: !idn.connected,
       lvl: idn.connected ? idn.lvl : '',
       cosmetics: idn.cosmetics,
@@ -624,7 +621,6 @@ export const App: React.FC = () => {
       name,
       avatar: idn.avatar,
       color: idn.color,
-      photoURL: idn.photoURL,
       guest: !idn.connected,
       lvl: idn.connected ? idn.lvl : '',
       cosmetics: idn.cosmetics,
@@ -674,17 +670,22 @@ export const App: React.FC = () => {
     } else {
       setIsMJ(false);
       const existing = r.players?.[session.playerId || ''];
-      const p: Player = {
-        id: session.playerId || 'p' + ts(),
-        name: session.name || 'Joueur',
-        avatar: existing?.avatar || session.avatar || '🎵',
-        guest: existing?.guest,
-        photoURL: existing?.photoURL || '',
-        color: existing?.color,
-        cosmetics: existing?.cosmetics || profile?.equippedCosmetics,
-      };
+      const isMyAccount =
+        !!currentUser && !!profile && session.playerId === 'u' + currentUser.uid;
+      const p: Player = isMyAccount
+        ? { ...playerFromIdentity(), guest: false }
+        : {
+            id: session.playerId || 'p' + ts(),
+            name: existing?.name || session.name || 'Joueur',
+            avatar: existing?.avatar || session.avatar || '🎵',
+            guest: existing?.guest,
+            color: existing?.color,
+            cosmetics: existing?.cosmetics,
+          };
       setPlayer(p);
-      if (!existing && session.playerId) {
+      // Reprise : réémettre l'instantané rafraîchit nom/avatar/halo/
+      // cosmétiques côté serveur (le join conserve jokers et grille).
+      if (session.playerId && (!existing || isMyAccount)) {
         await dbSet(`rooms/${session.code}/players/${session.playerId}`, p);
       }
     }

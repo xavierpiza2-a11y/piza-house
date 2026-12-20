@@ -58,7 +58,7 @@ echo -e "${GREEN}Utilisation de : ${COMPOSE_CMD}${NC}"
 
 # 3. Préparation des répertoires de données persistantes
 echo -e "${BLUE}[3/5] Initialisation du stockage persistant local...${NC}"
-mkdir -p data data/uploads backups
+mkdir -p data backups
 chmod -R 775 data backups
 echo -e "${GREEN}Dossiers persistants 'data/' et 'backups/' prêts.${NC}"
 

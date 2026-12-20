@@ -5,8 +5,9 @@ import { equippedId, frameClass, frameImage } from './Cosmetics';
 interface AvatarDisplayProps {
   player?: {
     avatar?: string;
-    photoURL?: string;
-    customPhoto?: string;
+    /** Couleur de halo de base (profil) : anneau visible sans cadre. */
+    color?: string;
+    guest?: boolean;
     // Cosmétiques équipés (joueur de salle : cosmetics,
     // profil de compte : equippedCosmetics)
     cosmetics?: any;
@@ -16,6 +17,8 @@ interface AvatarDisplayProps {
   className?: string;
   /** Cadre forcé (aperçu boutique) ; sinon cadre équipé du joueur/profil. */
   frame?: string | null;
+  /** Halo forcé (aperçu édition profil) ; sinon couleur du joueur/profil. */
+  color?: string | null;
   cosmetics?: any;
 }
 
@@ -24,6 +27,7 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
   size = 28,
   className = '',
   frame,
+  color,
   cosmetics,
 }) => {
   const s = size;
@@ -35,6 +39,21 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
         : player && typeof player === 'object'
           ? equippedId(player, 'frame')
           : null;
+
+  // Règle halo/cadre : le cadre cosmétique équipé est prioritaire et
+  // remplace l'anneau de base (pas de double anneau). Sans cadre, la
+  // couleur de halo du profil entoure l'avatar partout. Les invités
+  // neutres n'ont pas de halo coloré.
+  const rawHalo =
+    color !== undefined
+      ? color
+      : player && typeof player === 'object' && !player.guest
+        ? player.color
+        : null;
+  const haloColor =
+    !frameId && typeof rawHalo === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawHalo)
+      ? rawHalo
+      : null;
 
   const inner = (): React.ReactNode => {
     if (!player) {
@@ -50,13 +69,13 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
               src={d.image}
               alt={d.name}
               style={{ width: `${s}px`, height: `${s}px` }}
-              className={`rounded-full object-cover shadow-sm ${frameId ? '' : className}`}
+              className={`rounded-full object-cover shadow-sm ${frameId || haloColor ? '' : className}`}
             />
           );
         }
         return (
           <span
-            className={`inline-flex items-center justify-center ${frameId ? '' : className}`}
+            className={`inline-flex items-center justify-center ${frameId || haloColor ? '' : className}`}
             dangerouslySetInnerHTML={{ __html: d.svg(s) }}
           />
         );
@@ -73,29 +92,14 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
             src={d.image}
             alt={d.name}
             style={{ width: `${s}px`, height: `${s}px` }}
-            className={`rounded-full object-cover shadow-sm ${frameId ? '' : className}`}
+            className={`rounded-full object-cover shadow-sm ${frameId || haloColor ? '' : className}`}
           />
         );
       }
       return (
         <span
-          className={`inline-flex items-center justify-center ${frameId ? '' : className}`}
+          className={`inline-flex items-center justify-center ${frameId || haloColor ? '' : className}`}
           dangerouslySetInnerHTML={{ __html: d.svg(s) }}
-        />
-      );
-    }
-
-    const photo = player.customPhoto || player.photoURL;
-    if (photo) {
-      return (
-        <img
-          src={photo}
-          alt=""
-          style={{ width: `${s}px`, height: `${s}px` }}
-          className={`rounded-full object-cover shadow-sm ${frameId ? '' : className}`}
-          onError={(e) => {
-            (e.target as HTMLElement).style.display = 'none';
-          }}
         />
       );
     }
@@ -107,7 +111,25 @@ export const AvatarDisplay: React.FC<AvatarDisplayProps> = ({
     return <span style={{ fontSize: Math.round(s * 0.55) }}>👤</span>;
   };
 
-  if (!frameId) return <>{inner()}</>;
+  if (!frameId) {
+    if (!haloColor) return <>{inner()}</>;
+    return (
+      <span
+        className={`avatar-halo ${className}`}
+        style={
+          {
+            width: `${s}px`,
+            height: `${s}px`,
+            '--avatar-halo': haloColor,
+            '--avatar-halo-width': `${Math.max(2, Math.min(4, Math.round(s * 0.07)))}px`,
+          } as React.CSSProperties
+        }
+        aria-hidden="true"
+      >
+        {inner()}
+      </span>
+    );
+  }
 
   // Cadre 3D équipé : le wrapper garde exactement la taille demandée,
   // l'avatar est légèrement réduit au centre et l'anneau 3D transparent

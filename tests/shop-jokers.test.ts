@@ -63,8 +63,6 @@ function baseUser(uid: string, extra: Record<string, unknown> = {}) {
     uid,
     email: `${uid}@exemple.com`,
     name: uid,
-    photoURL: '',
-    customPhoto: '',
     color: '#F5C518',
     avatar: 'avatar_rockstar',
     isAdmin: false,

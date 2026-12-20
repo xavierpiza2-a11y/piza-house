@@ -219,7 +219,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     <div className="tvs-announce" role="status" aria-live="polite">
       {announcements.slice(-3).map((a, i) => (
         <div key={`${a.playerId}-${a.kind}-${i}`} className="tvs-announce-line">
-          {ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
+          {ANNOUNCE[a.kind]}{' '}{room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={34} />}{' '}{room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
         </div>
       ))}
       {announcements.length > 3 && <div className="tvs-announce-more">…et {announcements.length - 3} autre{announcements.length - 3 > 1 ? 's' : ''} annonce{announcements.length - 3 > 1 ? 's' : ''} !</div>}
@@ -230,7 +230,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     <div className="tvs-suspense" role="status" aria-live="polite">
       {suspense.slice(0, 4).map(({ p, near }) => (
         <div key={p.id} className="tvs-suspense-line">
-          🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <strong>{p.name}</strong> !
+          🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <AvatarDisplay player={p} size={34} /> <strong>{p.name}</strong> !
         </div>
       ))}
       {suspense.length > 4 && <div className="tvs-suspense-line">🔥 …et {suspense.length - 4} autre{suspense.length - 4 > 1 ? 's' : ''} tout près !</div>}

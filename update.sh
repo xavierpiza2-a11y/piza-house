@@ -39,7 +39,7 @@ if [ -d "data" ]; then
   tar -czf "$BACKUP_FILE" data/
   echo -e "${GREEN}✓ Sauvegarde réussie dans : ${BACKUP_FILE}${NC}"
 else
-  mkdir -p data data/uploads
+  mkdir -p data
   echo -e "${YELLOW}Dossier data/ initialisé.${NC}"
 fi
 

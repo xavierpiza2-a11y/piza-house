@@ -224,15 +224,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               return (
                 <div key={a.id} className={`shop-card ${isEquipped ? 'equipped' : ''}`}>
                   <div className="shop-preview">
-                    {a.image ? (
-                      <img
-                        src={a.image}
-                        alt={a.name}
-                        className="w-14 h-14 rounded-full object-cover shadow-lg border-2 border-white/20"
-                      />
-                    ) : (
-                      <div dangerouslySetInnerHTML={{ __html: a.svg(42) }} />
-                    )}
+                    {/* Aperçu fidèle : halo de base ou cadre équipé, comme partout */}
+                    <AvatarDisplay player={{ ...profile, avatar: a.id }} size={56} />
                   </div>
                   <div className="shop-info">
                     <div className="shop-title">{a.name}</div>

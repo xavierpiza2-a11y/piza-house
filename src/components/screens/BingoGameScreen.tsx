@@ -297,8 +297,10 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
           {announcements.length > 0 && !(isOriginal && stageStop) && (
             <div className="bingo-announce" role="status">
               {announcements.slice(-3).map((a, i) => (
-                <div key={i}>
-                  {ANNOUNCE_LABEL[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
+                <div key={i} className="announce-line">
+                  {ANNOUNCE_LABEL[a.kind]}{' '}
+                  {room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={22} />}{' '}
+                  {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
                 </div>
               ))}
             </div>
@@ -307,8 +309,9 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
           {suspense.length > 0 && (isOriginal ? !stageStop : !isReveal) && (
             <div className="bingo-suspense" role="status">
               {suspense.map(({ p, near }) => (
-                <div key={p.id}>
-                  🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : {p.name} !
+                <div key={p.id} className="announce-line">
+                  🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} :{' '}
+                  <AvatarDisplay player={p} size={22} /> {p.name} !
                 </div>
               ))}
             </div>
@@ -456,8 +459,15 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             <div className="original-scores" aria-label="Scores">
               {sorted.map((p, i) => (
                 <span key={p.id} className={`original-score-chip ${p.id === player.id ? 'me' : ''}`}>
-                  <span className="original-score-rank">{i + 1}.</span> {p.name}
-                  {bingo?.milestones[p.id]?.carton ? ' 🏆' : bingo?.milestones[p.id]?.double ? ' 🎱🎱' : bingo?.milestones[p.id]?.quine ? ' 🎱' : ''}
+                  <span className="original-score-rank">{i + 1}.</span>
+                  <AvatarDisplay player={p} size={20} />
+                  <span className="musical-score-name">
+                    <span className="musical-score-pseudo">
+                      {p.name}
+                      {bingo?.milestones[p.id]?.carton ? ' 🏆' : bingo?.milestones[p.id]?.double ? ' 🎱🎱' : bingo?.milestones[p.id]?.quine ? ' 🎱' : ''}
+                    </span>
+                    <PlayerTitle player={p} />
+                  </span>
                   <strong>{room.scores?.[p.id] || 0}</strong>
                 </span>
               ))}

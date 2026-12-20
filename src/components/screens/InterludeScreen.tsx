@@ -53,14 +53,14 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
         {announcements.length > 0 && (
           <div className="bingo-announce interlude-announce">
             {announcements.map((a, i) => (
-              <div key={i}>{ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}</div>
+              <div key={i} className="announce-line">{ANNOUNCE[a.kind]}{' '}{room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={22} />}{' '}{room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}</div>
             ))}
           </div>
         )}
         {suspense.length > 0 && (
           <div className="bingo-suspense interlude-announce">
             {suspense.map(({ p, near }) => (
-              <div key={p.id}>🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : {p.name} !</div>
+              <div key={p.id} className="announce-line">🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <AvatarDisplay player={p} size={22} /> {p.name} !</div>
             ))}
           </div>
         )}

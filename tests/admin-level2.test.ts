@@ -419,17 +419,18 @@ describe('comptes admin', () => {
 describe('historique et exports', () => {
   test('partie terminée importée avec scores et vainqueur', async () => {
     const entry = historyEntryFromRoom('FIN01', JSON.parse(fs.readFileSync(path.join(dataDir, 'rooms.json'), 'utf-8')).FIN01);
-    expect(entry?.winner).toBe('Léa');
+    // Renommage admin propagé à la salle existante (cohérence profil).
+    expect(entry?.winner).toBe('Léa Martin');
     expect((await req('GET', '/api/admin/history', leaToken)).status).toBe(403);
     const res = await req('GET', '/api/admin/history', adminToken);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.history).toHaveLength(1);
     expect(body.history[0]).toMatchObject({
-      code: 'FIN01', gameType: 'blindtest', categoryName: 'Noël', winner: 'Léa',
+      code: 'FIN01', gameType: 'blindtest', categoryName: 'Noël', winner: 'Léa Martin',
     });
     expect(body.history[0].players).toEqual([
-      expect.objectContaining({ name: 'Léa', score: 900 }),
+      expect.objectContaining({ name: 'Léa Martin', score: 900 }),
       expect.objectContaining({ name: 'Invité', score: 700, guest: true }),
     ]);
     expect(body.note).toContain('déjà purgées');
