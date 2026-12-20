@@ -39,3 +39,6 @@ rollback-*.sh
 *.backup*
 *.avant-*
 data.test-*/
+
+# Journal de développement privé (hors dépôt)
+BINGO_DEV.md
