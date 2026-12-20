@@ -1,86 +1,298 @@
-# 🍕 Piza-House
+# Piza-House
 
-Application web React full-stack (Express + Vite + TypeScript + Tailwind CSS) de soirées jeux en famille et entre amis : Blind Test musical, Quiz de Culture Générale généré par IA, et 4 Modes Arcade chrono avec multijoueur en temps réel.
+Piza-House est une application web de jeux musicaux et de bingo pensée pour les soirées en famille et entre amis. Un hôte crée une partie depuis son téléphone, les joueurs rejoignent avec un QR code, et un écran TV optionnel peut afficher la partie en grand format.
 
-> **100% Autonome** : Stockage local sous forme de fichiers `.json` dans `data/`, diffusion temps réel en Server-Sent Events (SSE) native, authentification interne par email (sans service tiers externe), conteneurisation Docker sur **port 5640** et graphismes cartoon 3D.
+Le projet est auto-hébergeable : le serveur, les comptes, les parties et les playlists vivent dans une seule application, avec un stockage local en fichiers JSON. Aucune base de données externe n'est nécessaire.
 
----
+## Jeux disponibles
 
-## 🌟 Points Forts
+### Blind Test
 
-- **📁 Base de données Locale JSON (`data/`)** :
-  - `data/users.json` : Profils joueurs, XP, étoiles, badges et avatars débloqués.
-  - `data/rooms.json` : Salons actifs, questions, réponses atomiques et scores.
-  - `data/saved.json` : Quiz et blind tests sauvegardés.
-  - `data/config.json` : Durée des manches, interludes et prompts de Xav.
-  - `data/uploads/` : Photos de profil téléversées localement.
-- **⚡ Moteur Temps Réel Server-Sent Events (SSE)** :
-  - Latence zéro sans dépendance externe.
-  - Reconnexion automatique et synchronisation de salon fluide.
-- **🔑 Authentification Interne Sécurisée** :
-  - Invités sans compte pour jouer tout de suite ; compte email + mot de passe simple pour garder profil, étoiles et badges, session longue durée.
-  - Mode invité préservé pour les parties instantanées sans compte.
-  - Mode administration réservé strictement à l'email configuré dans le `.env`.
-- **🎨 Refonte Graphique Cartoon 3D & Prestige Doré** :
-  - Illustrations 3D haute définition pour les 4 modes arcade (Chrono Éclair, Mort Subite, L'Intrus, Combo Blitz).
-  - Trophée d'or 3D avec reflets brillants pour le podium final.
-  - Boutique d'avatars 3D exclusifs déblocables avec les étoiles.
-  - Icônes de navigation 3D coordonnées.
-- **🐳 Déploiement Docker sur Ubuntu (Port 5640)** :
-  - Port dédié **5640**.
-  - Volume persistant `./data:/app/data` protégeant les données contre toute réinitialisation.
-  - Scripts d'installation et de mise à jour automatique en une seule commande.
+- Extraits musicaux avec quatre propositions de réponse.
+- L'hôte peut choisir **« Je joue aussi »** pour participer depuis son propre écran, ou **« J'anime seulement »** pour piloter la partie sans jouer.
+- La bonne réponse, les choix des joueurs et les points de la manche restent masqués jusqu'à la révélation.
+- Délai de réponse par défaut : 15 secondes.
 
----
+### Bingo Classique
 
-## 🚀 Déploiement Rapide sur Ubuntu / Debian
+- Bingo musical en grille 4 × 4.
+- Réservoir de 40 titres par partie.
+- Une tentative par manche : tamponner une case ou indiquer que le titre n'est pas sur sa grille.
+- Points pour les cases, quines, doubles lignes et cartons pleins.
 
-### 1. Première installation (en 1 seule commande)
+### Bingo Express
 
-```bash
-chmod +x install.sh
-./install.sh
+- Bingo musical en grille 3 × 3.
+- Réservoir de 25 titres par partie.
+- Format plus rapide, adapté aux parties courtes.
+
+### Bingo Défi
+
+- Bingo musical en grille 4 × 4 avec un réservoir de 40 titres.
+- Certaines cases correspondent à des catégories vérifiables, par exemple un duo, un chiffre dans le titre ou un titre en un mot.
+- Des défis flash peuvent être validés par l'hôte pendant la partie.
+
+### Bingo Original
+
+- Bingo classique **non musical**, uniquement avec des numéros.
+- Grille 5 × 5 B-I-N-G-O, numéros de 1 à 75 et case centrale libre.
+- Tirage automatique côté serveur, en trois étapes : quine, double quine, puis carton plein.
+- Les joueurs peuvent tamponner le numéro en cours ou rattraper un numéro déjà sorti.
+- Cadence réglable par l'hôte de 5 à 20 secondes, avec 10 secondes par défaut.
+- Annonces vocales des numéros et des événements sur l'appareil de l'hôte, et sur l'écran TV si son écoute est activée.
+
+Les règles du jeu choisi sont affichées dans le salon d'attente, sur les téléphones des joueurs et sur l'écran TV.
+
+## Catégories et playlists
+
+Les jeux musicaux utilisent des catégories de playlists. Les six catégories de base sont :
+
+- Tubes ultra connus
+- Années 80
+- Années 90
+- Années 2000 à aujourd'hui
+- Chanson française
+- Films, Disney et génériques
+
+Le joueur choisit un jeu puis une catégorie. Le serveur tire ensuite une playlist de cette catégorie au hasard ; l'hôte peut demander une autre playlist avant le démarrage.
+
+La création, la modification et la suppression des catégories et des playlists sont réservées à l'administrateur. Un même titre peut apparaître dans plusieurs playlists, mais pas deux fois dans la même playlist.
+
+Pour les chansons de films, Disney, dessins animés et génériques, la réponse attendue est le titre du film, de la série ou du dessin animé, pas le nom de l'artiste. Les musiques de dessins animés sont recherchées en version française.
+
+> Les playlists, comptes et réglages d'une installation vivent dans le dossier `data/`, qui n'est pas versionné. Un nouveau déploiement démarre donc avec ses propres données, à créer ou à importer séparément.
+
+## Rejoindre une partie
+
+- L'hôte crée un salon et partage son QR code.
+- Les joueurs peuvent scanner le QR code directement depuis l'application, sans saisir manuellement le code de la salle.
+- Les liens d'invitation directs restent utilisables.
+- Les invités peuvent jouer sans compte.
+- Un compte permet de conserver son profil, ses étoiles, ses badges, son inventaire et sa progression.
+- Après une déconnexion, l'appareil peut proposer de reprendre la dernière partie rejointe ou créée.
+
+L'accès à la caméra du scanner nécessite un contexte sécurisé, en pratique HTTPS ou `localhost`. Le décodage du QR code est effectué localement dans le navigateur ; les images de la caméra ne sont ni conservées ni envoyées au serveur.
+
+## Écran TV persistant
+
+L'écran TV est une page séparée, pensée pour rester ouverte sur une télévision ou un deuxième écran d'ordinateur.
+
+1. Ouvrir la page TV depuis le bouton **« Mettre l'écran TV »**.
+2. L'appairer une seule fois avec le QR code ou le code affiché.
+3. Lancer les jeux depuis l'appareil hôte.
+
+La TV suit ensuite automatiquement l'hôte : changement de jeu, nouvelle partie, revanche ou retour à l'accueil, sans rouvrir la page ni rescanner un code. Elle affiche notamment le salon, le QR code d'invitation, les règles, la manche en cours, le classement en direct et le podium final.
+
+L'écran TV est en lecture seule : il ne peut ni jouer ni piloter la partie, et il ne révèle aucune réponse avant le moment prévu. La musique et la voix restent sur l'appareil hôte par défaut ; une pastille discrète permet d'activer l'écoute TV lorsque l'écran dispose d'une sortie audio et que le navigateur demande un geste de l'utilisateur.
+
+## Comptes et connexion
+
+L'entrée est unique : **« Se connecter ou s'inscrire »**.
+
+1. L'utilisateur saisit son adresse e-mail.
+2. Si le compte existe, l'application demande le mot de passe.
+3. Si l'adresse est nouvelle, elle propose la création du compte avec prénom, avatar et mot de passe.
+4. Un ancien compte sans mot de passe peut être protégé sans perdre sa progression.
+
+Les mots de passe sont stockés hachés. Les invités n'ont pas besoin de compte pour jouer.
+
+## Boutique, cosmétiques et jokers
+
+Les étoiles gagnées en partie peuvent être dépensées dans la boutique :
+
+- avatars ;
+- cadres d'avatar ;
+- titres affichés sous le pseudo ;
+- tampons de bingo pleine case ;
+- effets de victoire ;
+- jokers consommables.
+
+Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur ne peut utiliser qu'un seul joker par partie, et l'hôte peut désactiver les jokers avant le démarrage.
+
+Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés côté serveur.
+
+## Studio IA et commentaires
+
+Le Studio IA permet à l'administrateur de régler, par jeu :
+
+- la génération de playlists pour les jeux musicaux ;
+- les commentaires entre les manches ;
+- les commentaires de scores finaux ;
+- le style, l'intensité et la longueur des réponses ;
+- le fournisseur IA utilisé pour chaque usage, avec secours automatique vers l'autre fournisseur configuré lorsque c'est possible.
+
+Fournisseurs pris en charge : Claude et Gemini, selon les clés configurées sur le serveur.
+
+Règle importante : **seul l'administrateur peut déclencher une génération par IA**. Lorsqu'une partie est hébergée par un autre joueur, les commentaires proviennent de la banque de commentaires stockée dans l'application. Lorsque l'administrateur héberge, il peut choisir entre commentaires IA et commentaires préenregistrés.
+
+Les clés IA restent côté serveur et ne sont jamais envoyées au navigateur.
+
+## Fonctionnement technique
+
+- **Frontend** : React 18, TypeScript, Vite et Tailwind CSS.
+- **Serveur** : Express 5, exécuté avec Bun en production ou `tsx` en développement.
+- **Temps réel** : Server-Sent Events (SSE), avec reconnexion et resynchronisation des salons.
+- **Stockage** : fichiers JSON dans `data/`, écritures atomiques par fichier temporaire puis renommage.
+- **Musique** : extraits Deezer vérifiés, lecteur masqué pendant les manches pour éviter les indices visuels, préchargement de la manche suivante et compteur synchronisé avec le début audible.
+- **QR codes** : génération côté application et décodage local avec `BarcodeDetector` lorsque disponible, sinon `jsqr`.
+- **Images** : visuels 3D optimisés en WebP, avec replis emoji ou CSS lorsque nécessaire.
+- **Conteneurisation** : Docker et Docker Compose.
+
+Le serveur fait autorité pour les grilles, tirages, réponses, points, récompenses, achats, jokers et droits d'administration. Les réponses et l'ordre futur des tirages ne sont pas exposés aux clients avant leur révélation.
+
+## Structure du projet
+
+```text
+.
+├── public/                 # Audio des numéros et événements, icônes publiques
+├── scripts/                # Génération et maintenance des playlists, optimisation d'images
+├── src/
+│   ├── assets/             # Images et visuels 3D
+│   ├── components/         # Écrans et composants React
+│   ├── lib/                # Règles de jeu, catégories, audio, QR, boutique, IA côté client
+│   └── server/             # Authentification, données, parties, routes, SSE, appairage TV
+├── tests/                  # Tests automatisés
+├── server.ts               # Point d'entrée du serveur
+├── Dockerfile
+├── docker-compose.yml
+├── install.sh
+└── update.sh
 ```
 
-Le script installe automatiquement Docker et Docker Compose si nécessaire, configure les dossiers persistants `data/`, et lance le conteneur en arrière-plan sur le **port 5640**.
+Les dossiers `data/` et `backups/` sont créés localement et ne font pas partie du dépôt.
 
-Accédez ensuite à l'application via :
-`http://<votre-ip>:5640` ou `http://localhost:5640`
+## Développement local
 
----
+Prérequis : Node.js ou Bun, selon la commande utilisée.
 
-### 2. Mise à jour automatique depuis GitHub (en 1 seule commande)
+Installer les dépendances :
 
 ```bash
-./update.sh
+bun install
 ```
 
-Ce script effectue automatiquement :
-1. **Sauvegarde de sécurité immédiate** de tout le dossier `data/` dans `backups/data_backup_YYYYMMDD_HHMMSS.tar.gz`.
-2. Récupération et synchronisation des dernières modifications depuis GitHub sans toucher à vos données ni à votre `.env`.
-3. Recompilation et redémarrage fluide du conteneur Docker.
+Lancer l'application en développement :
 
----
+```bash
+bun run dev
+```
 
-## 🛠️ Stack Technique
+Par défaut, le serveur de développement écoute sur le port `3000`.
 
-- **Serveur & Runtime** : Bun 1.x (ultra-rapide, exécution native TypeScript), Express 5, Server-Sent Events (SSE), Multer
-- **Frontend** : React 18, TypeScript, Tailwind CSS, Vite
-- **Stockage** : Fichiers JSON thread-safe avec écritures atomiques (fichiers temporaires + renommage)
-- **Authentification** : Gestion interne native par email
-- **Audio & Musique** : Web Audio API synthétiseur & Proxy sécurisé Deezer Music API
-- **Conteneurisation** : Docker (Image officielle Bun `oven/bun:1-alpine`), Docker Compose, Port 5640, Volume persistant `./data:/app/data`
+Autres commandes :
 
----
+```bash
+bun run lint
+bun run build
+bun test --isolate
+```
 
-## 🔐 Sécurité et migration (étape 1)
+Le script `test` de `package.json` lance aussi la suite avec Bun :
 
-- Les invités continuent de jouer sans compte. Un compte se crée avec un email et un mot de passe de 6 caractères minimum ; les mots de passe sont stockés hachés (scrypt) et la session dure environ 180 jours sur l'appareil.
-- **Comptes existants** (créés avant cette version, sans mot de passe) : à la première connexion, le mot de passe saisi devient celui du compte. Préviens ta famille pour que chacun protège son compte rapidement.
-- **Administrateur** : avant de déployer cette version, ajoute dans ton `.env` :
-  - `ADMIN_EMAIL=ton@email` (le compte admin)
-  - `ADMIN_PASSWORD=un-mot-de-passe-solide`
+```bash
+bun run test
+```
 
-  Puis connecte-toi une première fois avec cet email et exactement ce mot de passe. Il sera stocké haché ; tu pourras ensuite retirer la ligne `ADMIN_PASSWORD` du `.env`. Sans `ADMIN_PASSWORD`, la connexion admin est refusée (les autres comptes fonctionnent normalement).
-- La génération IA demande un compte connecté, pour protéger ta clé Anthropic. Les parties enregistrées appartiennent à leur créateur. Seul l'hôte d'une salle (ou l'admin) peut la fermer.
-- Optionnel : `SESSION_SECRET` pour signer les sessions (sinon un secret est généré dans `data/.session-secret`, à sauvegarder avec tes données), `ALLOWED_ORIGINS` si un autre site doit appeler l'API.
+Pour essayer un build de production sans écraser des données existantes, utiliser un dossier de données temporaire :
+
+```bash
+bun run build
+PORT=5655 DATA_DIR=/tmp/piza-house-data NODE_ENV=production bun server.ts
+```
+
+## Déploiement Docker
+
+Copier le fichier d'exemple, puis renseigner les valeurs dans le fichier local `.env` :
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Le fichier Compose fourni publie l'application sur `127.0.0.1:5640`. Elle est donc accessible localement à l'adresse `http://localhost:5640`, ce qui convient à un déploiement derrière un reverse proxy HTTPS. Pour un accès direct depuis le réseau local, adapter volontairement la publication du port dans une configuration locale.
+
+Vérifier l'état du service :
+
+```bash
+docker compose ps
+curl http://localhost:5640/api/health
+```
+
+Le volume `./data:/app/data` conserve les comptes, parties, playlists et réglages entre les reconstructions du conteneur.
+
+Les scripts `install.sh` et `update.sh` sont fournis pour les installations Ubuntu/Debian. Avant de les utiliser sur une installation existante, lire leur contenu : `update.sh` sauvegarde `data/`, puis synchronise les fichiers suivis avec la branche Git distante, ce qui peut écraser des modifications locales du code.
+
+## Variables d'environnement
+
+Les valeurs réelles doivent rester dans le fichier `.env` local, jamais dans Git. Seuls les noms sont documentés ici.
+
+| Variable | Rôle |
+|---|---|
+| `PORT` | Port d'écoute du serveur |
+| `NODE_ENV` | Mode d'exécution, par exemple `production` |
+| `DATA_DIR` | Dossier des données persistantes |
+| `ADMIN_EMAIL` | Adresse e-mail du compte administrateur |
+| `ADMIN_PASSWORD` | Mot de passe initial de l'administrateur, utilisé lors de la première connexion |
+| `SESSION_SECRET` | Secret de signature des sessions ; sinon un secret local est généré dans `data/` |
+| `ALLOWED_ORIGINS` | Origines supplémentaires autorisées à appeler l'API, séparées par des virgules |
+| `ANTHROPIC_API_KEY` | Clé Claude |
+| `CLAUDE_API_KEY` | Nom alternatif accepté pour la clé Claude |
+| `CLAUDE_MODEL` | Modèle Claude à utiliser |
+| `GEMINI_API_KEY` | Clé Gemini |
+| `GOOGLE_AI_API_KEY` | Nom alternatif accepté pour la clé Gemini |
+| `GEMINI_MODEL` | Modèle Gemini à utiliser |
+
+Toutes les variables IA sont optionnelles si les fonctions IA ne sont pas utilisées. Sans clé disponible, les jeux restent utilisables avec les playlists et commentaires déjà stockés.
+
+## Données et sécurité
+
+Le dossier `data/` contient notamment :
+
+- `users.json` : comptes, profils, progression, étoiles, badges et inventaires ;
+- `rooms.json` : salons et parties ;
+- `saved.json` : playlists et parties enregistrées ;
+- `playlist-categories.json` : catégories de playlists ;
+- `config.json` : réglages et Studio IA ;
+- `comments-bank.json` : commentaires préenregistrés ;
+- `tv-sessions.json` : appairages des écrans TV ;
+- `uploads/` : images de profil téléversées.
+
+Ces données, les sauvegardes et les fichiers `.env*` sont exclus du dépôt par `.gitignore`. Il faut les sauvegarder séparément et protéger leurs permissions sur le serveur.
+
+Mesures en place :
+
+- mots de passe hachés ;
+- sessions signées ;
+- droits administrateur vérifiés côté serveur ;
+- génération IA et gestion des playlists réservées à l'administrateur ;
+- profil modifiable limité à une liste blanche de champs ;
+- récompenses, achats et jokers calculés côté serveur ;
+- réponses masquées avant révélation ;
+- jetons TV en lecture seule, révocables, avec secrets stockés hachés ;
+- limitation de débit sur les vérifications sensibles ;
+- conteneur Docker en lecture seule, sans capacités Linux supplémentaires et avec `no-new-privileges`.
+
+Pour un accès depuis Internet, placer l'application derrière HTTPS. HTTPS est également nécessaire pour utiliser la caméra du scanner QR sur la plupart des téléphones.
+
+## Tests
+
+La suite automatisée couvre notamment :
+
+- les règles des bingos musicaux et du Bingo Original ;
+- les délais, la voix des numéros et la synchronisation audio ;
+- les catégories et playlists ;
+- l'authentification et la protection des profils ;
+- la sécurité des salons ;
+- la boutique et les jokers ;
+- l'hôte joueur au Blind Test ;
+- le scanner QR ;
+- l'écran TV persistant et son appairage ;
+- le Studio IA et les fournisseurs IA.
+
+Lancer les tests et le contrôle TypeScript avant un déploiement :
+
+```bash
+bun test --isolate
+bun run lint
+bun run build
+```
