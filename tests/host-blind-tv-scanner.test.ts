@@ -140,8 +140,12 @@ describe('hôte joueur au Blind Test', () => {
     expect(player).toContain('Révéler');
     expect(player).toContain('Manche suivante');
     const home = fs.readFileSync('src/components/screens/HomeScreen.tsx', 'utf8');
-    expect(home).toContain('<QrScanner');
-    expect(home).toContain('<TvConnectPanel />');
+    expect(home).not.toContain('<QrScanner');
+    expect(home).toContain('<TvConnectPanel collapsible />');
+    const entry = fs.readFileSync('src/components/screens/GameEntryScreen.tsx', 'utf8');
+    expect(entry).toContain('<QrScanner');
+    expect(entry).toContain('Créer une salle');
+    expect(entry).toContain('Rejoindre une partie');
     expect(home).not.toContain('joinCode');
     expect(home).not.toContain('Code de la salle');
     expect(home).not.toContain('Rejoindre avec un code');

@@ -3982,6 +3982,18 @@ textarea.inp {
 }
 
 /* Écran TV séparé : accès visible dès le salon hôte et bouton d'écoute */
+/* Bloc TV accueil réduit : une ligne, dépliant si besoin */
+.tv-connect-panel.is-collapsible{padding:0;overflow:hidden;margin-top:22px}
+.tv-connect-panel.is-collapsible:hover{transform:none}
+.tv-connect-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:12px 16px;background:none;border:0;color:#fff;font-family:inherit;cursor:pointer;text-align:left}
+.tv-connect-toggle-title{font-size:15px;font-weight:900;white-space:nowrap}
+.tv-connect-state{flex:1;min-width:0;font-size:12px;font-weight:800;color:rgba(255,255,255,.65);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-connect-state.is-paired{color:#8dffb0}
+.tv-connect-state.is-pending{color:#ffd700}
+.tv-connect-toggle-action{font-size:12px;font-weight:900;color:#ffd700;white-space:nowrap}
+.tv-connect-panel.is-collapsible .tv-connect-body{padding:0 16px 16px}
+.tv-connect-panel.is-collapsible .tv-open-btn{padding:11px 14px;margin-bottom:0}
+.tv-connect-panel.is-collapsible .tv-open-btn-title{font-size:16px}
 .tv-open-btn{display:block;text-align:center;margin:0 0 14px;padding:14px 16px;border-radius:18px;border:2px solid rgba(250,204,21,.65);background:linear-gradient(135deg,rgba(124,58,237,.85),rgba(219,39,119,.75));color:#fff;text-decoration:none;box-shadow:0 10px 28px rgba(0,0,0,.4)}
 .tv-open-btn-title{display:block;font-size:18px;font-weight:900;line-height:1.2}
 .tv-open-btn-sub{display:block;margin-top:4px;font-size:12px;font-weight:800;color:rgba(255,255,255,.88)}
@@ -4397,3 +4409,79 @@ textarea.inp {
 .persistent-tv-code { font-size: clamp(42px, 6vw, 84px); font-weight: 950; letter-spacing: .12em; color: #ffd700; }
 .persistent-tv-note { color: #ffd700 !important; }
 .persistent-tv-status { color: #ffb4b4 !important; }
+
+/* ── Entrée de jeu : créer une salle ou rejoindre une partie ── */
+.game-entry-wrap { padding-bottom: 32px; }
+.game-entry-hero {
+  height: clamp(150px, 34vw, 230px);
+  border-radius: 24px;
+  overflow: hidden;
+  border: 2px solid rgba(255,255,255,.16);
+  box-shadow: 0 10px 30px rgba(0,0,0,.42);
+  background: rgba(15,23,42,.6);
+  margin-bottom: 16px;
+}
+.game-entry-hero img,
+.game-entry-hero .bingo-tile-art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  display: block;
+}
+.game-entry-intro {
+  margin: 0 2px 14px;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.45;
+  color: rgba(255,255,255,.88);
+}
+.game-entry-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.game-entry-pill {
+  min-height: 168px;
+  border-radius: 24px;
+  border: 2px solid rgba(255,255,255,.18);
+  padding: 18px 14px;
+  color: #fff;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0,0,0,.38);
+  transition: transform .18s cubic-bezier(.34,1.56,.64,1), border-color .18s ease, filter .18s ease;
+}
+.game-entry-pill.create { background: linear-gradient(150deg, rgba(124,58,237,.92), rgba(219,39,119,.82)); }
+.game-entry-pill.join { background: linear-gradient(150deg, rgba(245,158,11,.95), rgba(234,88,12,.88)); }
+.game-entry-pill:hover { transform: translateY(-3px); border-color: #ffd700; filter: brightness(1.06); }
+.game-entry-pill:active { transform: scale(.97); }
+.game-entry-pill-title { font-size: 19px; font-weight: 950; line-height: 1.15; }
+.game-entry-pill-sub { font-size: 12.5px; font-weight: 750; line-height: 1.4; color: rgba(255,255,255,.9); }
+.game-entry-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,.72);
+}
+.game-entry-connected { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.45; }
+.tv-pair-scanner {
+  margin-top: 14px;
+  margin-bottom: 0;
+  background: rgba(255,255,255,.05) !important;
+  border: 1px solid rgba(255,255,255,.12) !important;
+  box-shadow: none;
+}
+.tv-pair-scanner:hover { transform: none; }
+@media (max-width: 380px) {
+  .game-entry-pills { grid-template-columns: 1fr; }
+  .game-entry-pill { min-height: 132px; }
+  .game-entry-hero { height: 150px; }
+}

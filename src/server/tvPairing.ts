@@ -369,6 +369,34 @@ export function validateTvToken(
   };
 }
 
+// ── État d'appairage vu par l'appareil hôte ──
+
+export interface TvHostStatus {
+  /** Sessions TV actives liées à cette présence. */
+  pairedScreens: number;
+  /** Appairages réclamés, en attente de récupération du token par la TV. */
+  pendingPairings: number;
+}
+
+/** Compte les écrans TV appairés à une présence, sans muter l'état. */
+export function getTvHostStatus(
+  state: TvPairingState,
+  presenceId: string,
+  options: TvPairingOptions = {}
+): TvHostStatus {
+  const now = options.now ?? Date.now();
+  const presence = requirePresenceId(presenceId);
+  let pairedScreens = 0;
+  for (const session of Object.values(state.sessions)) {
+    if (session.presenceId === presence && session.expiresAt > now) pairedScreens += 1;
+  }
+  let pendingPairings = 0;
+  for (const pairing of Object.values(state.pairings)) {
+    if (pairing.claimedByPresenceId === presence && pairing.expiresAt > now) pendingPairings += 1;
+  }
+  return { pairedScreens, pendingPairings };
+}
+
 // ── Révocation des sessions d'une présence ──
 
 export interface RevokeTvSessionsResult {

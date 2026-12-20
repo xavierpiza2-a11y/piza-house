@@ -3,12 +3,11 @@ import { GameType, Room, SessionData, UserProfile } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { GAMES, levelFor } from '../../lib/constants';
-import { claimTvPairing, dbGet } from '../../lib/api';
+import { dbGet } from '../../lib/api';
 import { gameBlindtestImg } from '../../assets/images';
 import { BingoTileArt } from '../BingoTileArt';
 import { GAME_IMAGES } from '../../lib/assets3d';
 import { Icon3D } from '../Icon3D';
-import { QrScanner, type QrScanResult } from '../QrScanner';
 import { TvConnectPanel } from '../TvConnectPanel';
 
 type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
@@ -25,10 +24,9 @@ const GameTileArt: React.FC<{ gameType: HomeGameType; label: string }> = ({ game
 
 interface HomeScreenProps {
   profile: UserProfile | null;
-  guestName: string;
   onOpenProfile: () => void;
   onOpenLogin: () => void;
-  onOpenHost: (gameType: GameType) => void;
+  onOpenGame: (gameType: GameType) => void;
   onJoinRoom: (name: string, code: string) => void;
   session: SessionData | null;
   onReconnect: () => void;
@@ -37,29 +35,18 @@ interface HomeScreenProps {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   profile,
-  guestName,
   onOpenProfile,
   onOpenLogin,
-  onOpenHost,
+  onOpenGame,
   onJoinRoom,
   session,
   onReconnect,
   onDismissReconnect,
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
-  const [joinName, setJoinName] = useState(profile ? profile.name : guestName);
-  const [invitedCode] = useState(() => (new URLSearchParams(window.location.search).get('join') || '').toUpperCase());
-  const [joinErr, setJoinErr] = useState('');
-  const [scanStatus, setScanStatus] = useState('');
-
-  useEffect(() => {
-    // Compte connecté : son prénom. Invité : uniquement le pseudo saisi
-    // explicitement en invité, sinon champ vide (jamais un prénom de compte).
-    setJoinName(profile?.name || guestName || '');
-  }, [profile, guestName]);
 
   // La liste des parties est réservée à l'admin côté serveur :
-  // les invités et joueurs rejoignent par le code ou le QR code.
+  // les joueurs rejoignent par QR depuis l'écran du jeu.
   useEffect(() => {
     if (!profile?.isAdmin) {
       setActiveRooms([]);
@@ -82,32 +69,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => clearInterval(interval);
   }, [profile?.isAdmin]);
 
-  const requireJoinName = (): boolean => {
-    if (joinName.trim()) {
-      setJoinErr('');
-      return true;
-    }
-    setJoinErr('Entre ton prénom avant de rejoindre la partie ou de scanner le QR code !');
-    return false;
-  };
-
+  // Liste admin uniquement : l'admin connecté rejoint directement,
+  // sans pseudo à saisir. Le parcours rejoindre des joueurs vit dans
+  // l'écran d'entrée de chaque jeu.
   const joinWithCode = (code: string) => {
-    setScanStatus('');
-    if (!requireJoinName()) return;
-    onJoinRoom(joinName.trim(), code.toUpperCase());
-  };
-
-  const handleScan = async (result: QrScanResult) => {
-    if (result.type === 'join') {
-      joinWithCode(result.code);
-      return;
-    }
-    setJoinErr('');
-    setScanStatus('Connexion de l\'écran TV…');
-    const ok = await claimTvPairing({ pairingId: result.tvPairId, code: result.pairCode });
-    setScanStatus(ok
-      ? '✅ Écran TV connecté : il suivra automatiquement tes parties.'
-      : 'Appairage TV expiré ou déjà utilisé. Relance l\'écran TV et rescanne son QR code.');
+    if (!profile) return;
+    onJoinRoom(profile.name, code.toUpperCase());
   };
 
   const isConnected = !!profile;
@@ -186,7 +153,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('blindtest')}
+          onClick={() => onOpenGame('blindtest')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="blindtest" label="Blind Test" />
@@ -197,7 +164,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('bingo_classique')}
+          onClick={() => onOpenGame('bingo_classique')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="bingo_classique" label="Bingo Classique" />
@@ -217,7 +184,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('bingo_express')}
+          onClick={() => onOpenGame('bingo_express')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="bingo_express" label="Bingo Express" />
@@ -228,7 +195,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('bingo_defi')}
+          onClick={() => onOpenGame('bingo_defi')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="bingo_defi" label="Bingo Défi" />
@@ -239,7 +206,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn game-btn-wide"
-          onClick={() => onOpenHost('bingo_original')}
+          onClick={() => onOpenGame('bingo_original')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="bingo_original" label="Bingo Original" />
@@ -283,29 +250,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </>
       )}
 
-      {/* Écran TV persistant + scanner QR : plus de code de salle à taper */}
-      <div className="sect-title">📺 Écran TV</div>
-      <TvConnectPanel />
+      {/* Écran TV persistant : ligne réduite, dépliante si besoin */}
+      <TvConnectPanel collapsible />
 
-      <div className="sect-title">Rejoindre une partie</div>
-      <div className="card dark">
-        <input
-          className="inp"
-          aria-label="Ton prénom"
-          placeholder="Ton prénom"
-          maxLength={20}
-          value={joinName}
-          onChange={(e) => setJoinName(e.target.value)}
-        />
-        {invitedCode && (
-          <button type="button" className="btn btn-primary" onClick={() => joinWithCode(invitedCode)}>
-            <Icon3D name="join" size={24} /> Rejoindre la partie invitée
-          </button>
-        )}
-        {joinErr && <p className="err show">{joinErr}</p>}
-        {scanStatus && <p className="text-sm font-bold" role="status">{scanStatus}</p>}
-      </div>
-      <QrScanner onBeforeStart={requireJoinName} onScan={(result) => void handleScan(result)} />
     </div>
   );
 };

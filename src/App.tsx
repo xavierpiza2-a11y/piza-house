@@ -70,6 +70,7 @@ import { OriginalNumberVoice } from './components/OriginalNumberVoice';
 
 // Screens
 import { HomeScreen } from './components/screens/HomeScreen';
+import { GameEntryScreen, InviteJoinScreen } from './components/screens/GameEntryScreen';
 import { LeaderboardScreen } from './components/screens/LeaderboardScreen';
 import { FriendsScreen } from './components/screens/FriendsScreen';
 import { ShopScreen } from './components/screens/ShopScreen';
@@ -125,6 +126,8 @@ export const App: React.FC = () => {
   const [gameType, setGameType] = useState<GameType>('blindtest');
   const [saveId, setSaveId] = useState<string | null>(null);
   const [tvParam] = useState<string | null>(() => new URLSearchParams(window.location.search).get('tv'));
+  const [invitedCode] = useState(() => (new URLSearchParams(window.location.search).get('join') || '').toUpperCase());
+  const [inviteDismissed, setInviteDismissed] = useState(false);
   const tvMode = tvParam !== null;
   const legacyTvRoomCode = tvParam && tvParam !== '1' && tvParam.length >= 5 ? tvParam.toUpperCase() : null;
 
@@ -468,9 +471,14 @@ export const App: React.FC = () => {
     setScreen('home');
   };
 
-  // Open Host / Setup
-  const handleOpenHost = (gType: GameType) => {
+  // Entrée dans un jeu : choix créer une salle ou rejoindre une partie.
+  const handleOpenGame = (gType: GameType) => {
     setGameType(gType);
+    setScreen('game-entry');
+  };
+
+  // Créer une salle : parcours de préparation actuel.
+  const handleCreateRoom = () => {
     setSaveId(null);
     setSetupQuestions([
       { id: ts() + Math.random(), url: '', title: '', choices: ['', '', '', ''], answer: 0 },
@@ -1061,15 +1069,42 @@ export const App: React.FC = () => {
       }
     }
 
+    // Entrée du jeu : deux pastilles créer / rejoindre.
+    if (screen === 'game-entry') {
+      return (
+        <GameEntryScreen
+          gameType={gameType}
+          profile={profile}
+          guestName={guest.name}
+          onBack={() => {
+            setScreen('home');
+            setCurrentTab('home');
+          }}
+          onCreate={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+        />
+      );
+    }
+
+    // Lien d'invitation direct : entrée directe dans la salle invitée.
+    if (screen === 'home' && currentTab === 'home' && invitedCode && !inviteDismissed) {
+      return (
+        <InviteJoinScreen
+          profile={profile}
+          guestName={guest.name}
+          invitedCode={invitedCode}
+          onBack={() => setInviteDismissed(true)}
+          onJoinRoom={handleJoinRoom}
+        />
+      );
+    }
+
     // Setup screen
     if (screen === 'setup') {
       return (
         <SetupScreen
           gameType={gameType}
-          onBack={() => {
-            setScreen('home');
-            setCurrentTab('home');
-          }}
+          onBack={() => setScreen('game-entry')}
           onLaunchGame={handleLaunchGame}
           onLaunchCategory={handleLaunchCategory}
         />
@@ -1136,13 +1171,12 @@ export const App: React.FC = () => {
         return (
           <HomeScreen
             profile={profile}
-            guestName={guest.name}
             onOpenProfile={() => {
               if (profile) setCurrentTab('profile');
               else setUserProfileModalOpen(true);
             }}
             onOpenLogin={handleOpenLogin}
-            onOpenHost={handleOpenHost}
+            onOpenGame={handleOpenGame}
             onJoinRoom={handleJoinRoom}
             session={session}
             onReconnect={handleReconnect}

@@ -1,0 +1,218 @@
+import React, { useEffect, useState } from 'react';
+import { GameType, UserProfile } from '../../types';
+import { GAMES } from '../../lib/constants';
+import { claimTvPairing } from '../../lib/api';
+import { GAME_IMAGES } from '../../lib/assets3d';
+import { gameBlindtestImg } from '../../assets/images';
+import { BingoTileArt } from '../BingoTileArt';
+import { Icon3D } from '../Icon3D';
+import { QrScanner, type QrScanResult } from '../QrScanner';
+
+export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
+
+const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string }> = ({ gameType, label }) => {
+  const [failed, setFailed] = useState(false);
+  const src = GAME_IMAGES[gameType];
+  if (!src || failed) {
+    return gameType === 'blindtest'
+      ? <img src={gameBlindtestImg} alt={label} />
+      : <BingoTileArt mode={gameType} />;
+  }
+  return <img src={src} alt={label} loading="eager" decoding="async" onError={() => setFailed(true)} />;
+};
+
+interface JoinRoomPanelProps {
+  profile: UserProfile | null;
+  guestName: string;
+  invitedCode?: string;
+  onJoinRoom: (name: string, code: string) => void;
+}
+
+/**
+ * Rejoindre une salle : pseudo uniquement pour un invité neutre, puis
+ * scanner QR. Aucun champ de code de salle manuel.
+ */
+export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
+  profile,
+  guestName,
+  invitedCode = '',
+  onJoinRoom,
+}) => {
+  const [joinName, setJoinName] = useState(profile ? profile.name : guestName);
+  const [joinErr, setJoinErr] = useState('');
+  const [scanStatus, setScanStatus] = useState('');
+
+  useEffect(() => {
+    // Compte connecté : son prénom. Invité : uniquement le pseudo saisi
+    // explicitement en invité, sinon champ vide (jamais un prénom de compte).
+    setJoinName(profile?.name || guestName || '');
+  }, [profile, guestName]);
+
+  const requireJoinName = (): boolean => {
+    if (profile || joinName.trim()) {
+      setJoinErr('');
+      return true;
+    }
+    setJoinErr('Entre ton prénom avant de rejoindre la partie ou de scanner le QR code !');
+    return false;
+  };
+
+  const joinWithCode = (code: string) => {
+    setScanStatus('');
+    if (!requireJoinName()) return;
+    onJoinRoom((profile?.name || joinName).trim(), code.toUpperCase());
+  };
+
+  const handleScan = async (result: QrScanResult) => {
+    if (result.type === 'join') {
+      joinWithCode(result.code);
+      return;
+    }
+    setJoinErr('');
+    setScanStatus('Connexion de l\'écran TV…');
+    const ok = await claimTvPairing({ pairingId: result.tvPairId, code: result.pairCode });
+    setScanStatus(ok
+      ? '✅ Écran TV connecté : il suivra automatiquement tes parties.'
+      : 'Appairage TV expiré ou déjà utilisé. Relance l\'écran TV et rescanne son QR code.');
+  };
+
+  return (
+    <div className="game-entry-join">
+      <div className="card dark">
+        {profile ? (
+          <p className="game-entry-connected">
+            Tu rejoins avec ton compte <strong>{profile.name}</strong>.
+          </p>
+        ) : (
+          <>
+            <label className="game-entry-label" htmlFor="join-guest-name">Ton prénom</label>
+            <input
+              id="join-guest-name"
+              className="inp"
+              aria-label="Ton prénom"
+              placeholder="Ton prénom"
+              maxLength={20}
+              value={joinName}
+              onChange={(e) => setJoinName(e.target.value)}
+            />
+          </>
+        )}
+        {invitedCode && (
+          <button type="button" className="btn btn-primary" onClick={() => joinWithCode(invitedCode)}>
+            <Icon3D name="join" size={24} /> Rejoindre la partie invitée
+          </button>
+        )}
+        {joinErr && <p className="err show">{joinErr}</p>}
+        {scanStatus && <p className="text-sm font-bold" role="status">{scanStatus}</p>}
+      </div>
+      <QrScanner
+        title="Scanner le QR de la salle"
+        description="Scanne le QR code affiché par l'hôte pour entrer directement dans la partie."
+        onBeforeStart={requireJoinName}
+        onScan={(result) => void handleScan(result)}
+      />
+    </div>
+  );
+};
+
+interface GameEntryScreenProps {
+  gameType: GameType;
+  profile: UserProfile | null;
+  guestName: string;
+  onBack: () => void;
+  onCreate: () => void;
+  onJoinRoom: (name: string, code: string) => void;
+}
+
+/**
+ * Entrée dans un mode de jeu : deux grosses pastilles, créer une salle
+ * ou rejoindre une partie. L'accueil ne porte plus le bloc rejoindre.
+ */
+export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
+  gameType,
+  profile,
+  guestName,
+  onBack,
+  onCreate,
+  onJoinRoom,
+}) => {
+  const [mode, setMode] = useState<'choice' | 'join'>('choice');
+  const entryGame = gameType as EntryGameType;
+  const game = GAMES[gameType] || GAMES.blindtest;
+
+  return (
+    <div className="wrap game-entry-wrap">
+      <div className="setup-head">
+        <button
+          type="button"
+          className="btn-back"
+          onClick={mode === 'join' ? () => setMode('choice') : onBack}
+          aria-label={mode === 'join' ? 'Retour au choix créer ou rejoindre' : "Retour à l'accueil"}
+        >
+          <Icon3D name="back" size={34} />
+        </button>
+        <h2>{game.emoji} {game.name}</h2>
+      </div>
+
+      <div className="game-entry-hero">
+        <GameEntryArt gameType={entryGame} label={game.name} />
+      </div>
+
+      {mode === 'choice' ? (
+        <>
+          <p className="game-entry-intro">Tu lances la soirée, ou tu rejoins une salle déjà ouverte ?</p>
+          <div className="game-entry-pills">
+            <button type="button" className="game-entry-pill create" onClick={onCreate}>
+              <Icon3D name="create" size={34} />
+              <span className="game-entry-pill-title">Créer une salle</span>
+              <span className="game-entry-pill-sub">Choisis la catégorie et invite la famille avec le QR code.</span>
+            </button>
+            <button type="button" className="game-entry-pill join" onClick={() => setMode('join')}>
+              <Icon3D name="join" size={34} />
+              <span className="game-entry-pill-title">Rejoindre une partie</span>
+              <span className="game-entry-pill-sub">Scanne le QR code de la salle pour entrer directement.</span>
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="sect-title">Rejoindre une partie</div>
+          <JoinRoomPanel profile={profile} guestName={guestName} onJoinRoom={onJoinRoom} />
+        </>
+      )}
+    </div>
+  );
+};
+
+interface InviteJoinScreenProps {
+  profile: UserProfile | null;
+  guestName: string;
+  invitedCode: string;
+  onBack: () => void;
+  onJoinRoom: (name: string, code: string) => void;
+}
+
+/** Lien d'invitation direct : entrée directe, sans repasser par l'accueil. */
+export const InviteJoinScreen: React.FC<InviteJoinScreenProps> = ({
+  profile,
+  guestName,
+  invitedCode,
+  onBack,
+  onJoinRoom,
+}) => (
+  <div className="wrap game-entry-wrap">
+    <div className="setup-head">
+      <button type="button" className="btn-back" onClick={onBack} aria-label="Retour à l'accueil">
+        <Icon3D name="back" size={34} />
+      </button>
+      <h2>🎉 Invitation Piza-House</h2>
+    </div>
+    <p className="game-entry-intro">Tu as été invité dans une partie. Entre ton prénom si besoin, puis rejoins la salle.</p>
+    <JoinRoomPanel
+      profile={profile}
+      guestName={guestName}
+      invitedCode={invitedCode}
+      onJoinRoom={onJoinRoom}
+    />
+  </div>
+);

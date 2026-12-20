@@ -32,6 +32,7 @@ import {
   claimTvPairingById,
   collectTvToken,
   createTvPairing,
+  getTvHostStatus,
   normalizeTvPairingState,
   resolveTvState,
   revokeTvSessionsForPresence,
@@ -2746,6 +2747,23 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
       room: room ? sanitizeRoom(room) : null,
       expiresAt: resolved.sessionExpiresAt,
     });
+  } catch {
+    res.status(500).json({ error: 'État TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/tv/host-status', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`tv-host-status:${clientIp(req)}`, 120, 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de requêtes TV.' });
+    }
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const status = await mutateTv((state) => ({
+      state,
+      result: getTvHostStatus(state, presenceKey),
+    }));
+    res.json({ ok: true, ...status });
   } catch {
     res.status(500).json({ error: 'État TV impossible pour le moment.' });
   }

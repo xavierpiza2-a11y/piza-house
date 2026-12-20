@@ -1176,6 +1176,32 @@ export async function getTvState(token: string): Promise<TvStateResult> {
   }
 }
 
+export interface TvHostStatus {
+  pairedScreens: number;
+  pendingPairings: number;
+}
+
+/** État d'appairage TV de cet appareil, sans créer de présence au passage. */
+export async function getTvHostStatus(): Promise<TvHostStatus | null> {
+  const presenceId = lsGet<string>('piza_host_presence_id');
+  if (!presenceId || presenceId.length < 24) return { pairedScreens: 0, pendingPairings: 0 };
+  try {
+    const res = await fetch(`${API_BASE}/tv/host-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presenceId }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      pairedScreens: Number(data.pairedScreens) || 0,
+      pendingPairings: Number(data.pendingPairings) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function revokeTvScreens(): Promise<boolean> {
   try {
     const res = await fetch(`${API_BASE}/tv/revoke`, {

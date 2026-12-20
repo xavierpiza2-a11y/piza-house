@@ -50,14 +50,16 @@ describe('mode invité neutre', () => {
     expect(clearGuestName(guest)).toEqual({ ...guest, name: '', nameSource: '' });
   });
 
-  test('accueil invité : Bienvenue, icône propre et pseudo vide à saisir', () => {
+  test('accueil invité neutre, pseudo vide à saisir dans le jeu', () => {
     const home = read('../src/components/screens/HomeScreen.tsx');
     expect(home).toContain("'Bienvenue'");
     expect(home).toContain('👤');
     expect(home).not.toContain('guestAvatar');
-    expect(home).toContain('placeholder="Ton prénom"');
-    expect(home).toContain('Entre ton prénom avant de rejoindre la partie ou de scanner le QR code !');
-    expect(home).toContain('onBeforeStart={requireJoinName}');
+    expect(home).not.toContain('placeholder="Ton prénom"');
+    const entry = read('../src/components/screens/GameEntryScreen.tsx');
+    expect(entry).toContain('placeholder="Ton prénom"');
+    expect(entry).toContain('Entre ton prénom avant de rejoindre la partie ou de scanner le QR code !');
+    expect(entry).toContain('onBeforeStart={requireJoinName}');
   });
 
   test('compte connecté et mémorisation du pseudo invité restent distincts', () => {
