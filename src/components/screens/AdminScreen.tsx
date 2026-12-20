@@ -22,6 +22,7 @@ import { DESIGN_AVATARS, GAMES, levelFor } from '../../lib/constants';
 import { isNoelAvatarId, isNoelCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
 import {
   filterAndSortPlayers,
+  isLikelyTestAccount,
   PLAYER_SORTS,
   PlayerSort,
   trashDaysLeft,
@@ -29,6 +30,8 @@ import {
 import { AvatarDisplay } from '../AvatarDisplay';
 import { AiStudioPanel } from '../AiStudioPanel';
 import { AdminPlaylistsPanel } from '../AdminPlaylistsPanel';
+import { AdminHistoryPanel } from '../AdminHistoryPanel';
+import { AdminTvPanel } from '../AdminTvPanel';
 import { Icon3D } from '../Icon3D';
 
 interface AdminScreenProps {
@@ -37,7 +40,7 @@ interface AdminScreenProps {
   onEditPlayer: (player: UserProfile) => void;
 }
 
-type AdminTab = 'dashboard' | 'rooms' | 'profiles' | 'playlists' | 'shop' | 'trash' | 'config';
+type AdminTab = 'dashboard' | 'rooms' | 'profiles' | 'playlists' | 'shop' | 'history' | 'tv' | 'trash' | 'config';
 
 const fmtDateTime = (at: number | null | undefined) =>
   at
@@ -76,6 +79,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [playerQuery, setPlayerQuery] = useState('');
   const [playerSort, setPlayerSort] = useState<PlayerSort>('xp-desc');
+  const [playerFilter, setPlayerFilter] = useState<'all' | 'test' | 'real'>('all');
   const [trash, setTrash] = useState<AdminTrash | null>(null);
   const [aiStatus, setAiStatus] = useState<AdminDashboard['ai'] | null>(null);
   const [noelShopVisible, setNoelShopVisibleState] = useState<boolean | null>(null);
@@ -129,8 +133,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   }, [loadTabContent]);
 
   const visibleProfiles = useMemo(
-    () => filterAndSortPlayers(profiles, playerQuery, playerSort),
-    [profiles, playerQuery, playerSort]
+    () => filterAndSortPlayers(profiles, playerQuery, playerSort).filter((profile) => {
+      const testAccount = profile.isTestAccount ?? isLikelyTestAccount(profile);
+      if (playerFilter === 'test') return testAccount;
+      if (playerFilter === 'real') return !testAccount;
+      return true;
+    }),
+    [profiles, playerQuery, playerSort, playerFilter]
   );
 
   const handleDeleteRoom = async (code: string, title: string) => {
@@ -242,6 +251,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
       id: 'shop',
       label: <span className="admin-tab-icon"><Icon3D name="shop" size={22} /> Boutique</span>,
     },
+    { id: 'history', label: '🏁 Historique' },
+    { id: 'tv', label: '📺 Écrans TV' },
     { id: 'trash', label: '🗑️ Corbeille' },
     {
       id: 'config',
@@ -312,7 +323,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
       </div>
 
       <div className="admin-content">
-        {loading && tab !== 'playlists' ? (
+        {loading && tab !== 'playlists' && tab !== 'history' && tab !== 'tv' ? (
           <div className="spin-load"><span className="spin-icon">⏳</span></div>
         ) : tab === 'dashboard' ? (
           dashboard ? (
@@ -460,8 +471,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 {PLAYER_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </div>
+            <div className="flex flex-wrap gap-1.5 mt-3">
+              {([
+                ['all', 'Tous les comptes'],
+                ['real', 'Comptes joueurs'],
+                ['test', 'Comptes de test possibles'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`admin-filter-chip ${playerFilter === id ? 'is-active' : ''}`}
+                  onClick={() => setPlayerFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             {visibleProfiles.length === 0 && (
-              <div className="text-white/70 text-center py-5">Aucun joueur ne correspond à « {playerQuery} ».</div>
+              <div className="text-white/70 text-center py-5">Aucun joueur ne correspond à ces critères.</div>
             )}
             {visibleProfiles.map((p) => {
               const lv = levelFor(p.xp);
@@ -472,9 +499,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="a-item-name">
                       {p.name}{' '}
                       {p.isAdmin && <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">ADMIN</span>}
+                      {(p.isTestAccount ?? isLikelyTestAccount(p)) && (
+                        <span className="admin-badge is-warning ml-1">Test possible</span>
+                      )}
                     </div>
                     <div className="a-item-meta">
                       {p.email ? `${p.email} · ` : ''}{lv.icon} {lv.name} · {p.xp || 0} XP · ⭐ {p.stars || 0} · 🎭 {(p.unlockedAvatars || []).length} · 🏆 {(p.badges || []).length}
+                      <br />Parties jouées : {p.stats?.games || 0} · Dernière connexion : {p.lastLoginAt ? fmtDateTime(p.lastLoginAt) : 'inconnue'}
                     </div>
                   </div>
                   <div className="flex gap-1.5">
@@ -541,6 +572,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               </div>
             ))}
           </div>
+        ) : tab === 'history' ? (
+          <AdminHistoryPanel />
+        ) : tab === 'tv' ? (
+          <AdminTvPanel />
         ) : tab === 'trash' ? (
           <div>
             <div className="admin-section">

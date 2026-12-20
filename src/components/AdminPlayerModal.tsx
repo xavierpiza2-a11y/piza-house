@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { UserProfile } from '../types';
 import { BADGES, DESIGN_AVATARS, levelFor } from '../lib/constants';
 import { AvatarDisplay } from './AvatarDisplay';
+import { SHOP_COSMETICS, SHOP_JOKERS } from '../lib/shop';
+import {
+  AdminJournalEntryClient,
+  getAdminJournal,
+  giftAdminUser,
+  resetAdminPassword,
+} from '../lib/api';
 
 interface AdminPlayerModalProps {
   isOpen: boolean;
@@ -21,9 +28,27 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
     badges: [],
   });
   const [saving, setSaving] = useState(false);
+  const [giftType, setGiftType] = useState<'stars' | 'joker' | 'cosmetic' | 'avatar'>('stars');
+  const [giftAmount, setGiftAmount] = useState(50);
+  const [giftItemId, setGiftItemId] = useState(SHOP_JOKERS[0]?.id || '');
+  const [giftReason, setGiftReason] = useState('');
+  const [confirmName, setConfirmName] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
+  const [giftMessage, setGiftMessage] = useState('');
+  const [giftError, setGiftError] = useState('');
+  const [temporaryPassword, setTemporaryPassword] = useState('');
+  const [journal, setJournal] = useState<AdminJournalEntryClient[]>([]);
 
   useEffect(() => {
     if (player) {
+      setGiftType('stars');
+      setGiftAmount(50);
+      setGiftItemId(SHOP_JOKERS[0]?.id || '');
+      setGiftReason('');
+      setConfirmName('');
+      setGiftMessage('');
+      setGiftError('');
+      setTemporaryPassword('');
       setEditData({
         ...player,
         xp: player.xp || 0,
@@ -33,6 +58,15 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
       });
     }
   }, [player]);
+
+  useEffect(() => {
+    if (!isOpen || !player) return;
+    let cancelled = false;
+    getAdminJournal(player.uid).then((entries) => {
+      if (!cancelled) setJournal(entries);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, player]);
 
   if (!isOpen || !player) return null;
 
@@ -82,11 +116,75 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
     }));
   };
 
+  const refreshJournal = async () => {
+    setJournal(await getAdminJournal(player.uid));
+  };
+
+  const handleGift = async () => {
+    if (confirmName.trim() !== player.name || !giftReason.trim()) return;
+    setGiftBusy(true);
+    setGiftError('');
+    setGiftMessage('');
+    const result = await giftAdminUser(player.uid, {
+      type: giftType,
+      amount: giftType === 'stars' || giftType === 'joker' ? giftAmount : undefined,
+      itemId: giftType === 'stars' ? undefined : giftItemId,
+      reason: giftReason.trim(),
+      confirmName: confirmName.trim(),
+    });
+    setGiftBusy(false);
+    if (!result.ok) {
+      setGiftError(result.error || 'Cadeau refusé.');
+      return;
+    }
+    if (result.data?.user) {
+      setEditData((prev) => ({
+        ...prev,
+        stars: result.data.user.stars,
+        unlockedAvatars: result.data.user.unlockedAvatars || prev.unlockedAvatars,
+        unlockedCosmetics: result.data.user.unlockedCosmetics || prev.unlockedCosmetics,
+        jokers: result.data.user.jokers || prev.jokers,
+      }));
+    }
+    setGiftMessage(`${result.data?.detail || 'Cadeau offert.'} Motif enregistré dans le journal.`);
+    setGiftReason('');
+    setConfirmName('');
+    await refreshJournal();
+  };
+
+  const handleResetPassword = async () => {
+    if (confirmName.trim() !== player.name) return;
+    setGiftBusy(true);
+    setGiftError('');
+    setGiftMessage('');
+    setTemporaryPassword('');
+    const result = await resetAdminPassword(
+      player.uid,
+      confirmName.trim(),
+      giftReason.trim() || 'Réinitialisation demandée'
+    );
+    setGiftBusy(false);
+    if (!result.ok) {
+      setGiftError(result.error || 'Réinitialisation refusée.');
+      return;
+    }
+    setTemporaryPassword(result.data?.temporaryPassword || '');
+    setGiftMessage('Mot de passe réinitialisé. Les anciennes sessions de ce joueur sont déconnectées.');
+    setConfirmName('');
+    await refreshJournal();
+  };
+
   const handleSave = async () => {
     setSaving(true);
-    await onSave(editData);
-    setSaving(false);
-    onClose();
+    setGiftError('');
+    try {
+      await onSave({ ...editData, name: editData.name.trim() });
+      onClose();
+    } catch (err: any) {
+      setGiftError(err?.message || 'Enregistrement impossible.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -110,6 +208,29 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
               {lvl.icon} {lvl.name} (Niveau {lvl.level})
             </div>
           </div>
+        </div>
+
+        <div className="admin-section mb-3.5">
+          <div className="admin-section-title">Compte</div>
+          <label className="admin-label" htmlFor="admin-player-name">Prénom du joueur</label>
+          <input
+            id="admin-player-name"
+            className="inp"
+            value={editData.name}
+            maxLength={60}
+            onChange={(e) => setEditData({ ...editData, name: e.target.value })}
+          />
+          <div className="admin-account-meta">
+            <span>Parties jouées : <strong>{player.stats?.games || 0}</strong></span>
+            <span>Dernière connexion : <strong>{player.lastLoginAt ? new Date(player.lastLoginAt).toLocaleString('fr-FR') : 'inconnue'}</strong></span>
+            <span>Compte créé : <strong>{player.createdAt ? new Date(player.createdAt).toLocaleDateString('fr-FR') : 'inconnue'}</strong></span>
+            {player.isTestAccount && <span className="admin-badge is-warning">Compte de test possible</span>}
+          </div>
+          {!player.lastLoginAt && (
+            <p className="text-xs text-white/65 mt-2">
+              La dernière connexion des comptes existants apparaîtra après leur prochaine connexion.
+            </p>
+          )}
         </div>
 
         {/* XP & Stars */}
@@ -288,6 +409,149 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
               );
             })}
           </div>
+        </div>
+
+        <div className="admin-section mb-3.5">
+          <div className="admin-section-title">Offrir ou réinitialiser</div>
+          {giftError && <div className="admin-alert admin-alert-error">{giftError}</div>}
+          {giftMessage && <div className="admin-alert admin-alert-ok">{giftMessage}</div>}
+          <label className="admin-label" htmlFor="gift-type">Cadeau</label>
+          <select
+            id="gift-type"
+            className="inp"
+            value={giftType}
+            onChange={(e) => {
+              const next = e.target.value as typeof giftType;
+              setGiftType(next);
+              if (next === 'joker') setGiftItemId(SHOP_JOKERS[0]?.id || '');
+              if (next === 'cosmetic') setGiftItemId(SHOP_COSMETICS[0]?.id || '');
+              if (next === 'avatar') setGiftItemId(Object.keys(DESIGN_AVATARS)[0] || '');
+            }}
+          >
+            <option value="stars">Étoiles</option>
+            <option value="joker">Joker</option>
+            <option value="cosmetic">Cosmétique</option>
+            <option value="avatar">Avatar</option>
+          </select>
+          {(giftType === 'stars' || giftType === 'joker') && (
+            <>
+              <label className="admin-label" htmlFor="gift-amount">Quantité</label>
+              <input
+                id="gift-amount"
+                type="number"
+                min={1}
+                max={giftType === 'stars' ? 10000 : 20}
+                className="inp"
+                value={giftAmount}
+                onChange={(e) => setGiftAmount(parseInt(e.target.value, 10) || 0)}
+              />
+            </>
+          )}
+          {giftType === 'joker' && (
+            <>
+              <label className="admin-label" htmlFor="gift-joker">Joker</label>
+              <select id="gift-joker" className="inp" value={giftItemId} onChange={(e) => setGiftItemId(e.target.value)}>
+                {SHOP_JOKERS.map((joker) => (
+                  <option key={joker.id} value={joker.id}>{joker.name} (stock : {editData.jokers?.[joker.id] || 0})</option>
+                ))}
+              </select>
+            </>
+          )}
+          {giftType === 'cosmetic' && (
+            <>
+              <label className="admin-label" htmlFor="gift-cosmetic">Cosmétique</label>
+              <select id="gift-cosmetic" className="inp" value={giftItemId} onChange={(e) => setGiftItemId(e.target.value)}>
+                {SHOP_COSMETICS.map((cosmetic) => (
+                  <option key={cosmetic.id} value={cosmetic.id}>
+                    {cosmetic.name}{(editData.unlockedCosmetics || []).includes(cosmetic.id) ? ' (déjà possédé)' : ''}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {giftType === 'avatar' && (
+            <>
+              <label className="admin-label" htmlFor="gift-avatar">Avatar</label>
+              <select id="gift-avatar" className="inp" value={giftItemId} onChange={(e) => setGiftItemId(e.target.value)}>
+                {Object.values(DESIGN_AVATARS).map((avatar) => (
+                  <option key={avatar.id} value={avatar.id}>
+                    {avatar.name}{(editData.unlockedAvatars || []).includes(avatar.id) ? ' (déjà possédé)' : ''}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          <label className="admin-label" htmlFor="gift-reason">Motif</label>
+          <input
+            id="gift-reason"
+            className="inp"
+            value={giftReason}
+            maxLength={240}
+            onChange={(e) => setGiftReason(e.target.value)}
+            placeholder="Ex. compensation après un bug"
+          />
+          <label className="admin-label" htmlFor="gift-confirm">
+            Confirmation : tape exactement {player.name}
+          </label>
+          <input
+            id="gift-confirm"
+            className="inp"
+            value={confirmName}
+            onChange={(e) => setConfirmName(e.target.value)}
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            className="btn btn-primary w-full mt-3"
+            disabled={giftBusy || confirmName.trim() !== player.name || !giftReason.trim()}
+            onClick={() => void handleGift()}
+          >
+            {giftBusy ? 'Enregistrement…' : 'Offrir avec motif'}
+          </button>
+          <div className="admin-password-reset">
+            <div className="font-extrabold text-white">Mot de passe oublié</div>
+            <p className="text-sm text-white/75">
+              Génère un mot de passe temporaire à transmettre au joueur. Il ne s’affiche qu’ici, une seule fois, et les anciennes sessions sont déconnectées.
+            </p>
+            {player.isAdmin ? (
+              <p className="text-sm text-white/75">Le mot de passe administrateur se change dans la configuration du serveur.</p>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary w-full mt-2"
+                disabled={giftBusy || confirmName.trim() !== player.name}
+                onClick={() => void handleResetPassword()}
+              >
+                Réinitialiser le mot de passe
+              </button>
+            )}
+            {temporaryPassword && (
+              <div className="admin-temporary-password">
+                <span>Mot de passe temporaire</span>
+                <strong>{temporaryPassword}</strong>
+                <button
+                  type="button"
+                  className="btn-sm btn-secondary"
+                  onClick={() => void navigator.clipboard?.writeText(temporaryPassword)}
+                >
+                  Copier
+                </button>
+              </div>
+            )}
+          </div>
+          {journal.length > 0 && (
+            <div className="admin-journal">
+              <div className="font-extrabold text-white mb-2">Journal récent</div>
+              {journal.slice(0, 10).map((entry) => (
+                <div key={entry.id} className="admin-journal-entry">
+                  <div>{entry.detail}</div>
+                  <div className="text-xs text-white/65">
+                    {new Date(entry.at).toLocaleString('fr-FR')} · motif : {entry.reason}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex gap-2.5 mt-4">

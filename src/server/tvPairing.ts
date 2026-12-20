@@ -75,6 +75,7 @@ export interface TvSessionRecord {
   createdAt: number;
   expiresAt: number;
   pairedVia: 'code' | 'auto';
+  lastSeenAt?: number;
 }
 
 export interface HostPresenceRecord {
@@ -505,6 +506,127 @@ export function resolveTvState(
   };
 }
 
+
+// ── Administration des écrans TV ──
+
+export interface AdminTvScreen {
+  id: string;
+  shortId: string;
+  createdAt: number;
+  expiresAt: number;
+  lastSeenAt?: number;
+  pairedVia: 'code' | 'auto';
+  state: 'active' | 'expired';
+  roomCode: string | null;
+  hostUpdatedAt?: number;
+}
+
+export interface AdminTvPairing {
+  id: string;
+  shortId: string;
+  createdAt: number;
+  expiresAt: number;
+  claimed: boolean;
+  state: 'waiting' | 'claimed' | 'expired';
+}
+
+function shortTvId(id: string): string {
+  return id.replace(/^(tvs_|tvp_)/, '').slice(0, 8).toUpperCase();
+}
+
+/** Liste sans secret, token, code ni identifiant de présence complet. */
+export function listAdminTvScreens(
+  state: TvPairingState,
+  options: TvPairingOptions = {}
+): { screens: AdminTvScreen[]; pairings: AdminTvPairing[] } {
+  const now = options.now ?? Date.now();
+  const screens = Object.values(state.sessions)
+    .map((session) => {
+      const presence = state.hostPresence[session.presenceId];
+      return {
+        id: session.id,
+        shortId: shortTvId(session.id),
+        createdAt: session.createdAt,
+        expiresAt: session.expiresAt,
+        lastSeenAt: session.lastSeenAt,
+        pairedVia: session.pairedVia,
+        state: session.expiresAt > now ? 'active' as const : 'expired' as const,
+        roomCode: presence?.roomCode || null,
+        hostUpdatedAt: presence?.updatedAt,
+      };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const pairings = Object.values(state.pairings)
+    .map((pairing) => ({
+      id: pairing.id,
+      shortId: shortTvId(pairing.id),
+      createdAt: pairing.createdAt,
+      expiresAt: pairing.expiresAt,
+      claimed: !!pairing.claimedByPresenceId,
+      state: pairing.expiresAt <= now
+        ? 'expired' as const
+        : pairing.claimedByPresenceId ? 'claimed' as const : 'waiting' as const,
+    }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  return { screens, pairings };
+}
+
+export function revokeTvSessionById(
+  state: TvPairingState,
+  sessionId: string
+): { state: TvPairingState; revoked: boolean } {
+  if (!state.sessions[sessionId]) return { state, revoked: false };
+  const sessions = { ...state.sessions };
+  delete sessions[sessionId];
+  return { state: { ...state, sessions }, revoked: true };
+}
+
+export function revokeTvPairingById(
+  state: TvPairingState,
+  pairingId: string
+): { state: TvPairingState; revoked: boolean } {
+  if (!state.pairings[pairingId]) return { state, revoked: false };
+  const pairings = { ...state.pairings };
+  delete pairings[pairingId];
+  return { state: { ...state, pairings }, revoked: true };
+}
+
+export function revokeAllTvScreens(state: TvPairingState): {
+  state: TvPairingState;
+  revokedSessions: number;
+  revokedPairings: number;
+} {
+  return {
+    state: { ...state, sessions: {}, pairings: {} },
+    revokedSessions: Object.keys(state.sessions).length,
+    revokedPairings: Object.keys(state.pairings).length,
+  };
+}
+
+/** Met à jour la dernière activité d'une session TV valide. */
+export function touchTvSession(
+  state: TvPairingState,
+  token: string,
+  options: TvPairingOptions = {}
+): { state: TvPairingState; touched: boolean } {
+  const now = options.now ?? Date.now();
+  const session = findSessionByToken(state, token);
+  if (!session || session.expiresAt <= now) return { state, touched: false };
+  if (session.lastSeenAt && now - session.lastSeenAt < 60_000) {
+    return { state, touched: false };
+  }
+  return {
+    state: {
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [session.id]: { ...session, lastSeenAt: now },
+      },
+    },
+    touched: true,
+  };
+}
+
 // ── Nettoyage des expirés ──
 
 export interface CleanupTvPairingResult {
@@ -691,6 +813,7 @@ function issueSession(
     createdAt: now,
     expiresAt: now + TV_SESSION_TTL_MS,
     pairedVia,
+    lastSeenAt: now,
   };
   return {
     state: { ...state, sessions: { ...state.sessions, [sessionId]: session } },
@@ -770,6 +893,7 @@ function asSessionRecord(value: unknown): TvSessionRecord | null {
     createdAt: raw.createdAt,
     expiresAt: raw.expiresAt,
     pairedVia: raw.pairedVia,
+    lastSeenAt: isFiniteNumber(raw.lastSeenAt) ? raw.lastSeenAt : undefined,
   };
 }
 

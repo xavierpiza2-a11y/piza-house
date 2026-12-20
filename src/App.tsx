@@ -29,6 +29,7 @@ import {
   setRoomHostPlays,
   updateHostPresence,
   PlaylistCategoryWithCount,
+  renameAdminUser,
   USERS_REF,
 } from './lib/api';
 import { AuthModal } from './components/AuthModal';
@@ -960,6 +961,21 @@ export const App: React.FC = () => {
 
   // Admin save player
   const handleAdminSavePlayer = async (updated: UserProfile) => {
+    const previousName = editingPlayer?.uid === updated.uid ? editingPlayer.name : '';
+    const nextName = updated.name.trim();
+    if (!nextName) throw new Error('Le prénom du joueur ne peut pas être vide.');
+    if (previousName && nextName !== previousName) {
+      const typed = prompt(
+        `Renommer « ${previousName} » en « ${nextName} » ?\n\nTape exactement l’ancien prénom pour confirmer :`
+      );
+      if (typed !== previousName) {
+        throw new Error('Renommage annulé : confirmation différente de l’ancien prénom.');
+      }
+      const renamed = await renameAdminUser(updated.uid, nextName, typed);
+      if (!renamed.ok) throw new Error(renamed.error || 'Renommage refusé par le serveur.');
+      updated = { ...updated, name: nextName };
+      setEditingPlayer(updated);
+    }
     await dbSet(`${USERS_REF}/${updated.uid}/xp`, updated.xp);
     await dbSet(`${USERS_REF}/${updated.uid}/stars`, updated.stars);
     await dbSet(`${USERS_REF}/${updated.uid}/unlockedAvatars`, updated.unlockedAvatars);

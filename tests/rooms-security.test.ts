@@ -46,6 +46,11 @@ const room = {
   createdAt: Date.now(),
 };
 fs.writeFileSync(path.join(dataDir, 'rooms.json'), JSON.stringify({ TEST1: room }));
+fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({
+  u_admin: { uid: 'u_admin', name: 'Admin', email: 'admin@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+  u_joueur: { uid: 'u_joueur', name: 'Joueur', email: 'joueur@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+}));
+
 
 const express = (await import('express')).default;
 const { apiRouter } = await import('../src/server/routes');

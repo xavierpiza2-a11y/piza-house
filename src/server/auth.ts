@@ -76,6 +76,8 @@ export interface SessionPayload {
   uid: string;
   email: string;
   isAdmin: boolean;
+  iat?: number; // secondes epoch
+  sv?: number; // version de session, incrémentée à la réinitialisation
   exp: number; // secondes epoch
 }
 
@@ -91,7 +93,7 @@ export function signSessionToken(
   ttlSeconds: number = SESSION_TTL_SECONDS,
   nowSeconds: number = Math.floor(Date.now() / 1000)
 ): string {
-  const body: SessionPayload = { ...payload, exp: nowSeconds + ttlSeconds };
+  const body: SessionPayload = { ...payload, iat: nowSeconds, exp: nowSeconds + ttlSeconds };
   const encoded = b64url(JSON.stringify(body));
   const sig = crypto.createHmac('sha256', secret).update(encoded).digest();
   return `${encoded}.${b64url(sig)}`;
@@ -131,12 +133,21 @@ export interface AuthedRequest extends Request {
   auth?: SessionPayload;
 }
 
-export function makeAuthMiddleware(secret: string) {
-  return (req: AuthedRequest, _res: Response, next: NextFunction) => {
+export function makeAuthMiddleware(
+  secret: string,
+  verifyPayload?: (payload: SessionPayload) => Promise<boolean>
+) {
+  return async (req: AuthedRequest, _res: Response, next: NextFunction) => {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
     const payload = token ? verifySessionToken(token, secret) : null;
-    if (payload) req.auth = payload;
+    if (payload) {
+      try {
+        if (!verifyPayload || await verifyPayload(payload)) req.auth = payload;
+      } catch {
+        // Vérification de révocation indisponible : session non acceptée.
+      }
+    }
     next();
   };
 }

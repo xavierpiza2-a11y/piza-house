@@ -9,6 +9,11 @@ const q = (id:number) => ({ id, url:`https://www.deezer.com/track/${id}`, title:
 const pack = (id:string,title:string) => ({ id, ownerUid:'u_admin', title, gameType:'blindtest', categoryId:'blindtest:annees-80', count:20, savedAt:1, questions:Array.from({length:20},(_,i)=>q(id.charCodeAt(1)*100+i)) });
 fs.writeFileSync(path.join(dataDir,'saved.json'), JSON.stringify({ p1:pack('p1','Mix A'), p2:pack('p2','Mix B') }));
 fs.writeFileSync(path.join(dataDir,'rooms.json'), '{}');
+fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({
+  u_admin: { uid: 'u_admin', name: 'Admin', email: 'admin@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+  u_joueur: { uid: 'u_joueur', name: 'Joueur', email: 'joueur@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+}));
+
 
 const express = (await import('express')).default;
 const { apiRouter } = await import('../src/server/routes');

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
+import type { AdminGameHistoryEntry } from '../lib/admin';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -227,6 +228,19 @@ export async function saveSavedGame(id: string, game: SavedGame): Promise<SavedG
   return game;
 }
 
+// Mise à jour atomique d'une playlist sous verrou : fn modifie la
+// playlist en place et renvoie un résultat, ou null pour annuler.
+export async function mutateSavedGame<R>(
+  id: string,
+  fn: (game: SavedGame) => R | null
+): Promise<R | null> {
+  return mutateJson<Record<string, SavedGame>, R>(SAVED_FILE, {}, (saved) => {
+    const game = saved[id];
+    if (!game) return null;
+    return fn(game);
+  });
+}
+
 export async function deleteSavedGame(id: string): Promise<boolean> {
   const done = await mutateJson<Record<string, SavedGame>, boolean>(SAVED_FILE, {}, (saved) => {
     if (!saved[id]) return null;
@@ -401,13 +415,26 @@ export interface TrashedPlaylist {
   playlist: SavedGame;
 }
 
+export interface AdminJournalEntry {
+  id: string;
+  at: number;
+  adminUid: string;
+  targetUid: string;
+  targetName: string;
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename';
+  detail: string;
+  reason: string;
+}
+
 export interface AdminState {
   shopCollections: { noel: boolean };
   trash: { users: TrashedUser[]; playlists: TrashedPlaylist[] };
+  history: AdminGameHistoryEntry[];
+  journal: AdminJournalEntry[];
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, trash: { users: [], playlists: [] } };
+  return { shopCollections: { noel: true }, trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -425,6 +452,16 @@ function normalizeAdminState(raw: any): AdminState {
       state.trash.playlists = raw.trash.playlists.filter(
         (e: any) => e && typeof e.id === 'string' && e.playlist && typeof e.playlist === 'object'
       );
+    }
+    if (Array.isArray(raw.history)) {
+      state.history = raw.history.filter(
+        (e: any) => e && typeof e.id === 'string' && typeof e.code === 'string' && Array.isArray(e.players)
+      ).slice(0, 200);
+    }
+    if (Array.isArray(raw.journal)) {
+      state.journal = raw.journal.filter(
+        (e: any) => e && typeof e.id === 'string' && typeof e.targetUid === 'string'
+      ).slice(0, 200);
     }
   }
   return state;

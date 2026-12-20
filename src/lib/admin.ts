@@ -140,3 +140,388 @@ export function trashDaysLeft(expiresAt: number, now = Date.now()): number {
 export function isTrashExpired(expiresAt: number, now = Date.now()): boolean {
   return expiresAt <= now;
 }
+
+// ── Aperçu, contrôle qualité, comptes et historique ──
+
+export interface AdminTrackMetadata {
+  id: string;
+  title: string;
+  artist: string;
+  contributors?: string[];
+  album?: string;
+  preview?: string | null;
+  explicit?: boolean;
+  releaseDate?: string | null;
+  rank?: number | null;
+}
+
+export type AdminQualitySeverity = 'error' | 'warning';
+export type AdminQualityKind =
+  | 'missing-preview'
+  | 'explicit'
+  | 'duplicate'
+  | 'outside-category'
+  | 'category-check'
+  | 'invalid-track'
+  | 'invalid-answer'
+  | 'title-mismatch'
+  | 'artist-mismatch'
+  | 'wrong-size'
+  | 'missing-category'
+  | 'metadata-unavailable';
+
+export interface AdminQualityIssue {
+  id: string;
+  kind: AdminQualityKind;
+  severity: AdminQualitySeverity;
+  message: string;
+  playlistId: string;
+  playlistTitle: string;
+  gameType: string;
+  categoryId?: string;
+  categoryName?: string;
+  trackIndex?: number;
+  trackTitle?: string;
+  answer?: string;
+  trackId?: string;
+}
+
+export interface AdminQualityPlaylist {
+  id: string;
+  title: string;
+  gameType: string;
+  categoryId?: string;
+  categoryName?: string;
+  questions?: { id?: string | number; url?: string; title?: string; choices?: string[]; answer?: number }[];
+}
+
+export function deezerTrackIdFromUrl(url: unknown): string | null {
+  const match = String(url || '').match(/track\/(\d{1,12})(?:[/?#]|$)/);
+  return match ? match[1] : null;
+}
+
+function normalizedWords(value: unknown): string[] {
+  return normalizeAdminSearch(value).split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function textContains(haystack: unknown, needle: unknown): boolean {
+  const h = ` ${normalizedWords(haystack).join(' ')} `;
+  const n = normalizedWords(needle).join(' ');
+  return !!n && h.includes(` ${n} `);
+}
+
+function looseTitleMatch(a: unknown, b: unknown): boolean {
+  const left = normalizedWords(a).filter((w) => !['feat', 'featuring', 'remaster', 'remastered', 'version'].includes(w));
+  const right = normalizedWords(b).filter((w) => !['feat', 'featuring', 'remaster', 'remastered', 'version'].includes(w));
+  if (!left.length || !right.length) return false;
+  const leftText = left.join(' ');
+  const rightText = right.join(' ');
+  if (leftText.includes(rightText) || rightText.includes(leftText)) return true;
+  const common = left.filter((w) => right.includes(w)).length;
+  return common / Math.min(left.length, right.length) >= 0.75;
+}
+
+export function categoryQualitySlug(categoryId?: string, categoryName?: string): string {
+  const suffix = String(categoryId || '').split(':').pop() || '';
+  if (suffix && !suffix.startsWith('cat-')) return suffix;
+  const name = normalizeAdminSearch(categoryName);
+  if (name.includes('annees 80')) return 'annees-80';
+  if (name.includes('annees 90')) return 'annees-90';
+  if (name.includes('annees 2000')) return 'annees-2000';
+  if (name.includes('chanson francaise')) return 'chanson-francaise';
+  if (name.includes('film') || name.includes('disney') || name.includes('generique')) return 'films-disney-generiques';
+  if (name.includes('noel')) return 'noel';
+  if (name.includes('tubes')) return 'tubes-ultra-connus';
+  return suffix;
+}
+
+const FRENCH_MARKERS = new Set([
+  'le', 'la', 'les', 'un', 'une', 'des', 'de', 'du', 'au', 'aux', 'et', 'est', 'je', 'tu', 'il', 'elle',
+  'nous', 'vous', 'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'pour', 'dans', 'sur',
+  'avec', 'sans', 'qui', 'que', 'pas', 'plus', 'amour', 'coeur', 'vie', 'nuit', 'jour', 'soleil',
+  'noel', 'vent', 'neige', 'fete', 'chanson', 'france', 'paris',
+]);
+const ENGLISH_MARKERS = new Set([
+  'the', 'you', 'your', 'my', 'me', 'we', 'they', 'this', 'that', 'with', 'without', 'all', 'want',
+  'christmas', 'love', 'night', 'heart', 'baby', 'girl', 'boy', 'dance', 'dancing', 'summer', 'winter',
+  'world', 'stand', 'killing', 'softly', 'wonderful', 'englishman', 'chasing', 'cars', 'moonlight',
+]);
+
+function likelyNonFrenchTitle(title: string): boolean {
+  const words = normalizedWords(title);
+  if (!words.length) return false;
+  const french = words.filter((w) => FRENCH_MARKERS.has(w)).length;
+  const english = words.filter((w) => ENGLISH_MARKERS.has(w)).length;
+  return english >= 2 && french === 0;
+}
+
+const NOEL_MARKERS = [
+  'noel', 'christmas', 'santa', 'jingle', 'pere noel', 'bonhomme de neige', 'neige', 'hiver',
+  'sapin', 'renne', 'traineau', 'vive le vent', 'douce nuit', 'petit papa', 'feliz navidad',
+  'merry', 'snow', 'winter wonderland', 'silent night', 'holy night', 'sleigh', 'reindeer',
+];
+
+export function expectedPlaylistSize(gameType: string): number | null {
+  if (gameType === 'blindtest') return 20;
+  if (gameType === 'bingo_classique' || gameType === 'bingo_defi') return 40;
+  if (gameType === 'bingo_express') return 25;
+  return null;
+}
+
+/**
+ * Contrôle sans modification. Les métadonnées Deezer sont fournies par
+ * l'appelant afin que cette fonction reste pure et testable. Les cas
+ * linguistiques ou thématiques incertains sont des avertissements
+ * « à vérifier », jamais présentés comme des certitudes.
+ */
+export function buildAdminQualityIssues(
+  playlists: AdminQualityPlaylist[],
+  metadataByTrackId: Map<string, AdminTrackMetadata | null>
+): AdminQualityIssue[] {
+  const issues: AdminQualityIssue[] = [];
+  const push = (
+    playlist: AdminQualityPlaylist,
+    kind: AdminQualityKind,
+    severity: AdminQualitySeverity,
+    message: string,
+    trackIndex?: number,
+    trackId?: string
+  ) => {
+    const question = trackIndex === undefined ? undefined : playlist.questions?.[trackIndex];
+    issues.push({
+      id: `${playlist.id}:${trackIndex ?? 'playlist'}:${kind}:${issues.length}`,
+      kind,
+      severity,
+      message,
+      playlistId: playlist.id,
+      playlistTitle: playlist.title,
+      gameType: playlist.gameType,
+      categoryId: playlist.categoryId,
+      categoryName: playlist.categoryName,
+      trackIndex,
+      trackTitle: question?.title,
+      answer: question && Array.isArray(question.choices) && Number.isInteger(question.answer)
+        ? question.choices[question.answer as number]
+        : undefined,
+      trackId,
+    });
+  };
+
+  for (const playlist of playlists) {
+    const questions = Array.isArray(playlist.questions) ? playlist.questions : [];
+    const slug = categoryQualitySlug(playlist.categoryId, playlist.categoryName);
+    const expectedSize = expectedPlaylistSize(playlist.gameType);
+    if (!playlist.categoryId || !playlist.categoryName) {
+      push(playlist, 'missing-category', 'error', 'Playlist sans catégorie valide pour son jeu.');
+    }
+    if (expectedSize !== null && questions.length !== expectedSize) {
+      push(
+        playlist,
+        'wrong-size',
+        'warning',
+        `Taille inhabituelle : ${questions.length} titre(s), ${expectedSize} attendus pour ce jeu.`
+      );
+    }
+
+    const seenTracks = new Map<string, number>();
+    const seenSongs = new Map<string, number>();
+    questions.forEach((question, index) => {
+      const title = String(question.title || '').trim();
+      const choices = Array.isArray(question.choices) ? question.choices.map((c) => String(c || '').trim()) : [];
+      const answer = Number.isInteger(question.answer) ? choices[question.answer as number] || '' : '';
+      const trackId = deezerTrackIdFromUrl(question.url) || undefined;
+
+      if (!title || !trackId) {
+        push(playlist, 'invalid-track', 'error', 'Titre ou lien Deezer manquant ou invalide.', index, trackId);
+      }
+      if (choices.length < 2 || choices.some((c) => !c) || !answer) {
+        push(playlist, 'invalid-answer', 'error', 'Réponse ou propositions incomplètes.', index, trackId);
+      } else {
+        const normalizedChoices = choices.map(normalizeAdminSearch);
+        if (new Set(normalizedChoices).size !== normalizedChoices.length) {
+          push(playlist, 'invalid-answer', 'error', 'Deux propositions sont identiques.', index, trackId);
+        }
+      }
+
+      let duplicateTrack = false;
+      if (trackId) {
+        const first = seenTracks.get(trackId);
+        if (first !== undefined) {
+          duplicateTrack = true;
+          push(playlist, 'duplicate', 'error', `Même titre Deezer qu’à la position ${first + 1}.`, index, trackId);
+        } else seenTracks.set(trackId, index);
+      }
+      const songKey = `${normalizeAdminSearch(title)}|${normalizeAdminSearch(answer)}`;
+      if (!duplicateTrack && title && answer) {
+        const first = seenSongs.get(songKey);
+        if (first !== undefined && first !== index) {
+          push(playlist, 'duplicate', 'warning', `Même titre et même réponse qu’à la position ${first + 1}.`, index, trackId);
+        } else seenSongs.set(songKey, index);
+      }
+      if (!trackId) return;
+
+      const metadata = metadataByTrackId.get(trackId);
+      if (!metadata) {
+        push(playlist, 'metadata-unavailable', 'warning', 'Métadonnées Deezer introuvables pour ce titre.', index, trackId);
+        return;
+      }
+      if (!metadata.preview) {
+        push(playlist, 'missing-preview', 'error', 'Aucun extrait Deezer jouable.', index, trackId);
+      }
+      if (metadata.explicit) {
+        push(playlist, 'explicit', 'error', 'Titre signalé explicite par Deezer.', index, trackId);
+      }
+      if (title && metadata.title && !looseTitleMatch(title, metadata.title)) {
+        push(
+          playlist,
+          'title-mismatch',
+          'warning',
+          `Le titre affiché ne semble pas correspondre à la piste Deezer « ${metadata.title} ».`,
+          index,
+          trackId
+        );
+      }
+
+      const year = metadata.releaseDate ? Number(String(metadata.releaseDate).slice(0, 4)) : NaN;
+      const decade = slug === 'annees-80' ? [1980, 1989]
+        : slug === 'annees-90' ? [1990, 1999]
+          : slug === 'annees-2000' ? [2000, 9999]
+            : null;
+      if (decade) {
+        if (!Number.isFinite(year)) {
+          push(playlist, 'category-check', 'warning', 'Année de sortie Deezer inconnue : période à vérifier.', index, trackId);
+        } else if (year < decade[0] || year > decade[1]) {
+          push(
+            playlist,
+            'outside-category',
+            'error',
+            `Sortie Deezer en ${year}, hors de la période de la catégorie.`,
+            index,
+            trackId
+          );
+        }
+      }
+
+      if (slug === 'chanson-francaise' && likelyNonFrenchTitle(title || metadata.title)) {
+        push(
+          playlist,
+          'category-check',
+          'warning',
+          'Titre probablement non chanté en français : langue à vérifier.',
+          index,
+          trackId
+        );
+      }
+      if (slug === 'noel') {
+        const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
+        if (!NOEL_MARKERS.some((marker) => haystack.includes(marker))) {
+          push(
+            playlist,
+            'category-check',
+            'warning',
+            'Lien avec Noël non évident depuis le titre et l’album : à vérifier.',
+            index,
+            trackId
+          );
+        }
+      }
+      if (slug === 'tubes-ultra-connus' && typeof metadata.rank === 'number' && metadata.rank > 0 && metadata.rank < 80000) {
+        push(
+          playlist,
+          'category-check',
+          'warning',
+          'Popularité Deezer faible pour un tube ultra connu : à vérifier.',
+          index,
+          trackId
+        );
+      }
+
+      if (answer) {
+        const artists = [metadata.artist, ...(metadata.contributors || [])].filter(Boolean);
+        const answerIsArtist = artists.some(
+          (artist) => textContains(answer, artist) || textContains(artist, answer)
+        );
+        if (slug === 'films-disney-generiques' && answerIsArtist) {
+          push(
+            playlist,
+            'outside-category',
+            'warning',
+            'La réponse semble être l’artiste plutôt que le titre du film ou de la série.',
+            index,
+            trackId
+          );
+        } else if (slug !== 'films-disney-generiques' && artists.length && !answerIsArtist) {
+          // Les réponses de duos ou de films peuvent légitimement différer :
+          // avertissement seulement, à confirmer dans l’aperçu.
+          push(
+            playlist,
+            'artist-mismatch',
+            'warning',
+            `La réponse ne correspond pas clairement à l’artiste Deezer « ${metadata.artist} ».`,
+            index,
+            trackId
+          );
+        }
+      }
+    });
+  }
+  return issues;
+}
+
+export function isLikelyTestAccount(profile: Pick<UserProfile, 'name' | 'email' | 'uid'>): boolean {
+  const haystack = normalizeAdminSearch(`${profile.name || ''} ${profile.email || ''} ${profile.uid || ''}`);
+  return /(^|[^a-z0-9])(test|testeur|phase[0-9]|verif|probe|sonde|demo|temporaire|tmp)([^a-z0-9]|$)/.test(haystack)
+    || haystack.includes('@example.');
+}
+
+export interface AdminHistoryPlayer {
+  id: string;
+  uid?: string;
+  name: string;
+  score: number;
+  guest?: boolean;
+}
+
+export interface AdminGameHistoryEntry {
+  id: string;
+  code: string;
+  title: string;
+  gameType: string;
+  categoryId?: string;
+  categoryName?: string;
+  playlistId?: string;
+  playlistTitle?: string;
+  createdAt: number;
+  finishedAt: number;
+  rounds: number;
+  players: AdminHistoryPlayer[];
+  winner?: string;
+}
+
+export function historyEntryFromRoom(code: string, room: any, finishedAt = Date.now()): AdminGameHistoryEntry | null {
+  if (!room || room.phase !== 'scores') return null;
+  const players = Object.values(room.players || {})
+    .map((player: any) => ({
+      id: String(player.id || ''),
+      uid: typeof player.uid === 'string' ? player.uid : undefined,
+      name: String(player.name || 'Joueur').slice(0, 60),
+      score: Number(room.scores?.[player.id] || 0),
+      guest: !!player.guest,
+    }))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'fr'));
+  return {
+    id: `${code.toUpperCase()}:${room.createdAt || 0}:${room.rematchCount || 0}`,
+    code: code.toUpperCase(),
+    title: String(room.title || 'Partie sans titre').slice(0, 120),
+    gameType: String(room.gameType || ''),
+    categoryId: room.categoryId,
+    categoryName: room.categoryName,
+    playlistId: room.packId,
+    playlistTitle: room.playlistTitle,
+    createdAt: Number(room.createdAt || finishedAt),
+    finishedAt,
+    rounds: Array.isArray(room.questions) ? room.questions.length : 0,
+    players,
+    winner: players[0]?.name,
+  };
+}

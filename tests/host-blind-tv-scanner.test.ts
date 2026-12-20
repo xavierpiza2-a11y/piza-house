@@ -9,7 +9,10 @@ process.env.DATA_DIR = dataDir;
 process.env.SESSION_SECRET = 'secret-de-test-host-tv-scanner';
 process.env.ADMIN_EMAIL = 'admin@exemple.com';
 fs.writeFileSync(path.join(dataDir, 'rooms.json'), '{}');
-fs.writeFileSync(path.join(dataDir, 'users.json'), '{}');
+fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({
+  u_admin: { uid: 'u_admin', name: 'Admin', email: 'admin@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+  u_joueur: { uid: 'u_joueur', name: 'Joueur', email: 'joueur@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
+}));
 fs.writeFileSync(path.join(dataDir, 'saved.json'), JSON.stringify({
   pack1: {
     id: 'pack1', ownerUid: 'u_admin', title: 'Pack test', gameType: 'blindtest',

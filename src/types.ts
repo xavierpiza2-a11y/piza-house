@@ -271,6 +271,9 @@ export interface UserProfile {
   unlockedCosmetics?: string[];
   equippedCosmetics?: EquippedCosmetics;
   jokers?: JokerInventory;
+  createdAt?: number;
+  lastLoginAt?: number;
+  isTestAccount?: boolean;
 }
 
 export interface LevelInfo {

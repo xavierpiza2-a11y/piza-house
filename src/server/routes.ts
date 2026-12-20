@@ -16,6 +16,7 @@ import {
   getAppConfig,
   getRoom,
   getUser,
+  mutateSavedGame,
   mutateTvState,
   mutateUser,
   saveAppConfig,
@@ -37,9 +38,14 @@ import {
   collectTvToken,
   createTvPairing,
   getTvHostStatus,
+  listAdminTvScreens,
   normalizeTvPairingState,
   resolveTvState,
+  revokeAllTvScreens,
+  revokeTvPairingById,
+  revokeTvSessionById,
   revokeTvSessionsForPresence,
+  touchTvSession,
   updateHostPresence as updateTvHostPresence,
 } from './tvPairing';
 import {
@@ -55,7 +61,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { isBingoType, isPlaylistGameType, normalizeGameType, Player, Room, SavedGame, UserProfile } from '../types';
+import { isBingoType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import {
   cleanEquippedCosmetics,
   cleanJokerInventory,
@@ -72,7 +78,15 @@ import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
 import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
 import { categoryCounts, isCategoryVisible, isNoelCategory, pickRandomPlaylist } from '../lib/categories';
-import { playlistSummary, TRASH_RETENTION_MS } from '../lib/admin';
+import {
+  AdminTrackMetadata,
+  buildAdminQualityIssues,
+  deezerTrackIdFromUrl,
+  historyEntryFromRoom,
+  isLikelyTestAccount,
+  playlistSummary,
+  TRASH_RETENTION_MS,
+} from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import {
   buildCommentPrompt,
@@ -120,12 +134,16 @@ const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const SESSION_SECRET = getSessionSecret(DATA_DIR);
 
-apiRouter.use(makeAuthMiddleware(SESSION_SECRET));
+apiRouter.use(makeAuthMiddleware(SESSION_SECRET, async (payload) => {
+  const user = (await getUser(payload.uid)) as StoredUser | null;
+  if (!user) return false;
+  return Number(payload.sv || 0) === Number(user.sessionVersion || 0);
+}));
 
 // Profil tel que stocké (avec hash), jamais renvoyé tel quel.
 // awardedGames : marqueurs internes d'attribution de fin de partie
 // (idempotence), jamais renvoyés aux clients.
-type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[] };
+type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[]; sessionVersion?: number };
 
 // Catalogue avatar côté serveur (prix de la boutique) : la source client
 // est src/lib/constants.ts, non importable ici (assets images).
@@ -232,6 +250,15 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
     unlockedCosmetics,
     equippedCosmetics,
     jokers,
+    ...(Number.isFinite(user.createdAt) && Number(user.createdAt) > 0
+      ? { createdAt: Math.floor(Number(user.createdAt)) }
+      : {}),
+    ...(Number.isFinite(user.lastLoginAt) && Number(user.lastLoginAt) > 0
+      ? { lastLoginAt: Math.floor(Number(user.lastLoginAt)) }
+      : {}),
+    ...(Number.isFinite(user.sessionVersion) && Number(user.sessionVersion) > 0
+      ? { sessionVersion: Math.floor(Number(user.sessionVersion)) }
+      : {}),
     ...(user.passwordHash ? { passwordHash: user.passwordHash } : {}),
     ...(Array.isArray(user.awardedGames)
       ? {
@@ -264,6 +291,9 @@ function publicUser(user: StoredUser): UserProfile {
     unlockedCosmetics: clean.unlockedCosmetics,
     equippedCosmetics: clean.equippedCosmetics,
     jokers: clean.jokers,
+    createdAt: clean.createdAt,
+    lastLoginAt: clean.lastLoginAt,
+    isTestAccount: isLikelyTestAccount(clean),
   };
 }
 
@@ -334,6 +364,51 @@ function confirmNameError(res: Response, expected: string) {
 async function isNoelShopVisible(): Promise<boolean> {
   const state = await getAdminState();
   return state.shopCollections.noel !== false;
+}
+
+async function recordFinishedRoom(code: string, room: Room | null | undefined): Promise<void> {
+  const entry = historyEntryFromRoom(code, room);
+  if (!entry) return;
+  await mutateAdminState((state) => {
+    const existing = state.history.findIndex((item) => item.id === entry.id);
+    if (existing >= 0) {
+      const previous = state.history[existing];
+      state.history[existing] = { ...entry, finishedAt: previous.finishedAt || entry.finishedAt };
+    } else {
+      state.history.unshift(entry);
+    }
+    state.history = state.history
+      .sort((a, b) => b.finishedAt - a.finishedAt)
+      .slice(0, 200);
+    return true;
+  }).catch((err) => console.error('[ADMIN] history record error:', err));
+}
+
+async function recordFinishedRooms(rooms: Record<string, Room>): Promise<void> {
+  for (const [code, room] of Object.entries(rooms)) {
+    if (room.phase === 'scores') await recordFinishedRoom(code, room);
+  }
+}
+
+async function addAdminJournal(entry: {
+  adminUid: string;
+  targetUid: string;
+  targetName: string;
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename';
+  detail: string;
+  reason: string;
+}): Promise<void> {
+  await mutateAdminState((state) => {
+    state.journal.unshift({
+      id: `journal_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      at: Date.now(),
+      ...entry,
+      detail: entry.detail.slice(0, 240),
+      reason: entry.reason.slice(0, 240),
+    });
+    state.journal = state.journal.slice(0, 200);
+    return true;
+  });
 }
 
 // ── AUTHENTIFICATION : email + mot de passe simple, session longue durée ──
@@ -498,6 +573,7 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
           unlockedCosmetics: [],
           equippedCosmetics: {},
           jokers: defaultJokerInventory(),
+          createdAt: Date.now(),
         };
       }
       user.passwordHash = hashPassword(password);
@@ -511,10 +587,11 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     }
     user.email = cleanEmail;
     user.isAdmin = isAdmin;
+    user.lastLoginAt = Date.now();
     user = sanitizeStoredUser(user);
     await saveUser(user as UserProfile);
 
-    const token = signSessionToken({ uid, email: cleanEmail, isAdmin }, SESSION_SECRET);
+    const token = signSessionToken({ uid, email: cleanEmail, isAdmin, sv: Number(user.sessionVersion || 0) }, SESSION_SECRET);
     res.json({ user: publicUser(user), token });
   } catch (err: unknown) {
     console.error('[AUTH] Internal login error:', err);
@@ -1195,8 +1272,10 @@ async function applyDeferredTransition(code: string): Promise<void> {
     }
     return r;
   });
-  if (updated) broadcastToRoom(code, 'room:update', updated);
-  else {
+  if (updated) {
+    broadcastToRoom(code, 'room:update', updated);
+    if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
+  } else {
     // Extension apparue entre-temps : reprogrammer.
     const fresh = await getRoom(code).catch(() => null);
     const stillPending = fresh ? pendingTimeExtensionUntil(fresh, Date.now()) : null;
@@ -1351,6 +1430,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', updated);
+    if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
     // Pack rejoué terminé : meilleur score + compteur dans son dossier
     if (updated.phase === 'scores' && updated.packId && !updated.packRecorded) {
       const pack = (await getAllSavedGames())[updated.packId];
@@ -1977,6 +2057,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       return r;
     });
     if (marked) broadcastToRoom(code, 'room:update', marked);
+    await recordFinishedRoom(code, marked || room);
     res.json(outcome);
   } catch (err) {
     res.status(500).json({ error: "Échec de l'attribution des récompenses" });
@@ -2183,7 +2264,10 @@ setInterval(async () => {
         changed = advanceOriginalAuto(room, Date.now(), { hostPresent });
         return changed ? room : null;
       });
-      if (updated && changed) broadcastToRoom(code, 'room:update', updated);
+      if (updated && changed) {
+        broadcastToRoom(code, 'room:update', updated);
+        if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
+      }
     }
   } catch {
     // Le prochain tick réessaiera ; ne jamais casser le serveur pour ça.
@@ -2211,6 +2295,7 @@ apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     if (isAdmin && !isHost && !confirmNameMatches(req, code)) {
       return confirmNameError(res, code);
     }
+    if (room.phase === 'scores') await recordFinishedRoom(code, room);
     const ok = await deleteRoom(code);
     broadcastToRoom(code, 'room:deleted', { code });
     res.json({ success: ok });
@@ -2358,6 +2443,7 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
     if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
+    if (room.phase === 'scores') await recordFinishedRoom(code, room);
     maybeApplyDeferredTransition(code);
     res.json({ success: true, room: sanitizeRoom(room) });
   } catch (err) {
@@ -2427,6 +2513,7 @@ apiRouter.post('/rooms/:code/bingo-tap', async (req: Request, res: Response) => 
     if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
+    if (room.phase === 'scores') await recordFinishedRoom(code, room);
     maybeApplyDeferredTransition(code);
     res.json({ success: true, ...tapResult });
   } catch (err) {
@@ -2834,10 +2921,13 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
     if (!token) return res.status(401).json({ error: 'Écran TV non appairé.' });
-    const resolved = await mutateTv((state) => ({
-      state,
-      result: resolveTvState(state, token),
-    }));
+    const resolved = await mutateTv((state) => {
+      const touched = touchTvSession(state, token);
+      return {
+        state: touched.state,
+        result: resolveTvState(touched.state, token),
+      };
+    });
     if (!resolved) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
     const room = resolved.roomCode ? await getRoom(resolved.roomCode) : null;
     res.json({
@@ -3129,6 +3219,593 @@ apiRouter.delete('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Res
 });
 
 // ── APP CONFIG & PROMPTS ──
+// ── Administration : aperçu, qualité, comptes, historique, exports, TV ──
+
+const deezerMetadataCache = new Map<string, { at: number; value: AdminTrackMetadata | null }>();
+
+function normalizeDeezerMetadata(raw: any): AdminTrackMetadata | null {
+  if (!raw || raw.error || !raw.id || !raw.title) return null;
+  const contributors = Array.isArray(raw.contributors)
+    ? raw.contributors.map((c: any) => String(c?.name || '').trim()).filter(Boolean)
+    : [];
+  return {
+    id: String(raw.id),
+    title: String(raw.title).slice(0, 180),
+    artist: String(raw.artist?.name || contributors[0] || '').slice(0, 180),
+    contributors,
+    album: raw.album?.title ? String(raw.album.title).slice(0, 180) : undefined,
+    preview: raw.preview ? String(raw.preview) : null,
+    explicit: !!(raw.explicit_lyrics || raw.explicit_content_lyrics === 1),
+    releaseDate: raw.release_date ? String(raw.release_date) : null,
+    rank: Number.isFinite(Number(raw.rank)) ? Number(raw.rank) : null,
+  };
+}
+
+async function fetchDeezerTrackMetadata(trackId: string): Promise<AdminTrackMetadata | null> {
+  const cached = deezerMetadataCache.get(trackId);
+  const ttl = cached?.value ? 10 * 60 * 1000 : 30 * 1000;
+  if (cached && Date.now() - cached.at < ttl) return cached.value;
+  let value: AdminTrackMetadata | null = null;
+  try {
+    const response = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) value = normalizeDeezerMetadata(await response.json());
+  } catch {
+    value = null;
+  }
+  deezerMetadataCache.set(trackId, { at: Date.now(), value });
+  if (deezerMetadataCache.size > 12000) {
+    const oldest = deezerMetadataCache.keys().next().value;
+    if (oldest) deezerMetadataCache.delete(oldest);
+  }
+  return value;
+}
+
+async function fetchDeezerMetadataBatch(ids: string[]): Promise<Map<string, AdminTrackMetadata | null>> {
+  const result = new Map<string, AdminTrackMetadata | null>();
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(8, ids.length) }, async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++];
+      result.set(id, await fetchDeezerTrackMetadata(id));
+    }
+  });
+  await Promise.all(workers);
+  return result;
+}
+
+async function adminPlaylistWithCategory(id: string) {
+  const [playlists, categoryState] = await Promise.all([
+    getAllSavedGames(),
+    ensurePlaylistCategoriesMigrated(),
+  ]);
+  const playlist = playlists[id];
+  if (!playlist) return null;
+  const categories = new Map(categoryState.categories.map((category) => [category.id, category]));
+  const category = playlist.categoryId ? categories.get(playlist.categoryId) : undefined;
+  const validCategory = category && category.gameType === playlist.gameType ? category : undefined;
+  return { playlist, category: validCategory, categories };
+}
+
+function adminPlaylistDetail(playlist: SavedGame, category?: PlaylistCategory) {
+  return {
+    ...playlistSummary(playlist, category),
+    questions: (playlist.questions || []).map((question, index) => ({
+      index,
+      id: question.id,
+      title: question.title,
+      url: question.url,
+      trackId: deezerTrackIdFromUrl(question.url),
+      choices: question.choices,
+      answer: question.answer,
+      answerText: question.choices?.[question.answer] || '',
+    })),
+  };
+}
+
+apiRouter.get('/admin/playlists/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const found = await adminPlaylistWithCategory(getParam(req.params.id));
+    if (!found) return res.status(404).json({ error: 'Playlist introuvable.' });
+    res.json(adminPlaylistDetail(found.playlist, found.category));
+  } catch (err) {
+    console.error('[ADMIN] playlist detail error:', err);
+    res.status(500).json({ error: 'Aperçu de la playlist impossible.' });
+  }
+});
+
+apiRouter.get('/admin/deezer/search', requireAdmin, async (req: Request, res: Response) => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (q.length < 2) return res.status(400).json({ error: 'Recherche trop courte.' });
+  try {
+    const response = await fetch(
+      `https://api.deezer.com/search?limit=15&q=${encodeURIComponent(q)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!response.ok) throw new Error(`Deezer HTTP ${response.status}`);
+    const data = await response.json() as any;
+    const ids = (Array.isArray(data.data) ? data.data : [])
+      .map((track: any) => String(track.id || ''))
+      .filter((id: string) => /^\d{1,12}$/.test(id));
+    const metadata = await fetchDeezerMetadataBatch(ids);
+    res.json({
+      results: ids.map((id) => metadata.get(id)).filter(Boolean),
+    });
+  } catch (err) {
+    console.error('[ADMIN] Deezer search error:', err);
+    res.status(502).json({ error: 'Recherche Deezer indisponible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/playlists/:id/replace-track', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const found = await adminPlaylistWithCategory(id);
+    if (!found) return res.status(404).json({ error: 'Playlist introuvable.' });
+    if (!confirmNameMatches(req, found.playlist.title)) {
+      return confirmNameError(res, found.playlist.title);
+    }
+    const index = Number(req.body?.index);
+    const trackId = String(req.body?.trackId || '');
+    if (!Number.isInteger(index) || index < 0 || index >= (found.playlist.questions || []).length) {
+      return res.status(400).json({ error: 'Position du titre invalide.' });
+    }
+    if (!/^\d{1,12}$/.test(trackId)) {
+      return res.status(400).json({ error: 'Titre Deezer invalide.' });
+    }
+    const metadata = await fetchDeezerTrackMetadata(trackId);
+    if (!metadata) return res.status(404).json({ error: 'Titre Deezer introuvable.' });
+    if (!metadata.preview) return res.status(400).json({ error: 'Ce titre n’a pas d’extrait Deezer jouable.' });
+    if (metadata.explicit) return res.status(400).json({ error: 'Ce titre est signalé explicite par Deezer.' });
+    const requestedAnswer = String(req.body?.answer || '').trim().slice(0, 180);
+    const answerText = requestedAnswer || metadata.artist;
+    if (!answerText) return res.status(400).json({ error: 'Réponse manquante.' });
+
+    let failure = '';
+    const updated = await mutateSavedGame(id, (playlist) => {
+      if (playlist.title !== found.playlist.title || index >= playlist.questions.length) {
+        failure = 'La playlist a changé pendant la modification. Rouvre son aperçu.';
+        return null;
+      }
+      const duplicate = playlist.questions.some(
+        (question, questionIndex) =>
+          questionIndex !== index && deezerTrackIdFromUrl(question.url) === trackId
+      );
+      if (duplicate) {
+        failure = 'Ce titre est déjà présent dans cette playlist.';
+        return null;
+      }
+      const old = playlist.questions[index];
+      const wrongChoices = (old.choices || []).filter((_, choiceIndex) => choiceIndex !== old.answer);
+      if (wrongChoices.some((choice) => choice.trim().toLowerCase() === answerText.toLowerCase())) {
+        failure = 'La nouvelle réponse existe déjà parmi les autres propositions. Corrige d’abord la réponse ou choisis un autre titre.';
+        return null;
+      }
+      const choices = [...wrongChoices];
+      const answer = Math.min(Math.max(0, old.answer || 0), choices.length);
+      choices.splice(answer, 0, answerText);
+      playlist.questions[index] = {
+        id: old.id,
+        url: `https://www.deezer.com/track/${trackId}`,
+        title: metadata.title,
+        choices,
+        answer,
+      };
+      return playlist;
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Playlist introuvable.' });
+    const after = await adminPlaylistWithCategory(id);
+    res.json({
+      success: true,
+      playlist: after ? adminPlaylistDetail(after.playlist, after.category) : null,
+    });
+  } catch (err) {
+    console.error('[ADMIN] replace track error:', err);
+    res.status(500).json({ error: 'Remplacement du titre impossible.' });
+  }
+});
+
+apiRouter.post('/admin/playlists/:id/correct-answer', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const found = await adminPlaylistWithCategory(id);
+    if (!found) return res.status(404).json({ error: 'Playlist introuvable.' });
+    if (!confirmNameMatches(req, found.playlist.title)) {
+      return confirmNameError(res, found.playlist.title);
+    }
+    const index = Number(req.body?.index);
+    const answerText = String(req.body?.answer || '').trim().slice(0, 180);
+    if (!Number.isInteger(index) || index < 0 || index >= (found.playlist.questions || []).length) {
+      return res.status(400).json({ error: 'Position du titre invalide.' });
+    }
+    if (!answerText) return res.status(400).json({ error: 'Réponse manquante.' });
+    let failure = '';
+    const updated = await mutateSavedGame(id, (playlist) => {
+      if (playlist.title !== found.playlist.title || index >= playlist.questions.length) {
+        failure = 'La playlist a changé pendant la modification. Rouvre son aperçu.';
+        return null;
+      }
+      const question = playlist.questions[index];
+      const duplicate = (question.choices || []).some(
+        (choice, choiceIndex) =>
+          choiceIndex !== question.answer && choice.trim().toLowerCase() === answerText.toLowerCase()
+      );
+      if (duplicate) {
+        failure = 'Cette réponse existe déjà parmi les autres propositions.';
+        return null;
+      }
+      question.choices[question.answer] = answerText;
+      return playlist;
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Playlist introuvable.' });
+    const after = await adminPlaylistWithCategory(id);
+    res.json({
+      success: true,
+      playlist: after ? adminPlaylistDetail(after.playlist, after.category) : null,
+    });
+  } catch (err) {
+    console.error('[ADMIN] correct answer error:', err);
+    res.status(500).json({ error: 'Correction de la réponse impossible.' });
+  }
+});
+
+apiRouter.post('/admin/quality-check', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const [playlistsById, categoryState] = await Promise.all([
+      getAllSavedGames(),
+      ensurePlaylistCategoriesMigrated(),
+    ]);
+    const categories = new Map(categoryState.categories.map((category) => [category.id, category]));
+    const playlists = Object.values(playlistsById)
+      .filter((playlist) => isPlaylistGameType(playlist.gameType))
+      .sort((a, b) => a.gameType.localeCompare(b.gameType) || a.title.localeCompare(b.title, 'fr'));
+    const ids = [...new Set(
+      playlists.flatMap((playlist) =>
+        (playlist.questions || [])
+          .map((question) => deezerTrackIdFromUrl(question.url))
+          .filter((id): id is string => !!id)
+      )
+    )];
+    const metadata = await fetchDeezerMetadataBatch(ids);
+    const issues = buildAdminQualityIssues(
+      playlists.map((playlist) => {
+        const category = playlist.categoryId ? categories.get(playlist.categoryId) : undefined;
+        const validCategory = category && category.gameType === playlist.gameType ? category : undefined;
+        return {
+          id: playlist.id,
+          title: playlist.title,
+          gameType: playlist.gameType,
+          categoryId: validCategory?.id,
+          categoryName: validCategory?.name,
+          questions: playlist.questions,
+        };
+      }),
+      metadata
+    );
+    const byKind: Record<string, number> = {};
+    for (const issue of issues) byKind[issue.kind] = (byKind[issue.kind] || 0) + 1;
+    res.json({
+      checkedAt: Date.now(),
+      playlists: playlists.length,
+      tracks: playlists.reduce((sum, playlist) => sum + (playlist.questions || []).length, 0),
+      uniqueTracks: ids.length,
+      errors: issues.filter((issue) => issue.severity === 'error').length,
+      warnings: issues.filter((issue) => issue.severity === 'warning').length,
+      byKind,
+      issues: issues.slice(0, 1000),
+      truncated: issues.length > 1000,
+    });
+  } catch (err) {
+    console.error('[ADMIN] quality check error:', err);
+    res.status(500).json({ error: 'Contrôle qualité impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/admin/journal', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const state = await getAdminState();
+    const targetUid = String(req.query.targetUid || '');
+    const journal = targetUid
+      ? state.journal.filter((entry) => entry.targetUid === targetUid)
+      : state.journal;
+    res.json({ journal: journal.slice(0, 100) });
+  } catch (err) {
+    console.error('[ADMIN] journal error:', err);
+    res.status(500).json({ error: 'Journal indisponible.' });
+  }
+});
+
+apiRouter.post('/admin/users/:uid/rename', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (!confirmNameMatches(req, target.name)) return confirmNameError(res, target.name);
+    const name = String(req.body?.name || '').trim().slice(0, 60);
+    if (!name) return res.status(400).json({ error: 'Nouveau prénom manquant.' });
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser) as StoredUser;
+      if (user.name !== target.name) {
+        failure = 'Le joueur a changé pendant la modification. Rouvre sa fiche.';
+        return { result: null };
+      }
+      user.name = name;
+      return { next: user, result: user };
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Joueur introuvable.' });
+    await addAdminJournal({
+      adminUid: req.auth!.uid,
+      targetUid: uid,
+      targetName: name,
+      type: 'rename',
+      detail: `Prénom changé de « ${target.name} » en « ${name} »`,
+      reason: String(req.body?.reason || 'Correction du prénom').trim().slice(0, 240),
+    }).catch((err) => console.error('[ADMIN] rename journal error:', err));
+    res.json({ success: true, user: publicUser(updated as StoredUser) });
+  } catch (err) {
+    console.error('[ADMIN] rename error:', err);
+    res.status(500).json({ error: 'Renommage impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/users/:uid/gift', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (!confirmNameMatches(req, target.name)) return confirmNameError(res, target.name);
+    const type = String(req.body?.type || '');
+    const reason = String(req.body?.reason || '').trim().slice(0, 240);
+    if (!reason) return res.status(400).json({ error: 'Motif du cadeau requis.' });
+    const amount = Number(req.body?.amount);
+    const itemId = String(req.body?.itemId || '');
+    let detail = '';
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser) as StoredUser;
+      if (user.name !== target.name) {
+        failure = 'Le joueur a changé pendant la modification. Rouvre sa fiche.';
+        return { result: null };
+      }
+      if (type === 'stars') {
+        if (!Number.isInteger(amount) || amount < 1 || amount > 10000) {
+          failure = 'Nombre d’étoiles invalide (1 à 10 000).';
+          return { result: null };
+        }
+        user.stars = Math.min(1000000, (user.stars || 0) + amount);
+        detail = `${amount} étoile(s) offerte(s)`;
+      } else if (type === 'joker') {
+        if (!isJokerId(itemId) || !Number.isInteger(amount) || amount < 1 || amount > 20) {
+          failure = 'Joker ou quantité invalide (1 à 20).';
+          return { result: null };
+        }
+        const inventory = cleanJokerInventory(user.jokers);
+        inventory[itemId] = Math.min(999, (inventory[itemId] || 0) + amount);
+        user.jokers = inventory;
+        detail = `${amount} joker(s) ${jokerById(itemId)?.name || itemId} offert(s)`;
+      } else if (type === 'cosmetic') {
+        const cosmetic = cosmeticById(itemId);
+        if (!cosmetic) {
+          failure = 'Cosmétique introuvable.';
+          return { result: null };
+        }
+        const unlocked = cleanUnlockedCosmetics(user.unlockedCosmetics);
+        if (unlocked.includes(itemId)) {
+          failure = 'Ce cosmétique est déjà possédé.';
+          return { result: null };
+        }
+        user.unlockedCosmetics = [...unlocked, itemId];
+        detail = `Cosmétique « ${cosmetic.name} » offert`;
+      } else if (type === 'avatar') {
+        if (!(itemId in AVATAR_PRICES)) {
+          failure = 'Avatar introuvable.';
+          return { result: null };
+        }
+        const unlocked = Array.isArray(user.unlockedAvatars) ? user.unlockedAvatars : [];
+        if (unlocked.includes(itemId)) {
+          failure = 'Cet avatar est déjà possédé.';
+          return { result: null };
+        }
+        user.unlockedAvatars = [...unlocked, itemId];
+        detail = `Avatar « ${itemId} » offert`;
+      } else {
+        failure = 'Type de cadeau invalide.';
+        return { result: null };
+      }
+      return { next: user, result: user };
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Joueur introuvable.' });
+    let journalSaved = true;
+    try {
+      await addAdminJournal({
+        adminUid: req.auth!.uid,
+        targetUid: uid,
+        targetName: target.name,
+        type: type === 'stars' ? 'gift-stars'
+          : type === 'joker' ? 'gift-joker'
+            : type === 'avatar' ? 'gift-avatar'
+              : 'gift-cosmetic',
+        detail,
+        reason,
+      });
+    } catch (err) {
+      journalSaved = false;
+      console.error('[ADMIN] gift journal error:', err);
+    }
+    res.json({ success: true, user: publicUser(updated as StoredUser), detail, journalSaved });
+  } catch (err) {
+    console.error('[ADMIN] gift error:', err);
+    res.status(500).json({ error: 'Cadeau impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/users/:uid/reset-password', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (!confirmNameMatches(req, target.name)) return confirmNameError(res, target.name);
+    if (target.email?.toLowerCase() === ADMIN_EMAIL || uid === req.auth!.uid) {
+      return res.status(400).json({
+        error: 'Le mot de passe administrateur se change dans la configuration du serveur, pas ici.',
+      });
+    }
+    const temporaryPassword = `Piza-${crypto.randomBytes(4).toString('hex')}-${crypto.randomBytes(3).toString('hex')}`;
+    const passwordHash = hashPassword(temporaryPassword);
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser) as StoredUser;
+      if (user.name !== target.name) {
+        failure = 'Le joueur a changé pendant la modification. Rouvre sa fiche.';
+        return { result: null };
+      }
+      user.passwordHash = passwordHash;
+      user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+      return { next: user, result: user };
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Joueur introuvable.' });
+    let journalSaved = true;
+    try {
+      await addAdminJournal({
+        adminUid: req.auth!.uid,
+        targetUid: uid,
+        targetName: target.name,
+        type: 'password-reset',
+        detail: 'Mot de passe réinitialisé et anciennes sessions déconnectées',
+        reason: String(req.body?.reason || 'Réinitialisation demandée').trim().slice(0, 240),
+      });
+    } catch (err) {
+      journalSaved = false;
+      console.error('[ADMIN] password reset journal error:', err);
+    }
+    res.json({ success: true, temporaryPassword, journalSaved });
+  } catch (err) {
+    console.error('[ADMIN] password reset error:', err);
+    res.status(500).json({ error: 'Réinitialisation impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/admin/history', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const rooms = await getAllRooms();
+    await recordFinishedRooms(rooms);
+    const state = await getAdminState();
+    res.json({
+      history: state.history.slice(0, 200),
+      note: 'Les parties déjà purgées avant la mise en place de cet historique ne peuvent pas être reconstruites.',
+    });
+  } catch (err) {
+    console.error('[ADMIN] history error:', err);
+    res.status(500).json({ error: 'Historique indisponible.' });
+  }
+});
+
+apiRouter.get('/admin/export/playlists', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const [playlists, categoryState] = await Promise.all([
+      getAllSavedGames(),
+      ensurePlaylistCategoriesMigrated(),
+    ]);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      categories: [...categoryState.categories].sort(
+        (a, b) => a.gameType.localeCompare(b.gameType) || a.sortOrder - b.sortOrder
+      ),
+      playlists: Object.values(playlists)
+        .filter((playlist) => isPlaylistGameType(playlist.gameType))
+        .sort((a, b) => a.gameType.localeCompare(b.gameType) || a.title.localeCompare(b.title, 'fr')),
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="piza-house-playlists.json"');
+    res.send(JSON.stringify(payload, null, 2));
+  } catch (err) {
+    console.error('[ADMIN] playlist export error:', err);
+    res.status(500).json({ error: 'Export des playlists impossible.' });
+  }
+});
+
+apiRouter.get('/admin/export/users', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const users = await getAllUsers();
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      users: Object.values(users)
+        .map((user) => publicUser(user as StoredUser))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="piza-house-comptes.json"');
+    res.send(JSON.stringify(payload, null, 2));
+  } catch (err) {
+    console.error('[ADMIN] user export error:', err);
+    res.status(500).json({ error: 'Export des comptes impossible.' });
+  }
+});
+
+apiRouter.get('/admin/tv-screens', requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const screens = await mutateTv((state) => ({
+      state,
+      result: listAdminTvScreens(state),
+    }));
+    res.json(screens);
+  } catch (err) {
+    console.error('[ADMIN] TV screens error:', err);
+    res.status(500).json({ error: 'Liste des écrans TV indisponible.' });
+  }
+});
+
+apiRouter.delete('/admin/tv-screens/:id', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = getParam(req.params.id);
+    const before = await mutateTv((state) => ({
+      state,
+      result: listAdminTvScreens(state),
+    }));
+    const screen = before.screens.find((item) => item.id === id);
+    const pairing = before.pairings.find((item) => item.id === id);
+    const expected = screen?.shortId || pairing?.shortId;
+    if (!expected) return res.status(404).json({ error: 'Écran TV introuvable.' });
+    if (!confirmNameMatches(req, expected)) return confirmNameError(res, expected);
+    const outcome = await mutateTv((state) => {
+      const session = revokeTvSessionById(state, id);
+      if (session.revoked) return { state: session.state, result: { revoked: true, kind: 'screen' } };
+      const pending = revokeTvPairingById(state, id);
+      return { state: pending.state, result: { revoked: pending.revoked, kind: 'pairing' } };
+    });
+    if (!outcome.revoked) return res.status(404).json({ error: 'Écran TV introuvable.' });
+    res.json({ success: true, kind: outcome.kind });
+  } catch (err) {
+    console.error('[ADMIN] TV revoke error:', err);
+    res.status(500).json({ error: 'Déconnexion de l’écran TV impossible.' });
+  }
+});
+
+apiRouter.post('/admin/tv-screens/revoke-all', requireAdmin, async (req: Request, res: Response) => {
+  try {
+    if (!confirmNameMatches(req, 'TOUS LES ÉCRANS')) {
+      return confirmNameError(res, 'TOUS LES ÉCRANS');
+    }
+    const outcome = await mutateTv((state) => {
+      const revoked = revokeAllTvScreens(state);
+      return {
+        state: revoked.state,
+        result: {
+          revokedSessions: revoked.revokedSessions,
+          revokedPairings: revoked.revokedPairings,
+        },
+      };
+    });
+    res.json({ success: true, ...outcome });
+  } catch (err) {
+    console.error('[ADMIN] TV revoke all error:', err);
+    res.status(500).json({ error: 'Déconnexion des écrans TV impossible.' });
+  }
+});
+
+
 // Config publique minimale : seuls les réglages nécessaires aux jeux
 // (interlude). Les prompts Studio IA et le mode commentaires sont
 // réservés à l'admin — un joueur ou un invité ne les lit plus.

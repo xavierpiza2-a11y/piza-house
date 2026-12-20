@@ -1382,3 +1382,213 @@ export const restoreTrashPlaylist = (id: string) =>
   trashAction(`${API_BASE}/admin/trash/playlists/${encodeURIComponent(id)}/restore`, 'POST', {});
 export const purgeTrashPlaylist = (id: string, confirmName: string) =>
   trashAction(`${API_BASE}/admin/trash/playlists/${encodeURIComponent(id)}`, 'DELETE', { confirmName });
+
+// ── Administration : aperçu, qualité, comptes, historique, exports, TV ──
+
+export interface AdminPlaylistDetail extends AdminPlaylistSummary {
+  questions: {
+    index: number;
+    id: string | number;
+    title: string;
+    url: string;
+    trackId: string | null;
+    choices: string[];
+    answer: number;
+    answerText: string;
+  }[];
+}
+
+export interface AdminDeezerTrack {
+  id: string;
+  title: string;
+  artist: string;
+  contributors?: string[];
+  album?: string;
+  preview?: string | null;
+  explicit?: boolean;
+  releaseDate?: string | null;
+  rank?: number | null;
+}
+
+export interface AdminQualityReport {
+  checkedAt: number;
+  playlists: number;
+  tracks: number;
+  uniqueTracks: number;
+  errors: number;
+  warnings: number;
+  byKind: Record<string, number>;
+  truncated: boolean;
+  issues: {
+    id: string;
+    kind: string;
+    severity: 'error' | 'warning';
+    message: string;
+    playlistId: string;
+    playlistTitle: string;
+    gameType: string;
+    categoryName?: string;
+    trackIndex?: number;
+    trackTitle?: string;
+    answer?: string;
+  }[];
+}
+
+export interface AdminJournalEntryClient {
+  id: string;
+  at: number;
+  targetUid: string;
+  targetName: string;
+  type: string;
+  detail: string;
+  reason: string;
+}
+
+export interface AdminHistoryEntryClient {
+  id: string;
+  code: string;
+  title: string;
+  gameType: string;
+  categoryName?: string;
+  playlistTitle?: string;
+  createdAt: number;
+  finishedAt: number;
+  rounds: number;
+  winner?: string;
+  players: { id: string; uid?: string; name: string; score: number; guest?: boolean }[];
+}
+
+export interface AdminTvScreens {
+  screens: {
+    id: string; shortId: string; createdAt: number; expiresAt: number;
+    lastSeenAt?: number; pairedVia: string; state: 'active' | 'expired';
+    roomCode: string | null; hostUpdatedAt?: number;
+  }[];
+  pairings: {
+    id: string; shortId: string; createdAt: number; expiresAt: number;
+    claimed: boolean; state: 'waiting' | 'claimed' | 'expired';
+  }[];
+}
+
+async function adminJsonAction(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<{ ok: boolean; error?: string; data?: any }> {
+  const res = await apiFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, data } : { ok: false, error: data.error, data };
+}
+
+export async function getAdminPlaylistDetail(id: string): Promise<AdminPlaylistDetail | null> {
+  const res = await apiFetch(`${API_BASE}/admin/playlists/${encodeURIComponent(id)}`);
+  return res.ok ? ((await res.json()) as AdminPlaylistDetail) : null;
+}
+
+export async function searchAdminDeezer(q: string): Promise<{ ok: boolean; error?: string; results: AdminDeezerTrack[] }> {
+  const res = await apiFetch(`${API_BASE}/admin/deezer/search?q=${encodeURIComponent(q)}`);
+  const data = await res.json().catch(() => ({}));
+  return res.ok
+    ? { ok: true, results: Array.isArray(data.results) ? data.results : [] }
+    : { ok: false, error: data.error, results: [] };
+}
+
+export const replaceAdminTrack = (
+  playlistId: string,
+  index: number,
+  trackId: string,
+  answer: string,
+  confirmName: string
+) => adminJsonAction(
+  `${API_BASE}/admin/playlists/${encodeURIComponent(playlistId)}/replace-track`,
+  'POST',
+  { index, trackId, answer, confirmName }
+);
+
+export const correctAdminAnswer = (
+  playlistId: string,
+  index: number,
+  answer: string,
+  confirmName: string
+) => adminJsonAction(
+  `${API_BASE}/admin/playlists/${encodeURIComponent(playlistId)}/correct-answer`,
+  'POST',
+  { index, answer, confirmName }
+);
+
+export async function runAdminQualityCheck(): Promise<{ ok: boolean; error?: string; report?: AdminQualityReport }> {
+  const result = await adminJsonAction(`${API_BASE}/admin/quality-check`, 'POST', {});
+  return result.ok ? { ok: true, report: result.data as AdminQualityReport } : { ok: false, error: result.error };
+}
+
+export async function getAdminJournal(targetUid?: string): Promise<AdminJournalEntryClient[]> {
+  const query = targetUid ? `?targetUid=${encodeURIComponent(targetUid)}` : '';
+  const res = await apiFetch(`${API_BASE}/admin/journal${query}`);
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => ({}));
+  return Array.isArray(data.journal) ? data.journal : [];
+}
+
+export const giftAdminUser = (
+  uid: string,
+  payload: { type: string; amount?: number; itemId?: string; reason: string; confirmName: string }
+) => adminJsonAction(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/gift`, 'POST', payload);
+
+export const resetAdminPassword = (uid: string, confirmName: string, reason: string) =>
+  adminJsonAction(
+    `${API_BASE}/admin/users/${encodeURIComponent(uid)}/reset-password`,
+    'POST',
+    { confirmName, reason }
+  );
+
+export async function getAdminHistory(): Promise<{ history: AdminHistoryEntryClient[]; note?: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/history`);
+  if (!res.ok) return { history: [] };
+  const data = await res.json().catch(() => ({}));
+  return { history: Array.isArray(data.history) ? data.history : [], note: data.note };
+}
+
+export async function downloadAdminExport(kind: 'playlists' | 'users'): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/export/${kind}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    return { ok: false, error: data.error || 'Export impossible.' };
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = kind === 'playlists' ? 'piza-house-playlists.json' : 'piza-house-comptes.json';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { ok: true };
+}
+
+export async function getAdminTvScreens(): Promise<AdminTvScreens> {
+  const res = await apiFetch(`${API_BASE}/admin/tv-screens`);
+  if (!res.ok) return { screens: [], pairings: [] };
+  const data = await res.json().catch(() => ({}));
+  return {
+    screens: Array.isArray(data.screens) ? data.screens : [],
+    pairings: Array.isArray(data.pairings) ? data.pairings : [],
+  };
+}
+
+export const revokeAdminTvScreen = (id: string, confirmName: string) =>
+  adminJsonAction(`${API_BASE}/admin/tv-screens/${encodeURIComponent(id)}`, 'DELETE', { confirmName });
+
+export const revokeAllAdminTvScreens = (confirmName: string) =>
+  adminJsonAction(`${API_BASE}/admin/tv-screens/revoke-all`, 'POST', { confirmName });
+
+
+export const renameAdminUser = (uid: string, name: string, confirmName: string) =>
+  adminJsonAction(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/rename`, 'POST', {
+    name,
+    confirmName,
+  });

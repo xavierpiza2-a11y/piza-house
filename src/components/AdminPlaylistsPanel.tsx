@@ -26,6 +26,8 @@ import {
 } from '../lib/api';
 import { generatePack } from '../lib/packGeneration';
 import { normalizeStudioConfig } from '../lib/aiStudio';
+import { AdminPlaylistDetailModal } from './AdminPlaylistDetailModal';
+import { AdminQualityPanel } from './AdminQualityPanel';
 
 // Bibliothèque admin : visibilité des catégories, génération IA,
 // recherche/filtres/tris sur toutes les playlists.
@@ -47,6 +49,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
   const [filterGame, setFilterGame] = useState<PlaylistGameType | 'all'>('all');
   const [filterCategoryId, setFilterCategoryId] = useState('all');
   const [sort, setSort] = useState<PlaylistSort>('title');
+  const [detailPlaylistId, setDetailPlaylistId] = useState<string | null>(null);
 
   const categories = categoriesByGame[gameType] || [];
   const adminCategories = useMemo(() => sortCategoriesForAdmin(categories), [categories]);
@@ -218,6 +221,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
           );
         })}
       </div>
+      <AdminQualityPanel onOpenPlaylist={setDetailPlaylistId} />
       <div className="admin-section">
         <div className="admin-section-title">✨ Générer une playlist ({PLAYLIST_SIZES[gameType]} titres)</div>
         <div className="flex flex-col gap-2">
@@ -313,6 +317,9 @@ export const AdminPlaylistsPanel: React.FC = () => {
                     {p.plays ? ` · ▶️ ${p.plays}` : ''}{p.bestScore ? ` · 🏆 ${p.bestScore}` : ''}
                   </div>
                   <div className="pack-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailPlaylistId(p.id)}>
+                      Aperçu
+                    </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
                       const title = prompt('Renommer la playlist :', p.title);
                       if (title?.trim()) act('pack', () => updatePackAdmin(p.id, { title: title.trim() }));
@@ -355,7 +362,11 @@ export const AdminPlaylistsPanel: React.FC = () => {
           </>
         )}
       </div>
-
+      <AdminPlaylistDetailModal
+        playlistId={detailPlaylistId}
+        onClose={() => setDetailPlaylistId(null)}
+        onChanged={() => void load()}
+      />
     </div>
   );
 };
