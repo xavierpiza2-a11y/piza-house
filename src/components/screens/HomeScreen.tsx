@@ -26,7 +26,6 @@ const GameTileArt: React.FC<{ gameType: HomeGameType; label: string }> = ({ game
 interface HomeScreenProps {
   profile: UserProfile | null;
   guestName: string;
-  guestAvatar: string;
   onOpenProfile: () => void;
   onOpenLogin: () => void;
   onOpenHost: (gameType: GameType) => void;
@@ -39,7 +38,6 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   profile,
   guestName,
-  guestAvatar,
   onOpenProfile,
   onOpenLogin,
   onOpenHost,
@@ -55,8 +53,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [scanStatus, setScanStatus] = useState('');
 
   useEffect(() => {
-    if (profile?.name) setJoinName(profile.name);
-    else if (guestName) setJoinName(guestName);
+    // Compte connecté : son prénom. Invité : uniquement le pseudo saisi
+    // explicitement en invité, sinon champ vide (jamais un prénom de compte).
+    setJoinName(profile?.name || guestName || '');
   }, [profile, guestName]);
 
   // La liste des parties est réservée à l'admin côté serveur :
@@ -83,15 +82,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => clearInterval(interval);
   }, [profile?.isAdmin]);
 
-  const joinWithCode = (code: string) => {
-    setJoinErr('');
-    setScanStatus('');
-    const name = joinName.trim();
-    if (!name) {
-      setJoinErr('Entre ton prénom avant de scanner le QR code !');
-      return;
+  const requireJoinName = (): boolean => {
+    if (joinName.trim()) {
+      setJoinErr('');
+      return true;
     }
-    onJoinRoom(name, code.toUpperCase());
+    setJoinErr('Entre ton prénom avant de rejoindre la partie ou de scanner le QR code !');
+    return false;
+  };
+
+  const joinWithCode = (code: string) => {
+    setScanStatus('');
+    if (!requireJoinName()) return;
+    onJoinRoom(joinName.trim(), code.toUpperCase());
   };
 
   const handleScan = async (result: QrScanResult) => {
@@ -118,14 +121,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           {profile ? (
             <AvatarDisplay player={profile} size={46} />
           ) : (
-            <span id="hdrAvatarEmoji">{guestAvatar || '👤'}</span>
+            <span id="hdrAvatarEmoji" aria-hidden="true">👤</span>
           )}
         </button>
         <div className="hdr-info">
           <div className="hdr-hi">
             {isConnected && lvlInfo ? `${lvlInfo.icon} ${lvlInfo.name}` : 'Mode invité 🎭'}
           </div>
-          <div className="hdr-name">{isConnected ? profile.name : guestName || 'Piza-House'}</div>
+          <div className="hdr-name">{isConnected ? profile.name : 'Bienvenue'}</div>
           {isConnected && <PlayerTitle player={profile} />}
         </div>
         {isConnected && (
@@ -302,7 +305,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {joinErr && <p className="err show">{joinErr}</p>}
         {scanStatus && <p className="text-sm font-bold" role="status">{scanStatus}</p>}
       </div>
-      <QrScanner onScan={(result) => void handleScan(result)} />
+      <QrScanner onBeforeStart={requireJoinName} onScan={(result) => void handleScan(result)} />
     </div>
   );
 };

@@ -12,6 +12,7 @@ export type { QrScanResult } from '../lib/qrScan';
 
 export interface QrScannerProps {
   onScan: (result: QrScanResult) => void;
+  onBeforeStart?: () => boolean;
   title?: string;
   description?: string;
   buttonLabel?: string;
@@ -95,6 +96,7 @@ const MAX_DECODE_SIZE = 960;
 
 export const QrScanner: React.FC<QrScannerProps> = ({
   onScan,
+  onBeforeStart,
   title = 'Scanner un QR code',
   description = 'Scanne le QR code de la salle pour la rejoindre, ou celui de la TV pour l’appairer.',
   buttonLabel = '📷 Ouvrir la caméra',
@@ -238,6 +240,7 @@ export const QrScanner: React.FC<QrScannerProps> = ({
 
   const start = useCallback(async () => {
     if (phase === 'starting' || phase === 'scanning') return;
+    if (onBeforeStart && !onBeforeStart()) return;
     setError('');
     setNotice('');
     handledRef.current = false;
@@ -301,7 +304,7 @@ export const QrScanner: React.FC<QrScannerProps> = ({
 
     setPhase('scanning');
     startScanLoop(generation);
-  }, [fail, phase, startScanLoop, stopCamera]);
+  }, [fail, onBeforeStart, phase, startScanLoop, stopCamera]);
 
   const close = useCallback(() => {
     stopCamera();

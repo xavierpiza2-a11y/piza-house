@@ -96,16 +96,20 @@ import {
   type RoomLookup,
 } from './lib/reconnect';
 import { RoomCodeBadge } from './components/RoomCodeBadge';
+import {
+  clearGuestName,
+  normalizeGuestIdentity,
+  withGuestName,
+  type GuestIdentity,
+} from './lib/guestIdentity';
 
 export const App: React.FC = () => {
   // Auth state
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [guest, setGuest] = useState<{ id: string; name: string; avatar: string }>({
-    id: 'p' + ts(),
-    name: '',
-    avatar: randAvatar(),
-  });
+  const [guest, setGuest] = useState<GuestIdentity>(() =>
+    normalizeGuestIdentity(null, () => 'p' + ts(), randAvatar),
+  );
 
   // App Navigation
   const [currentTab, setCurrentTab] = useState<TabType>('home');
@@ -194,15 +198,25 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // 1. Initialize guest identity
+  // 1. Initialize guest identity. Les anciens pseudos locaux sans
+  // provenance invité sont nettoyés : ils pouvaient venir d'un compte.
   useEffect(() => {
-    let g = lsGet<{ id: string; name: string; avatar: string }>('bt:guest');
-    if (!g || !g.id) {
-      g = { id: 'p' + ts() + Math.random().toString(36).slice(2, 6), name: '', avatar: randAvatar() };
-      lsSet('bt:guest', g);
-    }
+    const g = normalizeGuestIdentity(
+      lsGet<Partial<GuestIdentity>>('bt:guest'),
+      () => 'p' + ts() + Math.random().toString(36).slice(2, 6),
+      randAvatar,
+    );
+    lsSet('bt:guest', g);
     setGuest(g);
   }, []);
+
+  const rememberGuestName = (name: string) => {
+    setGuest((current) => {
+      const updated = withGuestName(current, name);
+      lsSet('bt:guest', updated);
+      return updated;
+    });
+  };
 
   // Mode TV persistant (?tv=1) ou ancien lien salle (?tv=CODE) :
   // PersistentTv gère appairage, attente et suivi automatique de l'hôte.
@@ -298,9 +312,7 @@ export const App: React.FC = () => {
     if (idn.name && idn.name !== 'Invité') return true;
     const n = prompt('Choisis ton pseudo :', '');
     if (!n || !n.trim()) return false;
-    const updated = { ...guest, name: n.trim().slice(0, 20) };
-    setGuest(updated);
-    lsSet('bt:guest', updated);
+    rememberGuestName(n);
     return true;
   };
 
@@ -446,6 +458,12 @@ export const App: React.FC = () => {
     await logoutUser();
     setCurrentUser(null);
     setProfile(null);
+    // Repartir en invité neutre : jamais le prénom du compte déconnecté.
+    setGuest((current) => {
+      const neutral = clearGuestName(current);
+      lsSet('bt:guest', neutral);
+      return neutral;
+    });
     setCurrentTab('home');
     setScreen('home');
   };
@@ -568,6 +586,7 @@ export const App: React.FC = () => {
 
   // Join Room
   const handleJoinRoom = async (name: string, code: string) => {
+    if (!currentUser || !profile) rememberGuestName(name);
     const r = await dbGet<Room>(`rooms/${code}`);
     if (!r) {
       alert('Salle introuvable. Vérifie le code !');
@@ -1118,7 +1137,6 @@ export const App: React.FC = () => {
           <HomeScreen
             profile={profile}
             guestName={guest.name}
-            guestAvatar={guest.avatar}
             onOpenProfile={() => {
               if (profile) setCurrentTab('profile');
               else setUserProfileModalOpen(true);
