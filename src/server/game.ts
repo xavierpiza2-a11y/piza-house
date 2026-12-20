@@ -1,36 +1,81 @@
-import { GameType, Room } from '../types';
+import { GameType, isBingoType, JokerId, Room } from '../types';
+import { cleanEquippedCosmetics } from '../lib/shop';
+import { audioSyncPending, effectiveMusicStartedAt } from '../lib/audioSync';
+import {
+  BINGO_POINTS,
+  BINGO_PRESETS,
+  bingoChallengeForRound,
+  cellMatchesQuestion,
+  completedLines,
+  generateDrawOrder,
+  generateGrid,
+  generateNumberGrid,
+  gridSignature,
+  isCartonPlein,
+  normalizeOriginalDrawIntervalSec,
+  ORIGINAL_DRAW_INTERVAL_DEFAULT_SEC,
+  ORIGINAL_DRAW_INTERVAL_MAX_SEC,
+  ORIGINAL_DRAW_INTERVAL_MIN_SEC,
+  originalDrawIntervalSec,
+} from '../lib/bingo';
 
 // Durées par mode (miroir de src/lib/constants.ts, côté serveur = source de vérité)
 export const GAME_TIMERS: Record<GameType, number> = {
-  blindtest: 20,
+  blindtest: 15,
+  bingo_express: 30,
+  bingo_classique: 30,
+  bingo_defi: 30,
+  bingo_original: 10,
+  frenzy: 30,
   quiz: 20,
   catch: 30,
-  frenzy: 30,
   memory: 45,
   reflex: 9,
 };
 
 export function answerTime(gameType?: GameType): number {
-  return (gameType && GAME_TIMERS[gameType]) || 20;
+  return (gameType && GAME_TIMERS[gameType]) || 15;
 }
 
-// Série de bonnes réponses consécutives avant la manche `uptoRound`
+// Joker temps : +5 s personnelles sur la manche en cours.
+export const TIME_JOKER_BONUS_SEC = 5;
+// Grâce réseau historique après la deadline (réponse / tap bingo).
+export const ANSWER_GRACE_SEC = 2;
+
+// Manche protégée par le bouclier de série, si elle a déjà servi.
+// L'état interne fait foi (le champ public n'est publié qu'à la
+// révélation pour ne pas révéler qu'une réponse était mauvaise).
+export function shieldProtectedRound(room: Room, playerId: string): number | undefined {
+  return (
+    room.shopInternal?.players?.[playerId]?.shieldProtectedRound ??
+    room.players?.[playerId]?.jokerState?.shieldRound
+  );
+}
+
+// Série de bonnes réponses consécutives avant la manche `uptoRound`.
+// La manche protégée par le bouclier est sautée : elle n'incrémente
+// pas la série et ne la casse pas (points de la manche = 0 quand même).
 export function playerStreak(room: Room, playerId: string, uptoRound: number): number {
+  const protectedRound = shieldProtectedRound(room, playerId);
   let streak = 0;
   for (let i = 0; i < uptoRound; i++) {
     const q = room.questions[i];
     const ans = room.answers?.[i]?.[playerId];
     if (ans && q && ans.choice === q.answer) streak++;
+    else if (i === protectedRound && ans) continue;
     else streak = 0;
   }
   return streak;
 }
 
-// Points calculés côté serveur uniquement (même barème qu'avant côté client)
+// Points calculés côté serveur uniquement (même barème qu'avant côté client).
+// Joker temps sur cette manche : barème calculé sur la durée étendue
+// (+5 s) pour ce joueur, jamais de points négatifs.
 export function computePoints(room: Room, playerId: string, choice: number, elapsedSec: number): number {
   const q = room.questions[room.currentQ];
   if (!q || choice !== q.answer) return 0;
-  const maxTime = answerTime(room.gameType);
+  const extended = room.players?.[playerId]?.jokerState?.timeRound === room.currentQ;
+  const maxTime = answerTime(room.gameType) + (extended ? TIME_JOKER_BONUS_SEC : 0);
   const left = Math.max(0, maxTime - elapsedSec);
   const streak = playerStreak(room, playerId, room.currentQ);
   const base = Math.max(50, Math.round(1000 * (left / maxTime)));
@@ -47,19 +92,321 @@ function revealedUpTo(room: Room): number {
 
 // Copie de la salle sans les bonnes réponses des manches non révélées,
 // sans le hash du jeton d'hôte. answer = -1 tant que non révélée.
+// Manche courante non révélée : URL et choix restent (il faut jouer),
+// mais le titre est masqué. Manches futures : titre, URL et choix sont
+// retirés pour ne pas permettre de préparer les réponses à l'avance.
 export function sanitizeRoomForClient<T>(input: T): T {
   if (!input || typeof input !== 'object') return input;
   const room = input as unknown as Room;
+  const {
+    hostTokenHash: _ignored,
+    packOwnerUid: _o,
+    bingoInternal: _b,
+    usedCommentKeys: _u,
+    shopInternal: _s,
+    rewardsApplied: _r,
+    ...rest
+  } = room as unknown as Record<string, unknown>;
   if (!Array.isArray(room.questions)) {
-    const { hostTokenHash: _ignored, packOwnerUid: _o, ...rest } = room as unknown as Record<string, unknown>;
-    return rest as T;
+    return { ...rest, jokersEnabled: room.jokersEnabled !== false } as T;
   }
-  const { hostTokenHash: _ignored, packOwnerUid: _o, ...rest } = room;
   const upTo = revealedUpTo(room);
+  // Joueurs publics : cosmétiques nettoyés, jokerUsed et état public OK,
+  // mais jamais l'indice éliminé, et pas de shieldRound avant la
+  // révélation de la manche protégée (il révélerait la mauvaise réponse).
+  const players = room.players
+    ? Object.fromEntries(
+        Object.entries(room.players).map(([playerId, player]) => {
+          const { hintEliminated: _hint, shieldRound, ...jokerState } = player.jokerState || {};
+          const publicState = {
+            ...jokerState,
+            ...(shieldRound !== undefined && shieldRound <= upTo ? { shieldRound } : {}),
+          };
+          return [
+            playerId,
+            {
+              ...player,
+              cosmetics: cleanEquippedCosmetics(player.cosmetics),
+              ...(player.jokerUsed !== undefined ? { jokerUsed: player.jokerUsed } : {}),
+              ...(Object.keys(publicState).length ? { jokerState: publicState } : { jokerState: undefined }),
+            },
+          ];
+        })
+      )
+    : room.players;
+  // Réponses non révélées : présence seulement. Choix et points sont
+  // masqués (les points révéleraient la bonne réponse), et le score
+  // public exclut les points de la manche en cours jusqu'à révélation.
+  const answers = room.answers
+    ? Object.fromEntries(Object.entries(room.answers).map(([roundKey, byPlayer]) => {
+        const round = Number(roundKey);
+        if (!Number.isInteger(round) || round <= upTo || !byPlayer) return [roundKey, byPlayer];
+        return [roundKey, Object.fromEntries(Object.entries(byPlayer).map(([playerId, answer]) => [
+          playerId,
+          { ...answer, choice: -1, points: 0 },
+        ]))];
+      }))
+    : room.answers;
+  const scores = { ...(room.scores || {}) };
+  if (room.answers) {
+    for (const [roundKey, byPlayer] of Object.entries(room.answers)) {
+      const round = Number(roundKey);
+      if (!Number.isInteger(round) || round <= upTo || !byPlayer) continue;
+      for (const [playerId, answer] of Object.entries(byPlayer)) {
+        scores[playerId] = (scores[playerId] || 0) - (answer?.points || 0);
+      }
+    }
+  }
+  const bingo = room.bingo && room.gameType !== 'bingo_original'
+    ? {
+        ...room.bingo,
+        attempts: Object.fromEntries(Object.entries(room.bingo.attempts || {}).map(([roundKey, byPlayer]) => {
+          const round = Number(roundKey);
+          if (!Number.isInteger(round) || round <= upTo || !byPlayer) return [roundKey, byPlayer];
+          return [roundKey, Object.fromEntries(Object.entries(byPlayer).map(([playerId, attempt]) => [
+            playerId,
+            { cellId: null, ts: attempt.ts, masked: true },
+          ]))];
+        })),
+      }
+    : room.bingo;
   return {
     ...rest,
-    questions: room.questions.map((q, i) => (i <= upTo ? q : { ...q, answer: -1 })),
+    jokersEnabled: room.jokersEnabled !== false,
+    players,
+    answers,
+    scores,
+    ...(bingo ? { bingo } : {}),
+    questions: room.questions.map((q, i) => {
+      if (i <= upTo) return q;
+      if (i === room.currentQ) return { ...q, title: '', answer: -1 };
+      return { ...q, title: '', url: '', choices: [], answer: -1 };
+    }),
   } as T;
+}
+
+// ── Jokers boutique ──
+// Un seul joker par joueur et par partie, tous types confondus (le
+// double armé compte comme utilisé). L'authentification et l'inventaire
+// sont vérifiés par la route ; ici on valide le jeu, la phase et l'état
+// de la manche, puis on applique l'effet. L'état privé (indice éliminé,
+// bouclier) vit dans shopInternal, jamais diffusé aux autres joueurs.
+
+export type JokerActivationResult =
+  | { ok: true; jokerId: JokerId; hintEliminated?: number; timeBonusUntil?: number }
+  | { error: string; status: number };
+
+function shopPlayer(room: Room, playerId: string) {
+  if (!room.shopInternal) room.shopInternal = { players: {} };
+  if (!room.shopInternal.players[playerId]) room.shopInternal.players[playerId] = {};
+  return room.shopInternal.players[playerId];
+}
+
+export function resetRoomShopState(room: Room): void {
+  room.shopInternal = { players: {} };
+  room.rewardsApplied = {};
+  for (const player of Object.values(room.players || {})) {
+    player.jokerUsed = null;
+    player.jokerState = undefined;
+  }
+}
+
+export function hasPlayedCurrentRound(room: Room, playerId: string): boolean {
+  if (isBingoType(room.gameType) && room.gameType !== 'bingo_original') {
+    return !!room.bingo?.attempts?.[String(room.currentQ)]?.[playerId];
+  }
+  return !!room.answers?.[room.currentQ]?.[playerId];
+}
+
+// Deadline normale de la manche (compteur synchronisé sur l'audio).
+export function roundDeadline(room: Room, now: number): number {
+  return effectiveMusicStartedAt(room, now) + answerTime(room.gameType) * 1000;
+}
+
+// Extension temps encore en cours pour un joueur qui n'a pas joué :
+// la révélation doit attendre cette borne (max +5 s après la deadline).
+export function pendingTimeExtensionUntil(room: Room, now: number): number | null {
+  if (room.phase !== 'music') return null;
+  let until: number | null = null;
+  for (const player of Object.values(room.players || {})) {
+    const state = player.jokerState;
+    if (state?.timeRound !== room.currentQ || !state.timeBonusUntil) continue;
+    if (state.timeBonusUntil <= now) continue;
+    if (hasPlayedCurrentRound(room, player.id)) continue;
+    until = Math.max(until || 0, state.timeBonusUntil);
+  }
+  return until;
+}
+
+// Décalage d'horloge de manche (pause hôte, audio audible) : les
+// deadlines personnelles suivent le même décalage.
+export function shiftTimeBonuses(room: Room, deltaMs: number): void {
+  if (!deltaMs) return;
+  for (const player of Object.values(room.players || {})) {
+    const state = player.jokerState;
+    if (state?.timeRound === room.currentQ && state.timeBonusUntil) {
+      state.timeBonusUntil += deltaMs;
+    }
+  }
+}
+
+const isMusicalBingo = (room: Room) => isBingoType(room.gameType) && room.gameType !== 'bingo_original';
+
+export function activateJoker(
+  room: Room,
+  playerId: string,
+  jokerId: JokerId,
+  now: number,
+  claimId?: string
+): JokerActivationResult {
+  if (room.jokersEnabled === false) {
+    return { error: "Les jokers sont désactivés pour cette partie.", status: 409 };
+  }
+  const player = room.players?.[playerId];
+  if (!player) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
+  if (player.jokerUsed) {
+    return { error: 'Un seul joker par partie : tu as déjà utilisé le tien.', status: 409 };
+  }
+  if (room.phase === 'scores') return { error: 'La partie est terminée.', status: 409 };
+  if (room.gameType === 'bingo_original' && jokerId !== 'double') {
+    return {
+      error: 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
+      status: 400,
+    };
+  }
+
+  const deadline = roundDeadline(room, now);
+  const inMusicBeforeDeadline = () =>
+    room.phase === 'music' && now <= deadline + ANSWER_GRACE_SEC * 1000;
+
+  let hintEliminated: number | undefined;
+  let timeBonusUntil: number | undefined;
+
+  switch (jokerId) {
+    case 'hint': {
+      if (room.gameType !== 'blindtest') {
+        return { error: "L'indice n'est utilisable qu'au Blind Test.", status: 400 };
+      }
+      if (room.phase !== 'music') return { error: "L'indice s'utilise pendant la manche.", status: 409 };
+      if (hasPlayedCurrentRound(room, playerId)) {
+        return { error: 'Tu as déjà répondu sur cette manche.', status: 409 };
+      }
+      if (!inMusicBeforeDeadline()) return { error: 'Temps écoulé pour cette manche.', status: 409 };
+      const q = room.questions[room.currentQ];
+      const wrong = (q?.choices || []).map((_, i) => i).filter((i) => i !== q.answer);
+      if (!q || !wrong.length) return { error: 'Indice impossible sur cette manche.', status: 409 };
+      hintEliminated = wrong[Math.floor(Math.random() * wrong.length)];
+      const internal = shopPlayer(room, playerId);
+      internal.hintRound = room.currentQ;
+      internal.hintEliminated = hintEliminated;
+      player.jokerState = { hintRound: room.currentQ };
+      break;
+    }
+    case 'time': {
+      if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
+        return { error: "Le joker temps n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
+      }
+      if (room.phase !== 'music') return { error: "Le joker temps s'utilise pendant la manche.", status: 409 };
+      if (hasPlayedCurrentRound(room, playerId)) {
+        return { error: 'Tu as déjà joué sur cette manche.', status: 409 };
+      }
+      if (!inMusicBeforeDeadline()) return { error: 'Temps écoulé pour cette manche.', status: 409 };
+      timeBonusUntil = deadline + TIME_JOKER_BONUS_SEC * 1000;
+      shopPlayer(room, playerId);
+      player.jokerState = { timeRound: room.currentQ, timeBonusUntil };
+      break;
+    }
+    case 'second': {
+      if (!isMusicalBingo(room)) {
+        return { error: "La seconde chance n'est utilisable qu'aux bingos musicaux.", status: 400 };
+      }
+      if (room.phase !== 'music') {
+        return { error: "La seconde chance s'utilise pendant la manche, avant la révélation.", status: 409 };
+      }
+      if (!inMusicBeforeDeadline()) return { error: 'Temps écoulé pour cette manche.', status: 409 };
+      const internal = shopPlayer(room, playerId);
+      internal.secondArmedRound = room.currentQ;
+      internal.secondConsumedRound = undefined;
+      player.jokerState = { secondRound: room.currentQ };
+      break;
+    }
+    case 'shield': {
+      if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
+        return { error: "Le bouclier n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
+      }
+      const internal = shopPlayer(room, playerId);
+      internal.shieldArmed = true;
+      // Déjà répondu sur la manche en cours : le bouclier protège à
+      // partir de la manche suivante, pas rétroactivement.
+      internal.shieldFromRound =
+        room.phase === 'lobby'
+          ? 0
+          : room.phase === 'music' && !hasPlayedCurrentRound(room, playerId)
+            ? room.currentQ
+            : room.currentQ + 1;
+      player.jokerState = {};
+      break;
+    }
+    case 'double': {
+      const internal = shopPlayer(room, playerId);
+      internal.doubleArmed = true;
+      player.jokerState = { doubleArmed: true };
+      break;
+    }
+  }
+
+  player.jokerUsed = jokerId;
+  if (claimId) shopPlayer(room, playerId).claimId = claimId;
+  return { ok: true, jokerId, hintEliminated, timeBonusUntil };
+}
+
+// Bouclier : la première mauvaise réponse / tentative incorrecte après
+// activation est protégée (série préservée, manche à 0 point). Le champ
+// public shieldRound est posé mais masqué par sanitizeRoomForClient
+// jusqu'à la révélation de la manche.
+export function markShieldProtection(
+  room: Room,
+  playerId: string,
+  round: number,
+  correct: boolean
+): void {
+  if (correct) return;
+  const internal = room.shopInternal?.players?.[playerId];
+  if (!internal?.shieldArmed) return;
+  if (round < (internal.shieldFromRound ?? 0)) return;
+  if (internal.shieldProtectedRound !== undefined) return;
+  internal.shieldArmed = false;
+  internal.shieldProtectedRound = round;
+  const player = room.players?.[playerId];
+  if (player) player.jokerState = { ...(player.jokerState || {}), shieldRound: round };
+}
+
+// État privé du joueur concerné (reconnexion) : indice de la manche
+// courante uniquement, jamais celui d'une manche passée.
+export function privateJokerState(room: Room, playerId: string) {
+  const player = room.players?.[playerId];
+  const internal = room.shopInternal?.players?.[playerId];
+  const hintEliminated =
+    internal?.hintRound === room.currentQ && room.phase === 'music'
+      ? internal.hintEliminated
+      : undefined;
+  return {
+    jokerUsed: player?.jokerUsed ?? null,
+    jokerState: {
+      ...(player?.jokerState || {}),
+      ...(internal?.secondConsumedRound !== undefined
+        ? { secondConsumedRound: internal.secondConsumedRound }
+        : {}),
+      ...(hintEliminated !== undefined ? { hintEliminated } : {}),
+    },
+    secondConsumedRound: internal?.secondConsumedRound,
+    hintEliminated,
+    timeBonusUntil:
+      player?.jokerState?.timeRound === room.currentQ
+        ? player.jokerState.timeBonusUntil
+        : undefined,
+    doubleArmed: !!internal?.doubleArmed || !!player?.jokerState?.doubleArmed,
+  };
 }
 
 // ── Validation serveur des événements arcade ──
@@ -166,4 +513,478 @@ export function validateArcadeEvent(
   }
 
   return { error: 'Mode non arcade.', status: 400 };
+}
+
+// ── Bingo musical : génération des grilles et validation serveur ──
+// Le client n'envoie que l'id de la case tapée. Justesse, tampons, points
+// et annonces sont décidés ici, et appliqués à la révélation de la manche
+// (avant, rien ne fuit : ni tampon, ni points, ni justesse).
+
+export function initBingoState(room: Room): void {
+  if (!isBingoType(room.gameType)) return;
+  const preset = BINGO_PRESETS[room.gameType];
+  // Cadence Original : conservée au démarrage, entre étapes et en
+  // revanche ; une salle neuve sans réglage repart au défaut de 10 s.
+  if (preset.kind === 'numbers') {
+    room.originalDrawIntervalSec = normalizeOriginalDrawIntervalSec(room.originalDrawIntervalSec);
+  }
+  room.bingo = {
+    size: preset.size,
+    poolSize: room.questions.length,
+    grids: {},
+    attempts: {},
+    milestones: {},
+    announcements: [],
+    challenges: {},
+    poolCompletedFromLibrary: room.bingo?.poolCompletedFromLibrary,
+    drawnNumbers: preset.kind === 'numbers' ? [] : undefined,
+    currentNumber: preset.kind === 'numbers' ? null : undefined,
+    originalStage: preset.kind === 'numbers' ? 1 : undefined,
+    stageStop: preset.kind === 'numbers' ? null : undefined,
+    autoPaused: preset.kind === 'numbers' ? false : undefined,
+    autoPausedAt: preset.kind === 'numbers' ? null : undefined,
+    voiceEnabled: preset.kind === 'numbers' ? room.bingo?.voiceEnabled !== false : undefined,
+    revealAt: preset.kind === 'numbers' ? null : undefined,
+  };
+  room.bingoInternal = {
+    cellQuestion: {},
+    cellCategory: {},
+    attemptCorrect: {},
+    revealedRounds: [],
+    cellNumber: {},
+    drawOrder: preset.kind === 'numbers' ? generateDrawOrder() : undefined,
+  };
+  for (const playerId of Object.keys(room.players || {})) ensureBingoGrid(room, playerId);
+}
+
+export function ensureBingoGrid(room: Room, playerId: string): void {
+  if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) return;
+  if (room.bingo.grids[playerId]) return;
+  const preset = BINGO_PRESETS[room.gameType];
+  const signatures = new Set(Object.values(room.bingo.grids).map(gridSignature));
+  // Grille unique par joueur : on régénère tant qu'une grille identique existe
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (preset.kind === 'numbers') {
+      const grid = generateNumberGrid(Math.random, `p${playerId.slice(-4)}n`);
+      if (signatures.has(gridSignature(grid.cells)) && attempt < 59) continue;
+      room.bingo.grids[playerId] = grid.cells;
+      if (!room.bingoInternal.cellNumber) room.bingoInternal.cellNumber = {};
+      room.bingoInternal.cellNumber[playerId] = grid.cellNumber;
+    } else {
+      const grid = generateGrid(preset, room.questions, Math.random, `p${playerId.slice(-4)}c`);
+      if (signatures.has(gridSignature(grid.cells)) && attempt < 59) continue;
+      room.bingo.grids[playerId] = grid.cells;
+      room.bingoInternal.cellQuestion[playerId] = grid.cellQuestion;
+      room.bingoInternal.cellCategory[playerId] = grid.cellCategory;
+    }
+    room.bingo.milestones[playerId] = {};
+    return;
+  }
+}
+
+
+export type BingoTapResult =
+  | {
+      ok: true;
+      stamped?: boolean;
+      points?: number;
+      secondChanceUsed?: boolean;
+      reason?: 'not-drawn' | 'already-stamped' | 'free' | 'pass';
+    }
+  | { error: string; status: number };
+
+// Bingo Original (mécanique loto, précision Xavier 16 décembre 2026) :
+// pas de révélation, numéros en défilement continu. Cliquer une case dont
+// le numéro est déjà sorti (en cours ou passé) la tamponne immédiatement,
+// sans limite de clics : rattrapage libre, dans n'importe quel ordre.
+// Numéro pas encore sorti ou case déjà tamponnée : rien, sans pénalité.
+// Le premier clic qui complète l'étape en cours stoppe le jeu (arrêt
+// d'étape, clics gelés) ; seul l'hôte relance. Carton plein = scores.
+function stampOriginalCell(
+  room: Room,
+  playerId: string,
+  cellId: string | null,
+  now: number
+): BingoTapResult {
+  if (!room.bingo || !room.bingoInternal) return { error: 'Salle bingo invalide.', status: 409 };
+  if (room.phase !== 'music') return { error: 'Partie terminée ou pas encore commencée.', status: 409 };
+  if (room.bingo.stageStop) return { error: 'Arrêt d’étape : clics gelés, l’hôte relance.', status: 409 };
+  if (!room.players?.[playerId]) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
+  ensureBingoGrid(room, playerId);
+  const grid = room.bingo.grids[playerId];
+  if (!grid) return { error: 'Grille introuvable.', status: 409 };
+  if (cellId === null) return { ok: true, stamped: false, points: 0, reason: 'pass' };
+  const cell = grid.find((c) => c.id === cellId);
+  if (!cell) return { error: 'Case inconnue.', status: 400 };
+  if (cell.kind === 'free') return { ok: true, stamped: false, points: 0, reason: 'free' };
+  if (cell.stamped) return { ok: true, stamped: false, points: 0, reason: 'already-stamped' };
+  const number = room.bingoInternal.cellNumber?.[playerId]?.[cellId];
+  const drawn = room.bingo.drawnNumbers || [];
+  if (number == null || !drawn.includes(number)) {
+    return { ok: true, stamped: false, points: 0, reason: 'not-drawn' };
+  }
+
+  cell.stamped = true;
+  let points = BINGO_POINTS.cell;
+  const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
+  const lines = completedLines(grid, room.bingo.size);
+  const newly: number[] = [];
+  if (lines >= 1 && !milestones.quine) {
+    milestones.quine = true;
+    points += BINGO_POINTS.quine;
+    newly.push(1);
+    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'quine', points: BINGO_POINTS.quine, ts: now });
+  }
+  if (lines >= 2 && !milestones.double) {
+    milestones.double = true;
+    points += BINGO_POINTS.double;
+    newly.push(2);
+    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'double', points: BINGO_POINTS.double, ts: now });
+  }
+  if (isCartonPlein(grid) && !milestones.carton) {
+    milestones.carton = true;
+    points += BINGO_POINTS.carton;
+    newly.push(3);
+    room.bingo.announcements.push({ round: room.currentQ, playerId, kind: 'carton', points: BINGO_POINTS.carton, ts: now });
+  }
+  if (!room.scores) room.scores = {};
+  room.scores[playerId] = (room.scores[playerId] || 0) + points;
+  // Compatibilité XP/badges : la réponse est rattachée au tirage du numéro
+  // tamponné (rattrapage d'un ancien numéro = son tirage d'origine).
+  const drawIndex = drawn.indexOf(number);
+  if (!room.answers) room.answers = {};
+  if (!room.answers[drawIndex]) room.answers[drawIndex] = {};
+  const prevAnswer = room.answers[drawIndex][playerId];
+  room.answers[drawIndex][playerId] = {
+    choice: 0,
+    points: (prevAnswer?.points || 0) + points,
+    time: prevAnswer?.time || 0,
+    ts: now,
+  };
+
+  // Premier clic franchissant l'étape en cours (ou au-delà, saut direct) :
+  // arrêt immédiat. Les autres joueurs ne peuvent plus tamponner avant la
+  // relance hôte, donc personne ne vole l'étape suivante.
+  const stage = room.bingo.originalStage || 1;
+  const maxNew = newly.length ? Math.max(...newly) : 0;
+  if (maxNew >= stage) {
+    const completedStages: number[] = [];
+    const winners: Record<string, string[]> = {};
+    for (let s = stage; s <= maxNew; s++) {
+      completedStages.push(s);
+      winners[String(s)] = [playerId];
+    }
+    const nextStage = maxNew >= 3 ? null : maxNew + 1;
+    room.bingo.stageStop = { round: room.currentQ, completedStages, winners, nextStage };
+    room.bingo.originalStage = nextStage ?? 3;
+    if (!nextStage) room.phase = 'scores'; // carton plein : fin de partie
+  }
+  return { ok: true, stamped: true, points };
+}
+
+export function recordBingoTap(
+  room: Room,
+  playerId: string,
+  cellId: string | null,
+  now: number
+): BingoTapResult {
+  if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) {
+    return { error: 'Salle bingo invalide.', status: 409 };
+  }
+  if (room.gameType === 'bingo_original') return stampOriginalCell(room, playerId, cellId, now);
+  if (room.phase !== 'music' || room.pausedAt) return { error: 'Manche terminée ou en pause.', status: 409 };
+  // Compteur synchronisé sur l'audio audible : pas de tentative avant
+  // que la musique joue chez l'hôte (délai de grâce borné en repli).
+  if (audioSyncPending(room, now)) return { error: 'La musique démarre…', status: 409 };
+  if (!room.players?.[playerId]) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
+  ensureBingoGrid(room, playerId);
+  const grid = room.bingo.grids[playerId];
+  if (!grid) return { error: 'Grille introuvable.', status: 409 };
+  if (cellId !== null) {
+    const cell = grid.find((c) => c.id === cellId);
+    if (!cell) return { error: 'Case inconnue.', status: 400 };
+    if (cell.stamped) return { error: 'Case déjà tamponnée.', status: 409 };
+  }
+  const roundKey = String(room.currentQ);
+  if (!room.bingo.attempts[roundKey]) room.bingo.attempts[roundKey] = {};
+  // Seconde chance : un second tap remplace la tentative (et sa justesse
+  // interne), une seule fois, sur la manche où le joker a été armé.
+  const internal = room.shopInternal?.players?.[playerId];
+  const secondChance =
+    !!room.bingo.attempts[roundKey][playerId] &&
+    internal?.secondArmedRound === room.currentQ &&
+    internal.secondConsumedRound !== room.currentQ;
+  if (room.bingo.attempts[roundKey][playerId] && !secondChance) {
+    return { error: 'Une seule tentative par manche.', status: 409 };
+  }
+  // Joker temps : deadline personnelle étendue (+5 s), même grâce réseau.
+  const state = room.players[playerId].jokerState;
+  const personalDeadline =
+    state?.timeRound === room.currentQ && state.timeBonusUntil
+      ? Math.max(roundDeadline(room, now), state.timeBonusUntil)
+      : roundDeadline(room, now);
+  if (now > personalDeadline + ANSWER_GRACE_SEC * 1000) {
+    return { error: 'Temps écoulé.', status: 409 };
+  }
+
+  const preset = BINGO_PRESETS[room.gameType];
+  const correct =
+    cellId !== null &&
+    (preset.kind === 'numbers'
+      ? room.bingo.currentNumber != null &&
+        room.bingoInternal.cellNumber?.[playerId]?.[cellId] === room.bingo.currentNumber
+      : cellMatchesQuestion(
+      cellId,
+      room.currentQ,
+      room.questions,
+      room.bingoInternal.cellQuestion[playerId] || {},
+        room.bingoInternal.cellCategory[playerId] || {}
+      ));
+  room.bingo.attempts[roundKey][playerId] = { cellId, ts: now };
+  if (!room.bingoInternal.attemptCorrect[roundKey]) room.bingoInternal.attemptCorrect[roundKey] = {};
+  room.bingoInternal.attemptCorrect[roundKey][playerId] = correct;
+  if (secondChance && internal) {
+    internal.secondConsumedRound = room.currentQ;
+    const player = room.players[playerId];
+    player.jokerState = { ...(player.jokerState || {}), secondConsumedRound: room.currentQ };
+  }
+  return { ok: true, ...(secondChance ? { secondChanceUsed: true } : {}) };
+}
+
+// Applique les tentatives d'une manche à sa révélation : tampons, points,
+// quine / double ligne / carton plein. Idempotent par manche.
+export function applyBingoReveal(room: Room, round: number, now: number = Date.now()): void {
+  if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) return;
+  // Bingo Original : pas de révélation, tamponnage immédiat au clic.
+  if (room.gameType === 'bingo_original') return;
+  if (room.bingoInternal.revealedRounds.includes(round)) return;
+  room.bingoInternal.revealedRounds.push(round);
+
+  const roundKey = String(round);
+  const attempts = room.bingo.attempts[roundKey] || {};
+  if (!room.answers) room.answers = {};
+  if (!room.answers[round]) room.answers[round] = {};
+  if (!room.scores) room.scores = {};
+
+  for (const [playerId, attempt] of Object.entries(attempts)) {
+    const correct = !!room.bingoInternal.attemptCorrect[roundKey]?.[playerId];
+    // Bouclier évalué ici, sur la tentative finale, à la révélation :
+    // avant, rien ne doit révéler que la tentative était incorrecte.
+    markShieldProtection(room, playerId, round, correct);
+    let points = 0;
+    if (correct && attempt.cellId) {
+      const grid = room.bingo.grids[playerId] || [];
+      const cell = grid.find((c) => c.id === attempt.cellId);
+      if (cell && !cell.stamped) {
+        cell.stamped = true;
+        points += BINGO_POINTS.cell;
+        const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
+        const lines = completedLines(grid, room.bingo.size);
+        if (lines >= 1 && !milestones.quine) {
+          milestones.quine = true;
+          points += BINGO_POINTS.quine;
+          room.bingo.announcements.push({ round, playerId, kind: 'quine', points: BINGO_POINTS.quine, ts: now });
+        }
+        if (lines >= 2 && !milestones.double) {
+          milestones.double = true;
+          points += BINGO_POINTS.double;
+          room.bingo.announcements.push({ round, playerId, kind: 'double', points: BINGO_POINTS.double, ts: now });
+        }
+        if (isCartonPlein(grid) && !milestones.carton) {
+          milestones.carton = true;
+          points += BINGO_POINTS.carton;
+          room.bingo.announcements.push({ round, playerId, kind: 'carton', points: BINGO_POINTS.carton, ts: now });
+        }
+      }
+    }
+    attempt.correct = correct;
+    attempt.points = points;
+    // Compatibilité XP/badges/classement : choice = bonne réponse si juste
+    const q = room.questions[round];
+    room.answers[round][playerId] = {
+      choice: correct && q ? q.answer : -1,
+      points,
+      time: Math.max(0, (attempt.ts - (room.musicStartedAt || attempt.ts)) / 1000),
+      ts: attempt.ts,
+    };
+    room.scores[playerId] = (room.scores[playerId] || 0) + points;
+  }
+
+}
+
+// Relance hôte après un arrêt d'étape du Bingo Original : passe à l'étape
+// suivante sur les mêmes grilles et scores. Refuse si carton plein (la
+// suite, ce sont les scores finaux).
+export function resumeOriginalStage(room: Room): boolean {
+  if (room.gameType !== 'bingo_original' || !room.bingo?.stageStop) return false;
+  const next = room.bingo.stageStop.nextStage;
+  if (!next) return false;
+  room.bingo.originalStage = next;
+  room.bingo.stageStop = null;
+  return true;
+}
+
+// Défi flash du Bingo Défi : bonus validé par l'hôte, une fois par défi.
+export function awardBingoChallenge(
+  room: Room,
+  playerId: string,
+  now: number = Date.now()
+): { ok: true; points: number; label: string } | { error: string; status: number } {
+  if (room.gameType !== 'bingo_defi' || !room.bingo) {
+    return { error: 'Les défis flash concernent le Bingo Défi.', status: 400 };
+  }
+  if (room.phase !== 'reveal') return { error: 'Défi validable à la révélation.', status: 409 };
+  const label = bingoChallengeForRound(room.currentQ);
+  if (!label) return { error: 'Pas de défi flash sur cette manche.', status: 409 };
+  if (!room.players?.[playerId]) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
+  if (!room.bingo.challenges) room.bingo.challenges = {};
+  const roundKey = String(room.currentQ);
+  if (room.bingo.challenges[roundKey]) return { error: 'Défi déjà validé.', status: 409 };
+  room.bingo.challenges[roundKey] = { label, playerId, points: BINGO_POINTS.challenge, ts: now };
+  if (!room.scores) room.scores = {};
+  room.scores[playerId] = (room.scores[playerId] || 0) + BINGO_POINTS.challenge;
+  room.bingo.announcements.push({
+    round: room.currentQ, playerId, kind: 'challenge', points: BINGO_POINTS.challenge, ts: now,
+  });
+  return { ok: true, points: BINGO_POINTS.challenge, label };
+}
+
+// Bingo Original : révèle le numéro de la manche depuis l'ordre de tirage
+// gardé côté serveur. Les numéros déjà tirés sont publics, la suite reste secrète.
+export function advanceBingoDraw(room: Room): void {
+  if (room.gameType !== 'bingo_original' || !room.bingo || !room.bingoInternal?.drawOrder) return;
+  const order = room.bingoInternal.drawOrder;
+  const idx = Math.min(room.currentQ, order.length - 1);
+  room.bingo.currentNumber = order[idx];
+  room.bingo.drawnNumbers = order.slice(0, idx + 1);
+}
+
+// ── Bingo Original : défilement automatique des numéros ──
+// Pas de révélation : un nouveau numéro toutes les 5 à 20 s selon le
+// réglage hôte (défaut 10 s), en continu.
+// Une seule source de transitions : le planificateur serveur appelle
+// cette fonction sous verrou de salle (updateRoom), donc aucun double
+// tirage même avec plusieurs onglets hôte. Arrêt d'étape (premier clic
+// quine/double/carton), pause manuelle de l'hôte et absence de l'hôte
+// bloquent le défilement ; aucun interlude IA pendant le défilement.
+export interface OriginalAutoOptions {
+  hostPresent: boolean;
+  interludeDue?: boolean; // ignoré : plus d'interlude en Original
+}
+
+// Pause / reprise manuelle du défilement par l'hôte. La pause fige le
+// compte à rebours du prochain numéro ; à la reprise, l'horloge est
+// décalée de la durée de pause, rien n'est sauté. Les clics de
+// rattrapage restent possibles pendant la pause (voir stampOriginalCell).
+export function setOriginalAutoPaused(room: Room, paused: boolean, now: number = Date.now()): boolean {
+  if (room.gameType !== 'bingo_original' || !room.bingo) return false;
+  const wasPaused = !!room.bingo.autoPaused;
+  if (paused === wasPaused) return false;
+  if (paused) {
+    room.bingo.autoPaused = true;
+    room.bingo.autoPausedAt = now;
+  } else {
+    const pausedAt = room.bingo.autoPausedAt || now;
+    const shift = Math.max(0, now - pausedAt);
+    if (room.phase === 'music' && room.musicStartedAt) room.musicStartedAt += shift;
+    room.bingo.autoPaused = false;
+    room.bingo.autoPausedAt = null;
+  }
+  return true;
+}
+
+// Réglage hôte de la cadence, avant ou pendant la partie. On ne touche
+// ni au numéro courant ni à musicStartedAt : le compteur se recalcule
+// depuis le début du numéro en cours. Accélérer sous le temps déjà
+// écoulé fait sortir le prochain numéro au tick suivant (250 ms), une
+// seule fois ; ralentir allonge visiblement le compteur. Pendant une
+// pause, autoPausedAt fige l'écoulé et la reprise applique la cadence.
+export function setOriginalDrawIntervalSec(room: Room, seconds: unknown): boolean {
+  if (room.gameType !== 'bingo_original') return false;
+  if (
+    typeof seconds !== 'number' || !Number.isInteger(seconds)
+    || seconds < ORIGINAL_DRAW_INTERVAL_MIN_SEC
+    || seconds > ORIGINAL_DRAW_INTERVAL_MAX_SEC
+  ) return false;
+  room.originalDrawIntervalSec = seconds;
+  return true;
+}
+
+export { originalDrawIntervalSec, ORIGINAL_DRAW_INTERVAL_DEFAULT_SEC };
+
+export function advanceOriginalAuto(
+  room: Room,
+  now: number = Date.now(),
+  options: OriginalAutoOptions = { hostPresent: true }
+): boolean {
+  if (room.gameType !== 'bingo_original' || !room.bingo) return false;
+  if (!options.hostPresent || room.pausedAt || room.bingo.autoPaused) return false;
+  if (room.bingo.stageStop) return false; // arrêt d'étape : relance hôte
+
+  // Migration douce : une salle restée en ancienne phase révélation
+  // repart en défilement continu, prochain numéro dans 10 s.
+  if (room.phase === 'reveal' || room.phase === 'interlude') {
+    room.phase = 'music';
+    room.musicStartedAt = now;
+    room.bingo.revealAt = null;
+    return true;
+  }
+  if (room.phase !== 'music' || !room.musicStartedAt) return false;
+  if (now < room.musicStartedAt + originalDrawIntervalSec(room) * 1000) return false;
+
+  const isLast = room.currentQ + 1 >= room.questions.length;
+  if (isLast) {
+    // 75 numéros épuisés sans carton plein : scores finaux.
+    room.phase = 'scores';
+    room.bingo.revealAt = null;
+    return true;
+  }
+  room.currentQ += 1;
+  room.musicStartedAt = now;
+  room.pausedAt = null;
+  room.bingo.revealAt = null;
+  advanceBingoDraw(room);
+  return true;
+}
+
+// ── Verrou de génération du commentaire d'interlude ──
+// Plusieurs onglets hôte peuvent voir la phase interlude en même temps :
+// un seul obtient le verrou et génère, les autres attendent le résultat.
+// Verrou expiré après 30 s (onglet fermé en pleine génération) : un autre
+// onglet peut reprendre. Premier commentaire publié gagne.
+export const INTERLUDE_CLAIM_TTL_MS = 30000;
+
+export function claimInterludeComment(
+  room: Room,
+  round: number,
+  claimId: string,
+  now: number = Date.now()
+): boolean {
+  if (room.phase !== 'interlude') return false;
+  const current = room.interludeComment;
+  if (current?.comment && current.round === round) return false;
+  if (
+    current?.generating && current.round === round && current.claimId !== claimId
+    && now - (current.claimedAt || 0) < INTERLUDE_CLAIM_TTL_MS
+  ) return false;
+  room.interludeComment = { emoji: '🎤', comment: '', round, generating: true, claimId, claimedAt: now };
+  return true;
+}
+
+export function publishInterludeComment(
+  room: Room,
+  round: number,
+  claimId: string,
+  comment: string,
+  emoji: string,
+  now: number = Date.now()
+): boolean {
+  if (room.phase !== 'interlude') return false;
+  const current = room.interludeComment;
+  if (current?.comment && current.round === round) return false;
+  const claimActive = current?.generating && current.round === round
+    && now - (current.claimedAt || 0) < INTERLUDE_CLAIM_TTL_MS;
+  if (claimActive && current.claimId !== claimId) return false;
+  room.interludeComment = { emoji: emoji || '🎤', comment, round };
+  return true;
 }

@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { UserProfile } from '../../types';
 import { getLeaderboard } from '../../lib/api';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
 import { levelFor } from '../../lib/constants';
+import { Icon3D } from '../Icon3D';
 
 // Onglet Amis simple : la bande de la Piza-House (classement des comptes)
 // + invitation facile. Pas de graphe social compliqué, esprit famille.
@@ -41,7 +43,7 @@ export const FriendsScreen: React.FC = () => {
     <div className="wrap">
       <div className="app-header">
         <div className="hdr-info">
-          <div className="hdr-name">👥 Amis</div>
+          <div className="hdr-name hdr-name-icon"><Icon3D name="friends" size={30} /> Amis</div>
           <div className="hdr-hi">Ta bande de la Piza-House</div>
         </div>
       </div>
@@ -57,7 +59,7 @@ export const FriendsScreen: React.FC = () => {
       <div className="sect-title">La bande</div>
       {friends.length === 0 ? (
         <div className="placeholder">
-          <div className="ph-icon">👥</div>
+          <div className="ph-icon"><Icon3D name="friends" size={72} /></div>
           <h3>Personne pour l'instant</h3>
           <p>Les comptes de la famille apparaîtront ici dès leur première partie.</p>
         </div>
@@ -73,6 +75,7 @@ export const FriendsScreen: React.FC = () => {
                 </span>
                 <div className="fr-info">
                   <div className="fr-name">{f.name}</div>
+                  <PlayerTitle player={f} />
                   <div className="fr-comment">
                     {lvl.icon} {lvl.name} · niveau {lvl.level}
                   </div>

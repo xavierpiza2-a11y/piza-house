@@ -12,8 +12,9 @@ import {
   avatarSpaceAstroImg,
   avatarXavRobotImg,
 } from '../assets/images';
+import { NEW_AVATAR_IMAGES } from './assets3d';
 
-export const ANSWER_TIME = 20;
+export const ANSWER_TIME = 15;
 export const CIRC = 2 * Math.PI * 22;
 
 export const EMOJIS = ['🎵','🎸','🎹','🎺','🥁','🎤','🎧','🌟','🔥','💫','👑','🚀','😎','🎯','🍕','🎲','🎮'];
@@ -22,10 +23,16 @@ export const MEDALS = ['🥇','🥈','🥉'];
 export const FUNNY_EMOJIS = ['🤣','😭','🎯','🔥','💀','🤯','👻','🎸','🎺','🦜','🐸','🤦','😤','🥴'];
 
 export const GAMES: Record<GameType, GameDefinition> = {
-  blindtest: { id: 'blindtest', name: 'Blind Test', emoji: '🎤', hostPlays: false, timer: 20 },
+  blindtest: { id: 'blindtest', name: 'Blind Test', emoji: '🎤', hostPlays: true, timer: 15 },
+  bingo_classique: { id: 'bingo_classique', name: 'Bingo Classique', emoji: '🎱', hostPlays: true, timer: 30, tag: '🎱 BINGO 4×4' },
+  bingo_express: { id: 'bingo_express', name: 'Bingo Express', emoji: '⚡', hostPlays: true, timer: 30, tag: '🎱 BINGO 3×3' },
+  bingo_defi: { id: 'bingo_defi', name: 'Bingo Défi', emoji: '🎭', hostPlays: true, timer: 30, tag: '🎱 BINGO DÉFI' },
+  bingo_original: { id: 'bingo_original', name: 'Bingo Original', emoji: '⭐', hostPlays: true, timer: 10, tag: '🎱 BINGO 5×5' },
+  // Anciens modes remplacés/supprimés : définitions conservées pour
+  // afficher les salles/parties enregistrées héritées, plus proposés à la création.
+  frenzy: { id: 'frenzy', name: 'Frénésie Pizza', emoji: '👆', hostPlays: true, timer: 30, tag: '👆 ARCADE' },
   quiz: { id: 'quiz', name: 'Quiz Culture G.', emoji: '💡', hostPlays: true, timer: 20 },
   catch: { id: 'catch', name: 'Pizza Catch', emoji: '🍕', hostPlays: true, timer: 30, tag: '🍕 ARCADE' },
-  frenzy: { id: 'frenzy', name: 'Frénésie Pizza', emoji: '👆', hostPlays: true, timer: 30, tag: '👆 ARCADE' },
   memory: { id: 'memory', name: 'Mémoire du Chef', emoji: '🧠', hostPlays: true, timer: 45, tag: '🧠 ARCADE' },
   reflex: { id: 'reflex', name: 'Réflexe Éclair', emoji: '⚡', hostPlays: true, timer: 9, tag: '⚡ ARCADE' },
 };
@@ -171,6 +178,55 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
     image: avatarPartyDinoImg,
     svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#15803d"/><circle cx="50" cy="50" r="30" fill="#86efac"/></svg>`,
   },
+  // Série soirée 3D (18 décembre 2026)
+  avatar_frog_singer: {
+    id: 'avatar_frog_singer',
+    name: 'Grenouille Chanteuse 🐸',
+    price: 350,
+    desc: 'La grenouille crooner au micro doré et nœud papillon.',
+    image: NEW_AVATAR_IMAGES.avatar_frog_singer,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#14532d"/><circle cx="50" cy="55" r="30" fill="#4ade80"/></svg>`,
+  },
+  avatar_lotto_penguin: {
+    id: 'avatar_lotto_penguin',
+    name: 'Pingouin du Loto 🐧',
+    price: 400,
+    desc: 'Le pingouin porte-bonheur qui couve sa boule de loto.',
+    image: NEW_AVATAR_IMAGES.avatar_lotto_penguin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#1e3a8a"/><circle cx="50" cy="55" r="30" fill="#e2e8f0"/></svg>`,
+  },
+  avatar_owl_host: {
+    id: 'avatar_owl_host',
+    name: 'Hibou Animateur 🦉',
+    price: 500,
+    desc: 'Le hibou présentateur au micro doré, maître de cérémonie.',
+    image: NEW_AVATAR_IMAGES.avatar_owl_host,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#312e81"/><circle cx="50" cy="55" r="30" fill="#a78bfa"/></svg>`,
+  },
+  avatar_disco_bear: {
+    id: 'avatar_disco_bear',
+    name: 'Ours Disco 🪩',
+    price: 600,
+    desc: 'Ours afro et lunettes disco, roi de la piste de danse.',
+    image: NEW_AVATAR_IMAGES.avatar_disco_bear,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f59e0b"/></svg>`,
+  },
+  avatar_pizza_mascot: {
+    id: 'avatar_pizza_mascot',
+    name: 'Mascotte Pizza 🍕',
+    price: 750,
+    desc: 'La part de pizza mascotte, lunettes de soleil et bras levés.',
+    image: NEW_AVATAR_IMAGES.avatar_pizza_mascot,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#78350f"/><polygon points="50,22 18,82 82,82" fill="#f59e0b"/></svg>`,
+  },
+  avatar_unicorn_dj: {
+    id: 'avatar_unicorn_dj',
+    name: 'Licorne DJ 🦄',
+    price: 900,
+    desc: 'Licorne DJ arc-en-ciel aux platines de la soirée.',
+    image: NEW_AVATAR_IMAGES.avatar_unicorn_dj,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#701a75"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
 };
 
 export const BADGES: Badge[] = [
@@ -203,7 +259,7 @@ export function getAnswerTime(gameType?: GameType): number {
   if (gameType && GAMES[gameType]?.timer) {
     return GAMES[gameType].timer;
   }
-  return 20;
+  return 15;
 }
 
 export function getPlayerStreak(room: Room, playerId: string, uptoRound: number): number {

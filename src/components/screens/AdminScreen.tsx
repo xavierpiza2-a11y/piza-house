@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { AppConfig, GameType, Room, UserProfile } from '../../types';
+import { AppConfig, Room, UserProfile } from '../../types';
 import { CONFIG_REF, dbGet, dbRemove, dbSet, USERS_REF } from '../../lib/api';
 import { GAMES, levelFor } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
-import { DEFAULT_PROMPTS, DEFAULT_PROMPTS_QUIZ } from '../../lib/claude';
+import { AiStudioPanel } from '../AiStudioPanel';
+import { AdminPlaylistsPanel } from '../AdminPlaylistsPanel';
+import { Icon3D } from '../Icon3D';
 
 interface AdminScreenProps {
   currentProfile: UserProfile | null;
@@ -12,7 +14,7 @@ interface AdminScreenProps {
 }
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack, onEditPlayer }) => {
-  const [tab, setTab] = useState<'rooms' | 'profiles' | 'config'>('rooms');
+  const [tab, setTab] = useState<'rooms' | 'profiles' | 'playlists' | 'config'>('rooms');
   const [loading, setLoading] = useState(false);
 
   // Rooms
@@ -23,18 +25,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
 
   // Config
   const [config, setConfig] = useState<AppConfig>({
-    timer: 20,
+    timer: 15,
     rounds: 10,
     interludeEnabled: true,
     interludeFreq: 3,
     finalEnabled: true,
+    commentMode: 'ai',
   });
-
-  // Prompts
-  const [promptGame, setPromptGame] = useState<GameType>('blindtest');
-  const [promptInterlude, setPromptInterlude] = useState(DEFAULT_PROMPTS.interlude);
-  const [promptFinal, setPromptFinal] = useState(DEFAULT_PROMPTS.finalScores);
-  const [savePromptStatus, setSavePromptStatus] = useState(false);
 
   useEffect(() => {
     loadTabContent();
@@ -63,29 +60,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     } else if (tab === 'config') {
       const cfg = await dbGet<AppConfig>(CONFIG_REF);
       if (cfg) setConfig((prev) => ({ ...prev, ...cfg }));
-
-      const savedPrompts = await dbGet<any>(`${CONFIG_REF}/prompts`);
-      loadPromptsForGame(promptGame, savedPrompts);
     }
     setLoading(false);
-  };
-
-  const loadPromptsForGame = (g: GameType, savedData?: any) => {
-    const data = savedData || {};
-    const gamePrompts = data[g] || {};
-    if (g === 'quiz') {
-      setPromptInterlude(gamePrompts.interlude || DEFAULT_PROMPTS_QUIZ.interlude);
-      setPromptFinal(gamePrompts.finalScores || DEFAULT_PROMPTS_QUIZ.finalScores);
-    } else {
-      setPromptInterlude(gamePrompts.interlude || DEFAULT_PROMPTS.interlude);
-      setPromptFinal(gamePrompts.finalScores || DEFAULT_PROMPTS.finalScores);
-    }
-  };
-
-  const handleSwitchPromptGame = async (g: GameType) => {
-    setPromptGame(g);
-    const savedPrompts = await dbGet<any>(`${CONFIG_REF}/prompts`);
-    loadPromptsForGame(g, savedPrompts);
   };
 
   const handleDeleteRoom = async (code: string) => {
@@ -121,32 +97,22 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     await dbSet(CONFIG_REF, updated);
   };
 
-  const handleUpdateFreq = async (delta: number) => {
-    const newFreq = Math.min(5, Math.max(2, config.interludeFreq + delta));
-    const updated = { ...config, interludeFreq: newFreq };
+  // Bouton commentaires IA : activé = IA quand l'admin héberge,
+  // désactivé = banque préenregistrée pour tout le monde.
+  const handleToggleCommentMode = async () => {
+    const updated = {
+      ...config,
+      commentMode: config.commentMode === 'bank' ? ('ai' as const) : ('bank' as const),
+    };
     setConfig(updated);
     await dbSet(CONFIG_REF, updated);
   };
 
-  const handleSavePrompts = async () => {
-    await dbSet(`${CONFIG_REF}/prompts/${promptGame}`, {
-      interlude: promptInterlude,
-      finalScores: promptFinal,
-    });
-    setSavePromptStatus(true);
-    setTimeout(() => setSavePromptStatus(false), 2000);
-  };
-
-  const handleResetPrompts = async () => {
-    if (!confirm('Réinitialiser les prompts de ce jeu ?')) return;
-    await dbRemove(`${CONFIG_REF}/prompts/${promptGame}`);
-    if (promptGame === 'quiz') {
-      setPromptInterlude(DEFAULT_PROMPTS_QUIZ.interlude);
-      setPromptFinal(DEFAULT_PROMPTS_QUIZ.finalScores);
-    } else {
-      setPromptInterlude(DEFAULT_PROMPTS.interlude);
-      setPromptFinal(DEFAULT_PROMPTS.finalScores);
-    }
+  const handleUpdateFreq = async (delta: number) => {
+    const newFreq = Math.min(5, Math.max(1, config.interludeFreq + delta));
+    const updated = { ...config, interludeFreq: newFreq };
+    setConfig(updated);
+    await dbSet(CONFIG_REF, updated);
   };
 
   const phaseLabel = (p: string) => {
@@ -162,10 +128,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   return (
     <div className="game-screen active overflow-y-auto bg-[var(--bg)]">
       <div className="admin-header">
-        <button type="button" className="btn-back" onClick={onBack}>
-          ←
+        <button type="button" className="btn-back" onClick={onBack} aria-label="Retour">
+          <Icon3D name="back" size={34} />
         </button>
-        <div className="text-2xl">⚙️</div>
+        <Icon3D name="settings" size={40} />
         <div className="admin-header-info">
           <div className="admin-header-title">Panneau Admin</div>
           <div className="admin-header-sub">
@@ -185,13 +151,19 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
           className={`admin-tab ${tab === 'profiles' ? 'active' : ''}`}
           onClick={() => setTab('profiles')}
         >
-          👥 Joueurs
+          <span className="admin-tab-icon"><Icon3D name="friends" size={22} /> Joueurs</span>
+        </div>
+        <div
+          className={`admin-tab ${tab === 'playlists' ? 'active' : ''}`}
+          onClick={() => setTab('playlists')}
+        >
+          🎵 Playlists
         </div>
         <div
           className={`admin-tab ${tab === 'config' ? 'active' : ''}`}
           onClick={() => setTab('config')}
         >
-          ⚙️ Config
+          <span className="admin-tab-icon"><Icon3D name="settings" size={22} /> Config</span>
         </div>
       </div>
 
@@ -242,6 +214,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               </button>
             )}
           </div>
+        ) : tab === 'playlists' ? (
+          <AdminPlaylistsPanel />
         ) : tab === 'profiles' ? (
           <div className="admin-section">
             <div className="admin-section-title">Joueurs ({profiles.length})</div>
@@ -299,7 +273,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 <div className="config-row">
                   <div>
                     <div className="config-label">Commentaires interlude</div>
-                    <div className="config-sub">Xav commente entre les manches</div>
+                    <div className="config-sub">Xav commente entre les manches (Blind Test et bingos)</div>
                   </div>
                   <div onClick={() => handleToggleConfig('interludeEnabled')}>
                     <div
@@ -317,7 +291,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 >
                   <div>
                     <div className="config-label">Fréquence interlude</div>
-                    <div className="config-sub">Toutes les N manches</div>
+                    <div className="config-sub">Toutes les N manches (1 = chaque manche)</div>
                   </div>
                   <div className="config-val">
                     <button
@@ -340,6 +314,22 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
 
                 <div className="config-row">
                   <div>
+                    <div className="config-label">🤖 Commentaires IA (admin)</div>
+                    <div className="config-sub">
+                      {config.commentMode === 'bank'
+                        ? 'Désactivé : commentaires préenregistrés pour tout le monde'
+                        : 'Activé : IA quand tu héberges, préenregistrés sinon'}
+                    </div>
+                  </div>
+                  <div onClick={handleToggleCommentMode}>
+                    <div
+                      className={`cfg-toggle ${config.commentMode !== 'bank' ? 'on' : ''}`}
+                    />
+                  </div>
+                </div>
+
+                <div className="config-row">
+                  <div>
                     <div className="config-label">Commentaires scores finaux</div>
                     <div className="config-sub">Xav analyse le podium</div>
                   </div>
@@ -352,56 +342,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               </div>
             </div>
 
-            <div className="admin-section">
-              <div className="admin-section-title">Prompts IA</div>
-              <div className="pill-row mb-3.5">
-                <button
-                  type="button"
-                  className={`pill ${promptGame === 'blindtest' ? 'active' : ''}`}
-                  onClick={() => handleSwitchPromptGame('blindtest')}
-                >
-                  🎤 Blind Test
-                </button>
-                <button
-                  type="button"
-                  className={`pill ${promptGame === 'quiz' ? 'active' : ''}`}
-                  onClick={() => handleSwitchPromptGame('quiz')}
-                >
-                  💡 Quiz
-                </button>
-              </div>
-
-              <div className="admin-section-title">💬 Interlude</div>
-              <textarea
-                className="inp min-h-[120px] text-xs font-mono"
-                value={promptInterlude}
-                onChange={(e) => setPromptInterlude(e.target.value)}
-              />
-
-              <div className="admin-section-title">🏆 Scores finaux</div>
-              <textarea
-                className="inp min-h-[120px] text-xs font-mono"
-                value={promptFinal}
-                onChange={(e) => setPromptFinal(e.target.value)}
-              />
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  className="btn btn-secondary flex-1 text-xs"
-                  onClick={handleResetPrompts}
-                >
-                  ↺ Défaut
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary flex-1 text-xs"
-                  onClick={handleSavePrompts}
-                >
-                  {savePromptStatus ? '✅ Enregistré' : '💾 Sauver'}
-                </button>
-              </div>
-            </div>
+            <AiStudioPanel />
           </div>
         )}
       </div>

@@ -1,6 +1,7 @@
-// Génération de A à Z d'un pack blind test / quiz :
+// Génération de A à Z d'une playlist du jeu en cours :
 // génération IA -> vérification -> déduplication -> prêt à enregistrer/rejouer.
 import { GameType, Question } from '../types';
+import { isStudioGameType } from './aiStudio';
 import { generateQuestions } from './claude';
 import { searchDeezer } from './deezer';
 
@@ -54,49 +55,39 @@ export async function generatePack(
   theme: string,
   count: number,
   difficulty: string,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  studioConfig?: any
 ): Promise<GeneratedPack> {
-  if (gameType !== 'blindtest' && gameType !== 'quiz') {
-    throw new Error('La génération de packs concerne le blind test et le quiz.');
+  // Chaque jeu musical génère avec ses propres réglages Studio IA
+  // (plus de réutilisation aveugle du prompt blind test pour les bingos).
+  // L'Original est un bingo à numéros : aucune playlist à générer.
+  if (!isStudioGameType(gameType) || gameType === 'bingo_original') {
+    throw new Error('La génération de packs concerne le Blind Test et les bingos musicaux.');
   }
-  onProgress?.('✨ Génération des questions…');
-  let questions = dedupe(await generateQuestions(gameType, theme, count, difficulty));
+  onProgress?.('✨ Génération des titres…');
+  let questions = dedupe(await generateQuestions(gameType, theme, count, difficulty, studioConfig));
   let verifiedCount = questions.length;
   let rejected = 0;
 
-  if (gameType === 'blindtest') {
-    onProgress?.('🎧 Vérification des extraits Deezer…');
-    let res = await verifyBlindQuestions(questions);
-    verifiedCount = res.verified.length;
-    rejected = res.rejected;
-    questions = res.verified;
-    // Deuxième passe si des manches ont été rejetées : compléter
-    if (questions.length < count) {
-      onProgress?.('🔁 Complément des manches rejetées…');
-      const extra = dedupe(await generateQuestions(gameType, theme, count - questions.length + 3, difficulty))
-        .filter((q) => !questions.some((v) => norm(v.title) === norm(q.title)));
-      const res2 = await verifyBlindQuestions(extra);
-      rejected += res2.rejected;
-      questions = dedupe([...questions, ...res2.verified]).slice(0, count);
-      verifiedCount = questions.length;
-    }
-  } else {
-    // Quiz : questions complètes et sans doublon, compléter si besoin
-    questions = questions.filter((q) => q.title.trim() && q.choices.every((c) => c.trim()));
-    if (questions.length < count) {
-      const extra = dedupe(await generateQuestions(gameType, theme, count - questions.length, difficulty));
-      questions = dedupe([...questions, ...extra]).slice(0, count);
-    }
+  onProgress?.('🎧 Vérification des extraits Deezer…');
+  let res = await verifyBlindQuestions(questions);
+  verifiedCount = res.verified.length;
+  rejected = res.rejected;
+  questions = res.verified;
+  // Deuxième passe si des manches ont été rejetées : compléter
+  if (questions.length < count) {
+    onProgress?.('🔁 Complément des manches rejetées…');
+    const extra = dedupe(await generateQuestions(gameType, theme, count - questions.length + 3, difficulty, studioConfig))
+      .filter((q) => !questions.some((v) => norm(v.title) === norm(q.title)));
+    const res2 = await verifyBlindQuestions(extra);
+    rejected += res2.rejected;
+    questions = dedupe([...questions, ...res2.verified]).slice(0, count);
     verifiedCount = questions.length;
   }
 
   if (!questions.length) {
-    throw new Error(
-      gameType === 'blindtest'
-        ? "Aucun extrait Deezer jouable trouvé pour ce thème. Essaie un thème plus connu."
-        : 'Génération vide, réessaie.'
-    );
+    throw new Error("Aucun extrait Deezer jouable trouvé pour ce thème. Essaie un thème plus connu.");
   }
-  onProgress?.('💾 Enregistrement dans ta bibliothèque…');
+  onProgress?.('💾 Enregistrement dans les playlists de ce jeu…');
   return { questions, verified: verifiedCount, rejected };
 }

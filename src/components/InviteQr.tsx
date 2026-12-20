@@ -1,18 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { Icon3D } from './Icon3D';
 
 // QR code + lien d'invitation : les invités scannent, choisissent un pseudo, jouent.
 // Aucun compte requis.
-export const InviteQr: React.FC<{ roomCode: string }> = ({ roomCode }) => {
+export const InviteQr: React.FC<{ roomCode: string; size?: number }> = ({ roomCode, size = 180 }) => {
   const [dataUrl, setDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}${window.location.pathname}?join=${roomCode}`;
 
   useEffect(() => {
-    QRCode.toDataURL(link, { width: 220, margin: 1 })
+    QRCode.toDataURL(link, { width: Math.max(220, size * 2), margin: 1 })
       .then(setDataUrl)
       .catch(() => setDataUrl(''));
-  }, [link]);
+  }, [link, size]);
 
   const copy = async () => {
     try {
@@ -45,17 +46,20 @@ export const InviteQr: React.FC<{ roomCode: string }> = ({ roomCode }) => {
         <img
           src={dataUrl}
           alt={`QR code pour rejoindre la salle ${roomCode}`}
-          width={180}
-          height={180}
+          width={size}
+          height={size}
           style={{ borderRadius: 16, background: '#fff', padding: 6, margin: '0 auto' }}
         />
+      )}
+      {!dataUrl && (
+        <div className="text-xs font-bold text-white/80 break-all">{link}</div>
       )}
       <div className="flex gap-2 mt-3">
         <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={copy}>
           {copied ? '✅ Lien copié' : '🔗 Copier le lien'}
         </button>
         <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={share}>
-          📤 Partager
+          <Icon3D name="share" size={22} /> Partager
         </button>
       </div>
     </div>

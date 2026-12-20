@@ -1,0 +1,164 @@
+// Images 3D Piza-House générées dans le style validé par Xavier
+// (figurine douce et brillante, fond bleu nuit néon). Fichiers optimisés
+// en 512×512 WebP dans src/assets/images/3d ; les cadres ont un centre
+// et un extérieur transparents pour se poser autour des avatars.
+
+import stampPizza from '../assets/images/3d/stamp-pizza.webp';
+import stampStar from '../assets/images/3d/stamp-star.webp';
+import stampMicro from '../assets/images/3d/stamp-micro.webp';
+import stampCat from '../assets/images/3d/stamp-cat.webp';
+import stampCrown from '../assets/images/3d/stamp-crown.webp';
+import stampLotto from '../assets/images/3d/stamp-lotto.webp';
+import stampClover from '../assets/images/3d/stamp-clover.webp';
+import stampLightning from '../assets/images/3d/stamp-lightning.webp';
+
+import jokerHint from '../assets/images/3d/joker-hint.webp';
+import jokerTime from '../assets/images/3d/joker-time.webp';
+import jokerSecond from '../assets/images/3d/joker-second.webp';
+import jokerShield from '../assets/images/3d/joker-shield.webp';
+import jokerDouble from '../assets/images/3d/joker-double.webp';
+
+import frameNeon from '../assets/images/3d/frame-neon.webp';
+import frameGold from '../assets/images/3d/frame-gold.webp';
+import framePizza from '../assets/images/3d/frame-pizza.webp';
+import frameFlames from '../assets/images/3d/frame-flames.webp';
+import frameRainbow from '../assets/images/3d/frame-rainbow.webp';
+
+import avatarUnicornDj from '../assets/images/3d/avatar-unicorn-dj.webp';
+import avatarOwlHost from '../assets/images/3d/avatar-owl-host.webp';
+import avatarFrogSinger from '../assets/images/3d/avatar-frog-singer.webp';
+import avatarDiscoBear from '../assets/images/3d/avatar-disco-bear.webp';
+import avatarLottoPenguin from '../assets/images/3d/avatar-lotto-penguin.webp';
+import avatarPizzaMascot from '../assets/images/3d/avatar-pizza-mascot.webp';
+
+import categoryTubes from '../assets/images/3d/category-tubes.webp';
+import category80s from '../assets/images/3d/category-80s.webp';
+import category90s from '../assets/images/3d/category-90s.webp';
+import category2000s from '../assets/images/3d/category-2000s.webp';
+import categoryFrench from '../assets/images/3d/category-french.webp';
+import categoryFilms from '../assets/images/3d/category-films.webp';
+
+import gameBlindtest from '../assets/images/3d/game-blindtest.webp';
+import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
+import gameBingoExpress from '../assets/images/3d/game-bingo-express.webp';
+import gameBingoDefi from '../assets/images/3d/game-bingo-defi.webp';
+import gameBingoOriginal from '../assets/images/3d/game-bingo-original.webp';
+
+import victoryPizza from '../assets/images/3d/victory-pizza.webp';
+import iconHome from '../assets/images/3d/icon-home.webp';
+import iconLeaderboard from '../assets/images/3d/icon-leaderboard.webp';
+import iconFriends from '../assets/images/3d/icon-friends.webp';
+import iconShop from '../assets/images/3d/icon-shop.webp';
+import iconProfile from '../assets/images/3d/icon-profile.webp';
+import iconSettings from '../assets/images/3d/icon-settings.webp';
+import iconShare from '../assets/images/3d/icon-share.webp';
+import iconVoiceOn from '../assets/images/3d/icon-voice-on.webp';
+import iconVoiceOff from '../assets/images/3d/icon-voice-off.webp';
+import iconPause from '../assets/images/3d/icon-pause.webp';
+import iconPlay from '../assets/images/3d/icon-play.webp';
+import iconDraw from '../assets/images/3d/icon-draw.webp';
+import iconEnd from '../assets/images/3d/icon-end.webp';
+import iconBack from '../assets/images/3d/icon-back.webp';
+import iconCreate from '../assets/images/3d/icon-create.webp';
+import iconJoin from '../assets/images/3d/icon-join.webp';
+import iconStar from '../assets/images/3d/icon-star.webp';
+import iconTrophy from '../assets/images/3d/icon-trophy.webp';
+import iconBadge from '../assets/images/3d/icon-badge.webp';
+import iconRandom from '../assets/images/3d/icon-random.webp';
+import victoryStars from '../assets/images/3d/victory-stars.webp';
+import victoryNeon from '../assets/images/3d/victory-neon.webp';
+
+/** Visuels 3D des tuiles de jeux de l'accueil. */
+export const GAME_IMAGES: Record<string, string> = {
+  blindtest: gameBlindtest,
+  bingo_classique: gameBingoClassique,
+  bingo_express: gameBingoExpress,
+  bingo_defi: gameBingoDefi,
+  bingo_original: gameBingoOriginal,
+};
+
+export const STAMP_IMAGES: Record<string, string> = {
+  stamp_pizza: stampPizza,
+  stamp_star: stampStar,
+  stamp_micro: stampMicro,
+  stamp_cat: stampCat,
+  stamp_crown: stampCrown,
+  stamp_lotto: stampLotto,
+  stamp_clover: stampClover,
+  stamp_lightning: stampLightning,
+};
+
+/** Tampon par défaut, lui aussi plein case. */
+export const DEFAULT_STAMP_IMAGE = stampStar;
+
+export const JOKER_IMAGES: Record<string, string> = {
+  hint: jokerHint,
+  time: jokerTime,
+  second: jokerSecond,
+  shield: jokerShield,
+  double: jokerDouble,
+};
+
+export const FRAME_IMAGES: Record<string, string> = {
+  frame_neon: frameNeon,
+  frame_gold: frameGold,
+  frame_pizza: framePizza,
+  frame_flames: frameFlames,
+  frame_rainbow: frameRainbow,
+};
+
+export const NEW_AVATAR_IMAGES = {
+  avatar_unicorn_dj: avatarUnicornDj,
+  avatar_owl_host: avatarOwlHost,
+  avatar_frog_singer: avatarFrogSinger,
+  avatar_disco_bear: avatarDiscoBear,
+  avatar_lotto_penguin: avatarLottoPenguin,
+  avatar_pizza_mascot: avatarPizzaMascot,
+} as const;
+
+/** Éléments 3D transparents des effets de victoire (confettis). */
+export const VICTORY_IMAGES: Record<string, string> = {
+  victory_pizza: victoryPizza,
+  victory_stars: victoryStars,
+  victory_neon: victoryNeon,
+};
+
+/** Image 3D d'une catégorie, retrouvée par slug, id ou nom. */
+export function categoryImage(category: { id?: string; name?: string; slug?: string }): string | null {
+  const text = `${category.slug || ''} ${category.id || ''} ${category.name || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (/tubes-ultra|tubes ultra/.test(text)) return categoryTubes;
+  if (/annees-80|annees 80/.test(text)) return category80s;
+  if (/annees-90|annees 90/.test(text)) return category90s;
+  if (/annees-2000|annees 2000/.test(text)) return category2000s;
+  if (/chanson-francaise|chanson francaise/.test(text)) return categoryFrench;
+  if (/films-disney|films, disney|generiques/.test(text)) return categoryFilms;
+  return null;
+}
+
+/** Icônes d'interface 3D (navigation et actions fréquentes). */
+export const ICON_IMAGES = {
+  home: iconHome,
+  leaderboard: iconLeaderboard,
+  friends: iconFriends,
+  shop: iconShop,
+  profile: iconProfile,
+  settings: iconSettings,
+  share: iconShare,
+  voiceOn: iconVoiceOn,
+  voiceOff: iconVoiceOff,
+  pause: iconPause,
+  play: iconPlay,
+  draw: iconDraw,
+  end: iconEnd,
+  back: iconBack,
+  create: iconCreate,
+  join: iconJoin,
+  star: iconStar,
+  trophy: iconTrophy,
+  badge: iconBadge,
+  random: iconRandom,
+} as const;
+export type IconName = keyof typeof ICON_IMAGES;

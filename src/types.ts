@@ -1,9 +1,53 @@
-export type GameType = 'blindtest' | 'quiz' | 'catch' | 'frenzy' | 'memory' | 'reflex';
+import type {
+  EquippedCosmetics,
+  JokerId,
+  JokerInventory,
+  JokerState,
+} from './lib/shop';
+
+export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerState } from './lib/shop';
+
+export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original';
+export type GameType =
+  | 'blindtest'
+  | BingoGameType
+  // Anciens modes : lisibles pour les salles/parties enregistrées héritées,
+  // mais retirés de l'accueil et de la création (remplacés par les bingos,
+  // Frénésie Pizza supprimée elle aussi le 13 décembre 2026).
+  | 'frenzy'
+  | 'quiz'
+  | 'catch'
+  | 'memory'
+  | 'reflex';
+
+export const BINGO_GAME_TYPES: BingoGameType[] = [
+  'bingo_express',
+  'bingo_classique',
+  'bingo_defi',
+  'bingo_original',
+];
+export const isBingoType = (t?: string): t is BingoGameType =>
+  !!t && (BINGO_GAME_TYPES as string[]).includes(t);
+
+// Dossiers de playlists : un par jeu musical, accessibles uniquement
+// depuis le jeu correspondant. Bingo Original (numéros) n'a pas de dossier.
+export type PlaylistGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi';
+export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
+  'blindtest',
+  'bingo_classique',
+  'bingo_express',
+  'bingo_defi',
+];
+export const isPlaylistGameType = (t?: string): t is PlaylistGameType =>
+  !!t && (PLAYLIST_GAME_TYPES as string[]).includes(t);
 
 // Anciens modes retirés (parties enregistrées/salles héritées)
 export const LEGACY_GAME_TYPES = ['speed', 'survie', 'intrus', 'blitz'];
 export function normalizeGameType(t?: string): GameType {
-  if (t === 'blindtest' || t === 'catch' || t === 'frenzy' || t === 'memory' || t === 'reflex') return t;
+  if (
+    t === 'blindtest' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||
+    t === 'memory' || t === 'reflex' || isBingoType(t)
+  ) return t as GameType;
   return 'quiz';
 }
 
@@ -24,6 +68,14 @@ export interface Player {
   customPhoto?: string;
   guest?: boolean;
   lvl?: string;
+  // Compte lié côté serveur (jamais un uid client non authentifié) et
+  // instantané des cosmétiques équipés au moment de rejoindre / équiper.
+  uid?: string;
+  cosmetics?: EquippedCosmetics;
+  // Joker unique de la partie (public) et son état public minimal.
+  // hintEliminated n'y figure jamais dans la salle diffusée.
+  jokerUsed?: JokerId | null;
+  jokerState?: JokerState;
 }
 
 export interface Answer {
@@ -31,6 +83,72 @@ export interface Answer {
   points: number;
   time: number;
   ts: number;
+}
+
+// ── Bingo musical ──
+// Grille publique d'un joueur : libellés + tampons uniquement.
+// La correspondance case -> titre du pool reste côté serveur (bingoInternal,
+// jamais renvoyé aux clients) pour que la validation soit 100 % serveur.
+export interface BingoCell {
+  id: string;
+  kind: 'track' | 'category' | 'free' | 'number';
+  label: string;
+  sublabel?: string;
+  stamped: boolean;
+}
+
+export interface BingoAttempt {
+  cellId: string | null; // null = « pas sur ma grille »
+  ts: number;
+  // Renseignés seulement à la révélation (jamais avant, anti-fuite)
+  correct?: boolean;
+  points?: number;
+  // Vrai quand cellId est masqué avant révélation (anti-copie entre joueurs)
+  masked?: boolean;
+}
+
+export interface BingoAnnouncement {
+  round: number;
+  playerId: string;
+  kind: 'quine' | 'double' | 'carton' | 'challenge';
+  points: number;
+  ts: number;
+}
+
+// Bingo Original en 3 étapes (loto classique) : arrêt au premier clic
+// qui complète la quine, puis la double quine, puis le carton plein.
+// État décidé côté serveur au clic ; seul l'hôte relance.
+export interface BingoStageStop {
+  round: number;
+  completedStages: number[]; // étapes franchies sur ce tirage (1, 2 et/ou 3)
+  winners: Record<string, string[]>; // étape -> joueurs ayant franchi l'étape
+  nextStage: number | null; // null = carton plein, direction scores finaux
+}
+
+export interface BingoState {
+  size: number;
+  poolSize: number;
+  grids: Record<string, BingoCell[]>;
+  attempts: Record<string, Record<string, BingoAttempt>>;
+  milestones: Record<string, { quine?: boolean; double?: boolean; carton?: boolean }>;
+  announcements: BingoAnnouncement[];
+  challenges?: Record<string, { label: string; playerId: string; points: number; ts: number }>;
+  poolCompletedFromLibrary?: number;
+  // Bingo Original (numéros) : tirages publics, ordre futur côté serveur uniquement
+  drawnNumbers?: number[];
+  currentNumber?: number | null;
+  // Bingo Original : étape en cours (1 quine, 2 double quine, 3 carton plein)
+  originalStage?: number;
+  stageStop?: BingoStageStop | null;
+  // Bingo Original : défilement automatique des numéros (défaut actif),
+  // sans révélation. autoPaused = pause manuelle de l'hôte ;
+  // autoPausedAt fige le compte à rebours. revealAt : hérité, inutilisé.
+  autoPaused?: boolean;
+  autoPausedAt?: number | null;
+  // Bingo Original : voix des numéros chez l'hôte et sur la TV
+  // (défaut actif, coupable par l'hôte, mémorisé pour la partie).
+  voiceEnabled?: boolean;
+  revealAt?: number | null;
 }
 
 export interface Room {
@@ -45,12 +163,19 @@ export interface Room {
   answers?: Record<string | number, Record<string, Answer>>;
   scores?: Record<string, number>;
   musicStartedAt: number | null;
+  // Manche dont l'audio est confirmé audible chez l'hôte : le compteur
+  // ne démarre qu'à ce signal (voir src/lib/audioSync.ts)
+  audioStartedRound?: number | null;
   createdAt: number;
   interludeRound?: number;
   interludeComment?: {
     emoji: string;
     comment: string;
     round?: number;
+    // Verrou de génération : un seul onglet hôte génère le commentaire.
+    generating?: boolean;
+    claimId?: string;
+    claimedAt?: number;
   } | null;
   finalComments?: {
     globalComment: string;
@@ -64,10 +189,54 @@ export interface Room {
   arcade?: { seed: number; events?: Record<string, Record<string, { points: number; count: number; lastAt: number; combo: number }>> };
   // Pack de la bibliothèque rejoué (enregistrement du meilleur score)
   packId?: string;
+  categoryId?: string;
+  categoryName?: string;
+  playlistTitle?: string;
   packOwnerUid?: string;
   packRecorded?: boolean;
+  // Bingo musical : état public (grilles, tampons, annonces)
+  bingo?: BingoState;
   // Interne serveur uniquement : jamais renvoyé aux clients
+  // (correspondance case -> index du pool / prédicat catégorie, justesse des tentatives)
+  bingoInternal?: {
+    cellQuestion: Record<string, Record<string, number>>;
+    cellCategory: Record<string, Record<string, string>>;
+    attemptCorrect: Record<string, Record<string, boolean>>;
+    revealedRounds: number[];
+    cellNumber?: Record<string, Record<string, number>>;
+    drawOrder?: number[];
+  };
   hostTokenHash?: string;
+  // Boutique / jokers : réglage hôte (défaut activé, modifiable en lobby)
+  jokersEnabled?: boolean;
+  // Bingo Original : cadence du défilement en secondes (5 à 20, défaut 10),
+  // réglée par l'hôte avant ou pendant la partie, conservée en revanche.
+  originalDrawIntervalSec?: number;
+  // Interne serveur : récompenses déjà attribuées (uid -> vrai),
+  // anti double étoiles. Jamais renvoyé aux clients.
+  rewardsApplied?: Record<string, boolean>;
+  // Interne serveur : état privé des jokers par joueur (indice éliminé,
+  // bouclier armé/protégé, seconde chance, double armé). Jamais diffusé ;
+  // seul le joueur concerné récupère son état via l'API dédiée.
+  shopInternal?: {
+    players: Record<
+      string,
+      {
+        uid?: string;
+        claimId?: string;
+        hintRound?: number;
+        hintEliminated?: number;
+        shieldArmed?: boolean;
+        shieldFromRound?: number;
+        shieldProtectedRound?: number;
+        secondArmedRound?: number;
+        secondConsumedRound?: number;
+        doubleArmed?: boolean;
+      }
+    >;
+  };
+  // Interne serveur : clés de commentaires banque déjà servies (anti-répétition)
+  usedCommentKeys?: string[];
   sfxTrigger?: {
     sound: string;
     ts: number;
@@ -96,6 +265,12 @@ export interface UserProfile {
   unlockedAvatars?: string[];
   badges?: string[];
   stats?: UserStats;
+  // Boutique : possédés / équipés / inventaire de jokers.
+  // Jamais modifiables via la mise à jour de profil : achats et
+  // équipement passent par les endpoints dédiés, prix serveur.
+  unlockedCosmetics?: string[];
+  equippedCosmetics?: EquippedCosmetics;
+  jokers?: JokerInventory;
 }
 
 export interface LevelInfo {
@@ -140,6 +315,19 @@ export interface AppConfig {
   interludeEnabled: boolean;
   interludeFreq: number;
   finalEnabled: boolean;
+  // Commentaires de partie quand l'admin héberge : 'ai' = générés par IA,
+  // 'bank' = banque préenregistrée. Hôte non-admin : toujours la banque.
+  commentMode?: 'ai' | 'bank';
+}
+
+export interface PlaylistCategory {
+  id: string;
+  gameType: PlaylistGameType;
+  name: string;
+  emoji?: string;
+  sortOrder: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface SavedGame {
@@ -147,10 +335,11 @@ export interface SavedGame {
   ownerUid?: string;
   title: string;
   gameType: GameType;
+  categoryId?: string;
   count: number;
   savedAt: number;
   questions?: Question[];
-  // Bibliothèque de packs générés/enregistrés, rejouables
+  // Playlist du dossier gameType (un dossier par jeu musical), rejouable
   theme?: string;
   difficulty?: string;
   source?: 'generated' | 'manual';
@@ -171,4 +360,5 @@ export interface SessionData {
   hostPlays?: boolean;
   saveId?: string | null;
   title?: string;
+  savedAt?: number;
 }

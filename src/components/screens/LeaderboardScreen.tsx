@@ -3,6 +3,8 @@ import { UserProfile } from '../../types';
 import { getLeaderboard } from '../../lib/api';
 import { levelFor, MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
+import { Icon3D } from '../Icon3D';
 
 interface LeaderboardScreenProps {
   currentUid?: string;
@@ -43,7 +45,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
     <div className="wrap">
       <div className="app-header">
         <div className="hdr-info">
-          <div className="hdr-name">📊 Classement</div>
+          <div className="hdr-name hdr-name-icon"><Icon3D name="leaderboard" size={30} /> Classement</div>
           <div className="hdr-hi">Top joueurs par XP</div>
         </div>
       </div>
@@ -62,12 +64,12 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
             className="btn btn-primary max-w-[280px] mt-4"
             onClick={onOpenLogin}
           >
-            Se connecter
+            Se connecter ou s’inscrire
           </button>
         </div>
       ) : list.length === 0 ? (
         <div className="placeholder">
-          <div className="ph-icon">📊</div>
+          <div className="ph-icon"><Icon3D name="trophy" size={72} /></div>
           <h3>Classement vide</h3>
           <p>Sois le premier à jouer une partie connecté !</p>
         </div>
@@ -84,6 +86,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                 </div>
                 <div className="rank-info">
                   <div className="rank-name">{u.name}</div>
+                  <PlayerTitle player={u} />
                   <div className="rank-lvl">
                     {lv.icon} {lv.name}
                   </div>

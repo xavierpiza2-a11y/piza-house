@@ -1,7 +1,3 @@
-import modeSpeedImg from './mode_speed_3d_1792246108422.jpg';
-import modeIntrusImg from './mode_intrus_3d_1792246109707.jpg';
-import modeSurvieImg from './mode_survie_3d_1792246110117.jpg';
-import modeBlitzImg from './mode_blitz_3d_1792246176337.jpg';
 import trophyGoldImg from './trophy_gold_3d_1792246192636.jpg';
 
 // Avatars 3D
@@ -17,9 +13,8 @@ import avatarGamerFoxImg from './avatar_gamer_fox_1792312822048.jpg';
 import avatarChillPandaImg from './avatar_chill_panda_1792312834754.jpg';
 import avatarPartyDinoImg from './avatar_party_dino_1792312846687.jpg';
 
-// Game Buttons 3D
+// Game Buttons 3D (les tuiles bingo sont en SVG intégré : BingoTileArt)
 import gameBlindtestImg from './game_blindtest_3d_1792310935169.jpg';
-import gameQuizImg from './game_quiz_3d_1792310948129.jpg';
 
 // Backgrounds
 import bgMenuPizahouseImg from './bg_menu_pizahouse_1792312685935.jpg';
@@ -35,10 +30,6 @@ import navShopImg from './nav_shop_3d_1792326453867.jpg';
 import navProfileImg from './nav_profile_3d_1792326466015.jpg';
 
 export {
-  modeSpeedImg,
-  modeIntrusImg,
-  modeSurvieImg,
-  modeBlitzImg,
   trophyGoldImg,
   avatarCatDjImg,
   avatarPizzaChefImg,
@@ -52,7 +43,6 @@ export {
   avatarChillPandaImg,
   avatarPartyDinoImg,
   gameBlindtestImg,
-  gameQuizImg,
   bgMenuPizahouseImg,
   bgGameBlindtestImg,
   bgGameQuizImg,

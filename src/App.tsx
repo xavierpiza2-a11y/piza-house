@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AuthUser,
   CONFIG_REF,
@@ -13,8 +13,22 @@ import {
   lsSet,
   onAuthStateChanged,
   hostPing,
+  interludeCommentAction,
+  roomComment,
+  setOriginalAutoPaused,
+  setOriginalVoiceEnabled,
+  setOriginalDrawIntervalSec,
   rematchRoom,
-  SAVED_REF,
+  awardRoomRewards,
+  buyAvatar,
+  buyCosmetic,
+  equipCosmetic,
+  buyJoker,
+  setRoomJokersEnabled,
+  rerollPlaylist,
+  setRoomHostPlays,
+  updateHostPresence,
+  PlaylistCategoryWithCount,
   USERS_REF,
 } from './lib/api';
 import { AuthModal } from './components/AuthModal';
@@ -45,14 +59,14 @@ import {
   ts,
 } from './lib/constants';
 import { playAudioEffect } from './lib/audio';
-import { generateFinalComments, generateInterludeComment } from './lib/claude';
 import { BottomNav, TabType } from './components/BottomNav';
 import { Confetti } from './components/Confetti';
 import { Soundboard } from './components/Soundboard';
 import { UserProfileModal } from './components/UserProfileModal';
-import { SavedGamesModal } from './components/SavedGamesModal';
 import { DeezerModal } from './components/DeezerModal';
 import { AdminPlayerModal } from './components/AdminPlayerModal';
+import { HostAudioPlayer } from './components/HostAudioPlayer';
+import { OriginalNumberVoice } from './components/OriginalNumberVoice';
 
 // Screens
 import { HomeScreen } from './components/screens/HomeScreen';
@@ -68,11 +82,20 @@ import { PlayerGameScreen } from './components/screens/PlayerGameScreen';
 import { InterludeScreen } from './components/screens/InterludeScreen';
 import { FinalScoresScreen } from './components/screens/FinalScoresScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
-import { TvScreen } from './components/screens/TvScreen';
+import { PersistentTv } from './components/PersistentTv';
 import { ArcadeGameScreen } from './components/screens/ArcadeGameScreen';
+import { BingoGameScreen } from './components/screens/BingoGameScreen';
 import { isArcadeType } from './lib/arcade';
-import { normalizeGameType } from './types';
+import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
+import { isBingoType, isPlaylistGameType, normalizeGameType } from './types';
 import { DeezerTrack } from './lib/deezer';
+import {
+  normalizeReconnectSession,
+  reconnectDecision,
+  stampReconnectSession,
+  type RoomLookup,
+} from './lib/reconnect';
+import { RoomCodeBadge } from './components/RoomCodeBadge';
 
 export const App: React.FC = () => {
   // Auth state
@@ -87,6 +110,8 @@ export const App: React.FC = () => {
   // App Navigation
   const [currentTab, setCurrentTab] = useState<TabType>('home');
   const [screen, setScreen] = useState<string>('home');
+  // Anti-double génération d'interlude dans cet onglet (clé salle:manche -> ts)
+  const interludeGenRef = useRef<Map<string, number>>(new Map());
 
   // Room state
   const [isMJ, setIsMJ] = useState<boolean>(false);
@@ -95,7 +120,9 @@ export const App: React.FC = () => {
   const [player, setPlayer] = useState<Player | null>(null);
   const [gameType, setGameType] = useState<GameType>('blindtest');
   const [saveId, setSaveId] = useState<string | null>(null);
-  const [tvMode, setTvMode] = useState<boolean>(false);
+  const [tvParam] = useState<string | null>(() => new URLSearchParams(window.location.search).get('tv'));
+  const tvMode = tvParam !== null;
+  const legacyTvRoomCode = tvParam && tvParam !== '1' && tvParam.length >= 5 ? tvParam.toUpperCase() : null;
 
   // Setup state
   const [setupQuestions, setSetupQuestions] = useState<Question[]>([
@@ -110,13 +137,62 @@ export const App: React.FC = () => {
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [userProfileModalOpen, setUserProfileModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [savedModalOpen, setSavedModalOpen] = useState(false);
   const [deezerModalOpen, setDeezerModalOpen] = useState(false);
   const [deezerQIndex, setDeezerQIndex] = useState(0);
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
   const [xpToastHtml, setXpToastHtml] = useState<string>('');
   const [lastSfxId, setLastSfxId] = useState<string>('');
+
+  // Reprise après déconnexion : l'appareil mémorise sa dernière partie
+  // (code/rôle/identité/horodatage, aucun secret). Le jeton hôte reste
+  // dans sa clé séparée.
+  const rememberSession = (sess: SessionData) => {
+    const stamped = stampReconnectSession(sess);
+    lsSet('bt:session', stamped);
+    setSession(stamped);
+  };
+  const forgetSession = () => {
+    lsDel('bt:session');
+    setSession(null);
+  };
+
+  // Au chargement : proposer la reprise si la partie existe encore
+  // (vérification par son code, jamais par la liste des salles).
+  useEffect(() => {
+    const stored = normalizeReconnectSession(lsGet('bt:session'));
+    if (!stored) {
+      if (lsGet('bt:session')) lsDel('bt:session');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      let lookup: RoomLookup;
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(stored.code)}`);
+        if (res.status === 404) lookup = { status: 'missing' };
+        else if (!res.ok) lookup = { status: 'unknown' };
+        else lookup = { status: 'found', room: await res.json() };
+      } catch {
+        lookup = { status: 'unknown' };
+      }
+      if (cancelled) return;
+      const decision = reconnectDecision(stored, lookup);
+      if (decision === 'offer') {
+        // Horodater les anciennes sessions acceptées pour l'expiration.
+        const stamped = stored.savedAt ? stored : stampReconnectSession(stored);
+        if (!stored.savedAt) lsSet('bt:session', stamped);
+        setSession(stamped);
+      } else if (decision === 'clear') {
+        lsDel('bt:session');
+        setSession(null);
+      }
+      // 'keep' : erreur passagère, mémoire conservée sans proposition.
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 1. Initialize guest identity
   useEffect(() => {
@@ -128,17 +204,8 @@ export const App: React.FC = () => {
     setGuest(g);
   }, []);
 
-  // Lien d'invitation (?join=CODE) et mode TV (?tv=CODE)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tv = params.get('tv');
-    if (tv) {
-      setTvMode(true);
-      setIsMJ(false);
-      setRoomCode(tv.toUpperCase());
-      setScreen('game');
-    }
-  }, []);
+  // Mode TV persistant (?tv=1) ou ancien lien salle (?tv=CODE) :
+  // PersistentTv gère appairage, attente et suivi automatique de l'hôte.
 
   // Présence de l'hôte : ping régulier, pause auto côté serveur si déconnexion
   useEffect(() => {
@@ -147,6 +214,29 @@ export const App: React.FC = () => {
     const interval = setInterval(() => hostPing(roomCode), 4000);
     return () => clearInterval(interval);
   }, [isMJ, roomCode]);
+
+  // Écran TV persistant : cet appareil signale sa partie d'hôte
+  // courante. La TV appairée suit automatiquement les changements de
+  // jeu, de partie, le retour à l'accueil et les nouvelles salles.
+  const hasHostedRef = useRef(false);
+  useEffect(() => {
+    if (tvMode) return;
+    const publish = () => {
+      if (isMJ && roomCode) {
+        hasHostedRef.current = true;
+        void updateHostPresence(roomCode);
+      } else if (hasHostedRef.current) {
+        // Retour accueil / fin de partie depuis cet onglet : la TV repasse
+        // en attente. Un simple onglet accueil ouvert à côté ne doit pas
+        // effacer la partie publiée par l'onglet hôte.
+        hasHostedRef.current = false;
+        void updateHostPresence(null);
+      }
+    };
+    publish();
+    const interval = setInterval(publish, 4000);
+    return () => clearInterval(interval);
+  }, [tvMode, isMJ, roomCode]);
 
   // 2. Auth state listener
   useEffect(() => {
@@ -170,17 +260,6 @@ export const App: React.FC = () => {
         setProfile(null);
       }
 
-      // Check session for reconnection
-      const storedSession = lsGet<SessionData>('bt:session');
-      if (storedSession) {
-        const r = await dbGet<Room>(`rooms/${storedSession.code}`);
-        if (r && r.phase !== 'scores') {
-          setSession(storedSession);
-        } else {
-          lsDel('bt:session');
-          setSession(null);
-        }
-      }
     });
 
     return () => unsub();
@@ -197,6 +276,7 @@ export const App: React.FC = () => {
         connected: true,
         lvl: levelFor(profile.xp).icon,
         stars: profile.stars || 0,
+        cosmetics: profile.equippedCosmetics,
       };
     }
     return {
@@ -208,6 +288,7 @@ export const App: React.FC = () => {
       connected: false,
       guest: true,
       stars: 0,
+      cosmetics: undefined,
     };
   };
 
@@ -233,6 +314,7 @@ export const App: React.FC = () => {
       photoURL: idn.photoURL,
       guest: !idn.connected,
       lvl: idn.connected ? idn.lvl : '',
+      cosmetics: idn.cosmetics,
     };
   };
 
@@ -251,49 +333,39 @@ export const App: React.FC = () => {
       setRoom(fresh);
 
       // Handle phase changes & interlude generation
-      if (fresh.phase === 'interlude' && isMJ && !fresh.interludeComment) {
+      // Blind Test et les 4 bingos : commentaire IA entre les manches,
+      // contexte adapté au jeu, un seul onglet hôte génère (verrou serveur).
+      if (fresh.phase === 'interlude' && isMJ && !fresh.interludeComment?.comment) {
         const roundIdx = fresh.interludeRound !== undefined ? fresh.interludeRound : fresh.currentQ;
-        const q = fresh.questions[roundIdx];
-        const playersList = Object.values(fresh.players || {});
-        const answers = fresh.answers?.[roundIdx] || {};
-        const correctAnswer = q?.choices[q.answer] || '';
-        const answeredCorrectly = playersList
-          .filter((p) => answers[p.id]?.choice === q?.answer)
-          .map((p) => p.name);
-
-        const cfg = await dbGet<any>(`${CONFIG_REF}/prompts/${fresh.gameType}`);
-        const customPrompt = cfg?.interlude;
-
-        const result = await generateInterludeComment(
-          roundIdx + 1,
-          fresh.scores || {},
-          playersList,
-          correctAnswer,
-          answeredCorrectly,
-          fresh.gameType,
-          customPrompt
-        );
-
-        await dbSet(`rooms/${roomCode}/interludeComment`, {
-          emoji: result?.emoji || '🎵',
-          comment: result?.comment || `Bonne réponse : ${correctAnswer} !`,
-          round: roundIdx,
-        });
+        const genKey = `${roomCode}:${roundIdx}`;
+        const lastAttempt = interludeGenRef.current.get(genKey) || 0;
+        // Réessai seulement après expiration du verrou serveur (30 s)
+        if (Date.now() - lastAttempt > 32000) {
+          interludeGenRef.current.set(genKey, Date.now());
+          // Le serveur décide : IA si l'hôte est l'admin et le réglage
+          // est activé, sinon banque de commentaires préenregistrés.
+          const result = await roomComment(roomCode, 'interlude', roundIdx);
+          if (!result?.comment) {
+            const ctx = buildInterludeContext(fresh, roundIdx);
+            const claimId = Math.random().toString(36).slice(2, 12);
+            const granted = await interludeCommentAction(roomCode, 'claim', roundIdx, claimId);
+            if (granted) {
+              await interludeCommentAction(
+                roomCode, 'publish', roundIdx, claimId,
+                ctx.fallbackComment, ctx.fallbackEmoji
+              );
+            }
+          }
+        }
       }
 
       // Handle final scores & commentary
       if (fresh.phase === 'scores' && isMJ && !fresh.finalComments) {
         setConfettiTrigger(Date.now());
         const playersList = Object.values(fresh.players || {});
-        const cfg = await dbGet<any>(`${CONFIG_REF}/prompts/${fresh.gameType}`);
-        const customPrompt = cfg?.finalScores;
-
-        const result = await generateFinalComments(
-          playersList,
-          fresh.scores || {},
-          fresh.gameType,
-          customPrompt
-        );
+        // Même règle que l'interlude : IA réservée à l'hôte admin,
+        // sinon banque préenregistrée, décidée par le serveur.
+        const result = await roomComment(roomCode, 'final');
 
         const fbGlobal = [
           'Quelle soirée ! Les neurones ont chauffé 🔥',
@@ -314,10 +386,12 @@ export const App: React.FC = () => {
           playerComments[p.id] = result?.playerComments?.[p.id] || fbPlayer[Math.min(i, fbPlayer.length - 1)];
         });
 
-        await dbSet(`rooms/${roomCode}/finalComments`, {
-          globalComment,
-          playerComments,
-        });
+        if (!result?.globalComment) {
+          await dbSet(`rooms/${roomCode}/finalComments`, {
+            globalComment,
+            playerComments,
+          });
+        }
       }
 
       // Calculate XP on scores screen for connected user
@@ -332,145 +406,32 @@ export const App: React.FC = () => {
     };
   }, [roomCode, isMJ, lastSfxId]);
 
-  // Award XP and badges on game end
+  // Award XP and badges on game end — calculés et attribués par le serveur,
+  // le client ne fait qu'afficher le résultat.
   const awardXP = async (freshRoom: Room) => {
     if (!currentUser || !profile || !roomCode) return;
     const myId = 'u' + currentUser.uid;
     const key = `bt:xp:${roomCode}:${freshRoom.rematchCount || 0}`;
     if (lsGet(key)) return;
-
     const playersList = Object.values(freshRoom.players || {});
     if (!playersList.find((p) => p.id === myId)) return;
 
-    const sorted = [...playersList].sort((a, b) => (freshRoom.scores?.[b.id] || 0) - (freshRoom.scores?.[a.id] || 0));
-
-    let earned = 0;
-    let correct = 0;
-    let answered = 0;
-    let fastCount = 0;
-    let currentStreak = 0;
-    let maxStreak = 0;
-    const nQ = freshRoom.questions.length;
-
-    for (let i = 0; i < nQ; i++) {
-      const a = freshRoom.answers?.[i]?.[myId];
-      if (a) {
-        answered++;
-        earned += 5;
-        if (a.choice === freshRoom.questions[i].answer) {
-          correct++;
-          currentStreak++;
-          if (currentStreak > maxStreak) maxStreak = currentStreak;
-          const timeTaken = a.time || 0;
-          if (timeTaken > 0 && timeTaken < 3) {
-            fastCount++;
-            earned += 15;
-          } else if (timeTaken > 0 && timeTaken < 5) {
-            earned += 12;
-          } else {
-            earned += 10;
-          }
-        } else {
-          currentStreak = 0;
-        }
-      } else {
-        currentStreak = 0;
-      }
-    }
-
-    const rank = sorted.findIndex((p) => p.id === myId);
-    if (rank === 0) earned += 50;
-    else if (rank === 1) earned += 30;
-    else if (rank === 2) earned += 20;
-
-    let earnedStars = 0;
-    earnedStars += fastCount * 3;
-    if (maxStreak >= 10) earnedStars += 40;
-    else if (maxStreak >= 5) earnedStars += 20;
-    else if (maxStreak >= 3) earnedStars += 8;
-
-    if (rank === 0) earnedStars += 30;
-    else if (rank === 1) earnedStars += 20;
-    else if (rank === 2) earnedStars += 10;
-    else earnedStars += 5;
-
-    if (earned <= 0 && earnedStars <= 0) {
-      lsSet(key, true);
-      return;
-    }
-
     const prevLvl = levelFor(profile.xp).level;
-    const newXP = (profile.xp || 0) + earned;
-    const newStars = (profile.stars || 0) + earnedStars;
-
-    const st = profile.stats || { games: 0, correct: 0, answered: 0, best: 0 };
-    st.games = (st.games || 0) + 1;
-    st.correct = (st.correct || 0) + correct;
-    st.answered = (st.answered || 0) + answered;
-    st.best = Math.max(st.best || 0, freshRoom.scores?.[myId] || 0);
-
-    await dbSet(`${USERS_REF}/${currentUser.uid}/xp`, newXP);
-    await dbSet(`${USERS_REF}/${currentUser.uid}/stars`, newStars);
-    await dbSet(`${USERS_REF}/${currentUser.uid}/stats`, st);
-
-    const updatedProfile: UserProfile = {
-      ...profile,
-      xp: newXP,
-      stars: newStars,
-      stats: st,
-    };
-    setProfile(updatedProfile);
+    const result = await awardRoomRewards(roomCode);
+    if (!result) return;
     lsSet(key, true);
+    setProfile(result.profile);
+    if (!result.awarded || (result.earned <= 0 && result.earnedStars <= 0)) return;
 
-    let fastestTime = 99;
-    for (let i = 0; i < nQ; i++) {
-      const a = freshRoom.answers?.[i]?.[myId];
-      if (a && a.time != null && a.time > 0 && a.time < fastestTime) {
-        fastestTime = a.time;
-      }
-    }
-
-    const unlockedSet = new Set(updatedProfile.badges || []);
-    const initialBadgeCount = unlockedSet.size;
-
-    const nowHour = new Date().getHours();
-    if (nowHour >= 22 || nowHour < 6) unlockedSet.add('night_owl');
-    if (nowHour >= 6 && nowHour < 9) unlockedSet.add('early_bird');
-    if (rank === 0) unlockedSet.add('victory_1');
-    if (rank >= 0 && rank <= 2) unlockedSet.add('podium_3');
-    if (answered > 0 && correct === answered && answered >= 3) unlockedSet.add('perfect_game');
-    if (maxStreak >= 3) unlockedSet.add('streak_3');
-    if (maxStreak >= 5) unlockedSet.add('streak_5');
-    if (maxStreak >= 10) unlockedSet.add('streak_10');
-    if (fastestTime > 0 && fastestTime < 2) unlockedSet.add('fast_draw');
-    if (fastCount >= 3) unlockedSet.add('speed_demon');
-    if ((freshRoom.scores?.[myId] || 0) >= 800) unlockedSet.add('score_800');
-    if ((freshRoom.scores?.[myId] || 0) >= 950) unlockedSet.add('score_950');
-
-    if (st.games >= 1) unlockedSet.add('first_game');
-    if (st.games >= 10) unlockedSet.add('veteran_10');
-    if (st.games >= 50) unlockedSet.add('veteran_50');
-    if (st.correct >= 50) unlockedSet.add('correct_50');
-    if (st.correct >= 200) unlockedSet.add('correct_200');
-    if (newStars >= 50) unlockedSet.add('star_collector_50');
-    if (newStars >= 300) unlockedSet.add('star_collector_300');
-
-    const newLvl = levelFor(newXP);
-    if (newLvl.level >= 10) unlockedSet.add('level_10');
-    if (newLvl.level >= 25) unlockedSet.add('level_25');
-
-    let badgeToast = '';
-    if (unlockedSet.size > initialBadgeCount) {
-      const updatedBadges = Array.from(unlockedSet);
-      updatedProfile.badges = updatedBadges;
-      await dbSet(`${USERS_REF}/${currentUser.uid}/badges`, updatedBadges);
-      const diff = unlockedSet.size - initialBadgeCount;
-      badgeToast = `<div class="xp-toast badge-toast">🏆 ${
-        diff === 1 ? 'Nouveau Badge Débloqué !' : `${diff} Nouveaux Badges Débloqués !`
-      }</div>`;
-    }
-
-    const baseToast = `<div class="xp-toast">✨ +${earned} XP · ⭐ +${earnedStars} Étoiles${
+    const newLvl = levelFor(result.profile.xp);
+    const badgeToast = result.newBadges.length
+      ? `<div class="xp-toast badge-toast">🏆 ${
+          result.newBadges.length === 1
+            ? 'Nouveau Badge Débloqué !'
+            : `${result.newBadges.length} Nouveaux Badges Débloqués !`
+        }</div>`
+      : '';
+    const baseToast = `<div class="xp-toast">✨ +${result.earned} XP · ⭐ +${result.earnedStars} Étoiles${
       newLvl.level > prevLvl ? ` · Niveau ${newLvl.level} ${newLvl.icon} !` : ''
     }</div>`;
     setXpToastHtml(baseToast + badgeToast);
@@ -500,9 +461,17 @@ export const App: React.FC = () => {
   };
 
   // Launch Host Game
-  const handleLaunchGame = async (title: string, questions: Question[], packId?: string) => {
+  const handleLaunchGame = async (
+    title: string,
+    questions: Question[],
+    packId?: string,
+    jokersEnabled: boolean = true,
+    category?: PlaylistCategoryWithCount,
+    hostPlaysChoice?: boolean
+  ) => {
     if (!ensureName()) return;
     const def = GAMES[gameType] || GAMES.blindtest;
+    const hostPlays = typeof hostPlaysChoice === 'boolean' ? hostPlaysChoice : def.hostPlays;
     const code = genCode();
     const idn = myIdentity();
     const hostPlayer = playerFromIdentity();
@@ -510,105 +479,91 @@ export const App: React.FC = () => {
     const newRoom: Room = {
       title,
       gameType,
-      hostPlays: def.hostPlays,
+      hostPlays,
       hostId: idn.id,
       questions,
       phase: 'lobby',
       currentQ: 0,
-      players: def.hostPlays ? { [idn.id]: hostPlayer } : {},
+      players: hostPlays ? { [idn.id]: hostPlayer } : {},
       answers: {},
       scores: {},
       musicStartedAt: null,
       createdAt: ts(),
       interludeComment: null,
       finalComments: null,
-      packId: packId || saveId || undefined,
+      packId: packId || undefined,
+      categoryId: category?.id,
+      categoryName: category?.name,
+      jokersEnabled,
     };
 
     await dbSet(`rooms/${code}`, newRoom);
+    // Le serveur peut refuser (ex. pool bingo trop petit non complétable) :
+    // on vérifie que la salle existe avant d'entrer dans le lobby.
+    const created = await dbGet<Room>(`rooms/${code}`);
+    if (!created) {
+      alert(
+        isBingoType(gameType)
+          ? "Salle non créée : il faut assez de titres pour ce bingo. Génère une playlist de ce jeu, puis réessaie."
+          : "Salle non créée, réessaie."
+      );
+      return;
+    }
+    // Si la création n'a pas retenu le réglage, on le pose explicitement.
+    if (created.jokersEnabled !== jokersEnabled) {
+      await setRoomJokersEnabled(code, jokersEnabled);
+      created.jokersEnabled = jokersEnabled;
+    }
     setIsMJ(true);
     setRoomCode(code);
-    setRoom(newRoom);
-    if (def.hostPlays) setPlayer(hostPlayer);
+    setRoom(created);
+    if (hostPlays) setPlayer(hostPlayer);
     else setPlayer(null);
 
     const sess: SessionData = {
       role: 'mj',
       code,
       playerId: idn.id,
-      hostPlays: def.hostPlays,
+      hostPlays,
       saveId,
       title,
     };
-    lsSet('bt:session', sess);
-    setSession(sess);
+    rememberSession(sess);
     setScreen('game');
   };
 
-  const handleSaveGame = async (
-    title: string,
-    questions: Question[],
-    meta?: { theme?: string; difficulty?: string; source?: 'generated' | 'manual'; verified?: number }
-  ): Promise<string | null> => {
-    const id = saveId || 's' + ts() + Math.random().toString(36).slice(2, 7);
-    setSaveId(id);
-    const saved: SavedGame = {
-      id,
-      title,
-      gameType,
-      count: questions.length,
-      savedAt: ts(),
-      questions,
-      theme: meta?.theme,
-      difficulty: meta?.difficulty,
-      source: meta?.source || 'manual',
-      verified: meta?.verified,
-    };
-    await dbSet(`${SAVED_REF}/${id}`, saved);
-    return id;
+  const handleLaunchCategory = async (category: PlaylistCategoryWithCount, jokersEnabled: boolean = true, hostPlaysChoice?: boolean) => {
+    await handleLaunchGame(`${category.name} — ${GAMES[gameType].name}`, [], undefined, jokersEnabled, category, hostPlaysChoice);
   };
 
-  // Rejouer un pack de la bibliothèque en un tap
-  const handleReplayPack = async (g: SavedGame) => {
-    const type = normalizeGameType(g.gameType);
-    setGameType(type);
-    setSaveId(g.id);
-    setSetupQuestions(g.questions || []);
-    // handleLaunchGame lit gameType/saveId via l'état : on passe par un délai
-    // pour laisser React appliquer, puis on lance avec les valeurs du pack.
-    setTimeout(async () => {
-      if (!ensureName()) return;
-      const def = GAMES[type] || GAMES.blindtest;
-      const code = genCode();
-      const idn = myIdentity();
-      const hostPlayer = playerFromIdentity();
-      const newRoom: Room = {
-        title: g.title,
-        gameType: type,
-        hostPlays: def.hostPlays,
-        hostId: idn.id,
-        questions: g.questions || [],
-        phase: 'lobby',
-        currentQ: 0,
-        players: def.hostPlays ? { [idn.id]: hostPlayer } : {},
-        answers: {},
-        scores: {},
-        musicStartedAt: null,
-        createdAt: ts(),
-        interludeComment: null,
-        finalComments: null,
-        packId: g.id,
-      };
-      await dbSet(`rooms/${code}`, newRoom);
-      setIsMJ(true);
-      setRoomCode(code);
-      setRoom(newRoom);
-      setPlayer(def.hostPlays ? hostPlayer : null);
-      const sess: SessionData = { role: 'mj', code, playerId: idn.id, hostPlays: def.hostPlays, saveId: g.id, title: g.title };
-      lsSet('bt:session', sess);
-      setSession(sess);
-      setScreen('game');
-    }, 50);
+  // Réglage hôte dans le salon, avant le démarrage
+  const handleToggleJokers = async (enabled: boolean): Promise<boolean> => {
+    if (!roomCode) return false;
+    const res: any = await setRoomJokersEnabled(roomCode, enabled);
+    const ok = res === true || res?.ok === true || (res != null && res.ok !== false);
+    if (ok) setRoom((prev) => (prev ? { ...prev, jokersEnabled: enabled } : prev));
+    return ok;
+  };
+
+  const handleToggleHostPlays = async (enabled: boolean): Promise<boolean> => {
+    if (!roomCode) return false;
+    const updated = await setRoomHostPlays(roomCode, enabled, playerFromIdentity());
+    if (!updated) return false;
+    setRoom(updated);
+    setPlayer(enabled ? (updated.players?.[myIdentity().id] || playerFromIdentity()) : null);
+    if (session && session.code === roomCode) rememberSession({ ...session, hostPlays: enabled });
+    return true;
+  };
+
+  const handleJokersChange = (jokers: any) => {
+    setProfile((prev) => (prev ? { ...prev, jokers } : prev));
+  };
+
+  const handleRerollPlaylist = async () => {
+    if (!roomCode) return;
+    const updated = await rerollPlaylist(roomCode);
+    if (updated) setRoom(updated);
+    else alert('Impossible de relancer le tirage pour le moment.');
   };
 
   // Join Room
@@ -623,6 +578,13 @@ export const App: React.FC = () => {
       setRoomCode(code);
       setRoom(r);
       setPlayer(null);
+      rememberSession({
+        role: 'player',
+        code,
+        playerId: myIdentity().id,
+        name,
+        title: r.title,
+      });
       setScreen('game');
       return;
     }
@@ -636,6 +598,7 @@ export const App: React.FC = () => {
       photoURL: idn.photoURL,
       guest: !idn.connected,
       lvl: idn.connected ? idn.lvl : '',
+      cosmetics: idn.cosmetics,
     };
 
     await dbSet(`rooms/${code}/players/${idn.id}`, playerData);
@@ -653,8 +616,7 @@ export const App: React.FC = () => {
       avatar: playerData.avatar,
       title: r.title,
     };
-    lsSet('bt:session', sess);
-    setSession(sess);
+    rememberSession(sess);
     setScreen('game');
   };
 
@@ -662,12 +624,12 @@ export const App: React.FC = () => {
   const handleReconnect = async () => {
     if (!session) return;
     const r = await dbGet<Room>(`rooms/${session.code}`);
-    if (!r || r.phase === 'scores') {
-      lsDel('bt:session');
-      setSession(null);
+    if (!r) {
+      forgetSession();
       alert('Cette partie est déjà terminée.');
       return;
     }
+    rememberSession(session);
     setRoomCode(session.code);
     setRoom(r);
     setGameType(r.gameType || 'blindtest');
@@ -677,6 +639,8 @@ export const App: React.FC = () => {
       setSaveId(session.saveId || null);
       if (r.hostPlays) {
         setPlayer(r.players?.[session.playerId || ''] || playerFromIdentity());
+      } else {
+        setPlayer(null);
       }
     } else {
       setIsMJ(false);
@@ -688,6 +652,7 @@ export const App: React.FC = () => {
         guest: existing?.guest,
         photoURL: existing?.photoURL || '',
         color: existing?.color,
+        cosmetics: existing?.cosmetics || profile?.equippedCosmetics,
       };
       setPlayer(p);
       if (!existing && session.playerId) {
@@ -698,8 +663,7 @@ export const App: React.FC = () => {
   };
 
   const handleDismissReconnect = () => {
-    lsDel('bt:session');
-    setSession(null);
+    forgetSession();
   };
 
   // Game Engine Actions
@@ -719,8 +683,13 @@ export const App: React.FC = () => {
       scores: {},
       musicStartedAt: ts(),
     };
-    await dbSet(`rooms/${roomCode}`, updated);
-    setRoom(updated);
+    const saved = await dbSet(`rooms/${roomCode}`, updated);
+    // Ne jamais réappliquer `updated` : c'est l'état de salon, sans le
+    // premier numéro tiré par le serveur au passage en partie. Le
+    // réappliquer écrasait le numéro reçu par SSE chez l'hôte : il ne
+    // s'affichait pas et n'était pas annoncé. Le serveur renvoie son
+    // état officiel ; à défaut, la diffusion SSE fait foi.
+    if (saved) setRoom(saved);
   };
 
   const handleQuitRoom = async () => {
@@ -728,8 +697,7 @@ export const App: React.FC = () => {
     if (roomCode) {
       await dbRemove(`rooms/${roomCode}`);
     }
-    lsDel('bt:session');
-    setSession(null);
+    forgetSession();
     setRoomCode(null);
     setRoom(null);
     setIsMJ(false);
@@ -742,6 +710,30 @@ export const App: React.FC = () => {
     await dbSet(`rooms/${roomCode}/phase`, 'reveal');
   };
 
+  // Bingo : l'hôte peut terminer avant la fin du pool (carton plein, heure tardive…)
+  const handleHostEnd = async () => {
+    if (!roomCode) return;
+    await dbSet(`rooms/${roomCode}/phase`, 'scores');
+  };
+
+  // Bingo Original : pause / reprise du défilement automatique
+  const handleToggleOriginalAuto = async () => {
+    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    await setOriginalAutoPaused(roomCode, !room.bingo?.autoPaused);
+  };
+
+  // Bingo Original : voix des numéros chez l'hôte et sur la TV
+  const handleToggleOriginalVoice = async () => {
+    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    await setOriginalVoiceEnabled(roomCode, room.bingo?.voiceEnabled === false);
+  };
+
+  // Bingo Original : cadence du défilement, réglable pendant la partie
+  const handleSetOriginalSpeed = async (seconds: number) => {
+    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    await setOriginalDrawIntervalSec(roomCode, seconds);
+  };
+
   const handleNextRound = async () => {
     if (!room || !roomCode) return;
     const nextQ = room.currentQ + 1;
@@ -751,18 +743,40 @@ export const App: React.FC = () => {
       return;
     }
 
+    // Bingo Original : défilement continu sans révélation ni interlude.
+    // « Tirer maintenant » et la relance après arrêt d'étape passent
+    // directement au numéro suivant (ou aux scores après carton plein).
+    if (room.gameType === 'bingo_original') {
+      if (room.bingo?.stageStop && !room.bingo.stageStop.nextStage) {
+        await dbSet(`rooms/${roomCode}/phase`, 'scores');
+        return;
+      }
+      const updated: Room = { ...room, phase: 'music', currentQ: nextQ, musicStartedAt: ts() };
+      const saved = await dbSet(`rooms/${roomCode}`, updated);
+      // Ne jamais réappliquer `updated` : il contient encore l'ancien
+      // numéro. Le serveur renvoie le numéro fraîchement tiré ; à défaut,
+      // la diffusion SSE déjà reçue fait foi.
+      if (saved) setRoom(saved);
+      return;
+    }
+
     const cfg = (await dbGet<AppConfig>(CONFIG_REF)) || {
-      timer: 20,
+      timer: 15,
       rounds: 10,
       interludeEnabled: true,
       interludeFreq: 3,
       finalEnabled: true,
     };
-    const freq = cfg.interludeFreq || 3;
-    const interludeActive = cfg.interludeEnabled !== false;
-    const isFreqRound = nextQ % freq === 0;
-
-    if (interludeActive && isFreqRound && !isArcadeType(room.gameType)) {
+    // Interlude IA : Blind Test et bingos musicaux, au rythme du réglage
+    // admin (toggle + fréquence, défaut 3, 1 = chaque manche), jamais
+    // après la dernière manche. Anciens arcade toujours exclus.
+    if (shouldShowInterlude({
+      gameType: room.gameType,
+      currentQ: room.currentQ,
+      totalRounds: room.questions.length,
+      enabled: cfg.interludeEnabled !== false,
+      freq: cfg.interludeFreq || 3,
+    })) {
       const updated: Room = {
         ...room,
         phase: 'interlude',
@@ -786,6 +800,10 @@ export const App: React.FC = () => {
   const handleInterludeContinue = async () => {
     if (!room || !roomCode) return;
     const nextQ = (room.interludeRound !== undefined ? room.interludeRound : room.currentQ) + 1;
+    if (nextQ >= room.questions.length) {
+      await dbSet(`rooms/${roomCode}/phase`, 'scores');
+      return;
+    }
     const updated: Room = {
       ...room,
       phase: 'music',
@@ -811,41 +829,70 @@ export const App: React.FC = () => {
     if (!roomCode) return;
     const ok = await rematchRoom(roomCode);
     if (!ok) alert("Impossible de lancer la revanche.");
+    else if (session && session.code === roomCode) rememberSession(session);
   };
 
-  // Shop avatar purchase / equip
+  // Shop avatar purchase / equip — prix et solde vérifiés par le serveur
   const handleBuyAvatar = async (id: string) => {
     if (!currentUser || !profile) {
       setAuthModalOpen(true);
-      return;
+      return { ok: false, error: 'Connecte-toi pour accéder à la boutique.' };
     }
-    const userStars = profile.stars || 0;
-    const item = DESIGN_AVATARS[id];
-    if (!item) return;
-
-    const unlockedAvatars = profile.unlockedAvatars || ['avatar_rockstar'];
-    const isUnlocked = unlockedAvatars.includes(id);
-
-    if (isUnlocked) {
-      await dbSet(`${USERS_REF}/${currentUser.uid}/avatar`, id);
-      const updated = { ...profile, avatar: id };
-      setProfile(updated);
-      return;
+    if (!DESIGN_AVATARS[id]) return { ok: false, error: 'Avatar introuvable.' };
+    const result = await buyAvatar(currentUser.uid, id);
+    if (!result) {
+      return { ok: false, error: 'Achat refusé : solde d’étoiles insuffisant ou erreur, réessaie.' };
     }
-
-    if (userStars < item.price) {
-      return;
-    }
-
-    const newStars = userStars - item.price;
-    const newUnlocked = [...unlockedAvatars, id];
-    await dbSet(`${USERS_REF}/${currentUser.uid}/unlockedAvatars`, newUnlocked);
-    await dbSet(`${USERS_REF}/${currentUser.uid}/avatar`, id);
-    await dbSet(`${USERS_REF}/${currentUser.uid}/stars`, newStars);
-    const updated = { ...profile, unlockedAvatars: newUnlocked, avatar: id, stars: newStars };
-    setProfile(updated);
-    setConfettiTrigger(Date.now());
+    setProfile(result.profile);
+    if (result.purchased) setConfettiTrigger(Date.now());
+    return { ok: true };
   };
+
+  // Boutique style/jokers — prix, solde et propriété vérifiés par le serveur.
+  // Le profil renvoyé fait foi ; sinon on le relit pour resynchroniser.
+  const shopAction = async (
+    action: () => Promise<any>,
+    celebrate = false
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser || !profile) {
+      setAuthModalOpen(true);
+      return { ok: false, error: 'Connecte-toi pour accéder à la boutique.' };
+    }
+    try {
+      const res: any = await action();
+      if (res?.profile) setProfile(res.profile);
+      else if (res?.uid) setProfile(res);
+      if (!res || res.ok === false || (res.error && !res.profile)) {
+        const fresh = await dbGet<UserProfile>(`${USERS_REF}/${currentUser.uid}`);
+        if (fresh) setProfile(fresh);
+        return {
+          ok: false,
+          error:
+            res?.error ||
+            res?.message ||
+            'Refusé : solde d’étoiles insuffisant ou erreur, réessaie.',
+        };
+      }
+      if (!res.profile && !res.uid) {
+        const fresh = await dbGet<UserProfile>(`${USERS_REF}/${currentUser.uid}`);
+        if (fresh) setProfile(fresh);
+      }
+      if (celebrate) setConfettiTrigger(Date.now());
+      return { ok: true };
+    } catch (e: any) {
+      return {
+        ok: false,
+        error: e?.message || 'Ça n’a pas marché, réessaie dans un instant.',
+      };
+    }
+  };
+
+  const handleBuyCosmetic = (itemId: string) =>
+    shopAction(() => buyCosmetic(currentUser!.uid, itemId), true);
+  const handleEquipCosmetic = (kind: 'frame' | 'title' | 'stamp' | 'victory', itemId: string | null) =>
+    shopAction(() => equipCosmetic(currentUser!.uid, kind, itemId));
+  const handleBuyJoker = (jokerId: string) =>
+    shopAction(() => buyJoker(currentUser!.uid, jokerId as any), true);
 
   // Deezer select
   const handleDeezerTrackSelected = (tk: DeezerTrack) => {
@@ -871,8 +918,8 @@ export const App: React.FC = () => {
 
   // Render content based on screen / tabs
   const renderCurrentScreen = () => {
-    if (tvMode && room && roomCode) {
-      return <TvScreen room={room} roomCode={roomCode} />;
+    if (tvMode) {
+      return <PersistentTv legacyRoomCode={legacyTvRoomCode} />;
     }
     // If inside an active game room
     if (screen === 'game' && room) {
@@ -886,13 +933,46 @@ export const App: React.FC = () => {
               roomCode={roomCode!}
               onStartGame={handleStartGame}
               onQuitRoom={handleQuitRoom}
+              onRerollPlaylist={handleRerollPlaylist}
+              onToggleJokers={handleToggleJokers}
+              onToggleHostPlays={handleToggleHostPlays}
+              onSetOriginalSpeed={handleSetOriginalSpeed}
+              profile={profile}
+              player={player}
+              onJokersChange={handleJokersChange}
             />
           );
         }
-        return <PlayerLobbyScreen room={room} player={player || playerFromIdentity()} />;
+        return (
+          <PlayerLobbyScreen
+            room={room}
+            roomCode={roomCode!}
+            player={player || playerFromIdentity()}
+            profile={profile}
+            onJokersChange={handleJokersChange}
+          />
+        );
       }
 
       if (room.phase === 'music' || room.phase === 'reveal') {
+        if (isBingoType(room.gameType)) {
+          return (
+            <BingoGameScreen
+              room={room}
+              roomCode={roomCode!}
+              player={player || playerFromIdentity()}
+              isHost={isMJ}
+              onHostReveal={handleStopRound}
+              onHostNextRound={handleNextRound}
+              onHostEnd={handleHostEnd}
+              onHostToggleAuto={handleToggleOriginalAuto}
+              onHostToggleVoice={handleToggleOriginalVoice}
+              onHostSetOriginalSpeed={handleSetOriginalSpeed}
+              profile={profile}
+              onJokersChange={handleJokersChange}
+            />
+          );
+        }
         if (isArcadeType(room.gameType)) {
           return (
             <ArcadeGameScreen
@@ -918,7 +998,10 @@ export const App: React.FC = () => {
         return (
           <PlayerGameScreen
             room={room}
+            roomCode={roomCode!}
             player={player || playerFromIdentity()}
+            profile={profile}
+            onJokersChange={handleJokersChange}
             isHostPlaying={isMJ && room.hostPlays}
             onAnswer={handleAnswer}
             onHostReveal={handleStopRound}
@@ -946,8 +1029,7 @@ export const App: React.FC = () => {
             xpToastHtml={xpToastHtml}
             onRestart={handleRematch}
             onHome={() => {
-              lsDel('bt:session');
-              setSession(null);
+              forgetSession();
               setRoomCode(null);
               setRoom(null);
               setIsMJ(false);
@@ -970,14 +1052,7 @@ export const App: React.FC = () => {
             setCurrentTab('home');
           }}
           onLaunchGame={handleLaunchGame}
-          onSaveGame={handleSaveGame}
-          onOpenSavedModal={() => setSavedModalOpen(true)}
-          onOpenDeezerModal={(qIdx) => {
-            setDeezerQIndex(qIdx);
-            setDeezerModalOpen(true);
-          }}
-          questions={setupQuestions}
-          onQuestionsChange={setSetupQuestions}
+          onLaunchCategory={handleLaunchCategory}
         />
       );
     }
@@ -1019,6 +1094,9 @@ export const App: React.FC = () => {
             profile={profile}
             onOpenLogin={handleOpenLogin}
             onBuyAvatar={handleBuyAvatar}
+            onBuyCosmetic={handleBuyCosmetic}
+            onEquipCosmetic={handleEquipCosmetic}
+            onBuyJoker={handleBuyJoker}
           />
         );
       case 'profile':
@@ -1031,6 +1109,7 @@ export const App: React.FC = () => {
               if (profile?.isAdmin) setScreen('admin');
             }}
             onLogout={handleLogout}
+            onOpenShop={() => setCurrentTab('shop')}
           />
         );
       case 'home':
@@ -1055,7 +1134,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const isNavVisible = screen === 'home' && ['home', 'leaderboard', 'friends', 'shop', 'profile'].includes(currentTab);
+  const isNavVisible = !tvMode && screen === 'home' && ['home', 'leaderboard', 'friends', 'shop', 'profile'].includes(currentTab);
 
   // Background selection: Menu screens vs. Specific in-game launched
   const isGameLaunched = screen === 'game' && !!room && ['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase);
@@ -1065,7 +1144,7 @@ export const App: React.FC = () => {
     const activeType = room.gameType || gameType;
     if (activeType === 'blindtest') {
       currentBgImage = bgGameBlindtestImg;
-    } else if (activeType === 'quiz') {
+    } else if (activeType === 'quiz' || isBingoType(activeType)) {
       currentBgImage = bgGameQuizImg;
     } else {
       currentBgImage = bgGameArcadeImg;
@@ -1085,6 +1164,22 @@ export const App: React.FC = () => {
       <Confetti trigger={confettiTrigger} />
 
       {renderCurrentScreen()}
+
+      {/* Audio des jeux musicaux chez l'hôte et sur l'écran TV séparé :
+          lecteur persistant préchargé dès le lobby. Chez l'hôte, le
+          compteur est synchronisé sur la lecture ; sur la TV, un bouton
+          La pastille son TV discrète débloque le son de l'appareil. */}
+      {screen === 'game' && room && roomCode && isMJ && !tvMode && (
+        <HostAudioPlayer room={room} roomCode={roomCode} />
+      )}
+
+      {/* Voix des numéros du Bingo Original : hôte et TV uniquement,
+          préchargée dès le salon d'attente, jamais chez les joueurs */}
+      {screen === 'game' && room && roomCode && room.gameType === 'bingo_original' && isMJ && !tvMode && (
+        <OriginalNumberVoice room={room} roomCode={roomCode} />
+      )}
+
+      {screen === 'game' && roomCode && !tvMode && <RoomCodeBadge roomCode={roomCode} />}
 
       <BottomNav
         currentTab={currentTab}
@@ -1120,19 +1215,6 @@ export const App: React.FC = () => {
         onSuccess={(updated) => {
           setProfile(updated);
         }}
-      />
-
-      {/* Saved Games Modal */}
-      <SavedGamesModal
-        isOpen={savedModalOpen}
-        onClose={() => setSavedModalOpen(false)}
-        onLoadGame={(g) => {
-          setGameType(normalizeGameType(g.gameType));
-          setSaveId(g.id);
-          setSetupQuestions(g.questions || []);
-          setScreen('setup');
-        }}
-        onReplayGame={handleReplayPack}
       />
 
       {/* Deezer Search Modal */}

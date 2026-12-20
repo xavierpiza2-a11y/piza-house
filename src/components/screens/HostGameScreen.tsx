@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Room } from '../../types';
 import { CIRC, getAnswerTime, ts } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
 import { Soundboard } from '../Soundboard';
-import { extractDeezerTrackId } from '../../lib/deezer';
+import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 
 interface HostGameScreenProps {
   room: Room;
@@ -24,12 +25,14 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
 
   useEffect(() => {
     if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
-    const interval = setInterval(() => {
-      const remaining = Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000);
+    const tick = () => {
+      const remaining = Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000));
       setTimeLeft(remaining);
-    }, 200);
+    };
+    tick();
+    const interval = setInterval(tick, 200);
     return () => clearInterval(interval);
-  }, [room.phase, room.musicStartedAt, maxTime]);
+  }, [room, room.phase, room.musicStartedAt, room.audioStartedRound, maxTime]);
 
   const answers = room.answers?.[room.currentQ] || {};
   const players = Object.values(room.players || {});
@@ -39,7 +42,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
 
   const arcOffset = CIRC * (1 - timeLeft / maxTime);
   const timerColor = timeLeft <= 0 ? 'rgba(255,255,255,.4)' : timeLeft <= 3 ? '#ffd7d0' : '#fff';
-  const trackId = currentQ?.url ? extractDeezerTrackId(currentQ.url) : null;
+  const audioPending = audioSyncPending(room, ts());
 
   return (
     <div className="game-screen active">
@@ -84,20 +87,12 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
               {/* Deezer player or Quiz box */}
               {room.gameType === 'quiz' ? (
                 <div className="quiz-q-box mb-3">🧠 {currentQ?.title}</div>
-              ) : trackId ? (
-                <div className="deezer-wrap mb-3">
-                  <iframe
-                    title="Deezer player"
-                    scrolling="no"
-                    frameBorder="0"
-                    allow="autoplay;clipboard-write;encrypted-media;fullscreen;picture-in-picture"
-                    src={`https://widget.deezer.com/widget/dark/track/${trackId}?autoplay=1`}
-                    style={{ width: '100%', height: '80px', borderRadius: '12px' }}
-                  />
-                  <p className="playing-txt mt-1">🎧 Lecture du morceau chez toi</p>
-                </div>
               ) : (
-                <div className="deezer-warn mb-3">⚠️ Lecteur indisponible</div>
+                <div className="deezer-wrap mb-3">
+                  <p className="playing-txt mt-1">
+                    {audioPending ? '🎵 La musique démarre…' : '🎧 Lecture du morceau chez toi'}
+                  </p>
+                </div>
               )}
 
               {/* Answers list */}
@@ -116,7 +111,10 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
                         <div className="p-avatar">
                           <AvatarDisplay player={p} size={28} />
                         </div>
-                        <div className="p-name">{p.name}</div>
+                        <div className="p-name">
+                          <span className="p-name-main">{p.name}</span>
+                          <PlayerTitle player={p} />
+                        </div>
                         <div className="p-status">{ans ? '✔️' : '⏳'}</div>
                       </div>
                     );
@@ -152,7 +150,10 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
                           <span className="inline-flex items-center justify-center w-5 h-5">
                             <AvatarDisplay player={p} size={22} />
                           </span>
-                          <span>{p.name}</span>
+                          <span className="p-name">
+                            <span className="p-name-main">{p.name}</span>
+                            <PlayerTitle player={p} />
+                          </span>
                         </div>
                         <span className="reveal-pts">
                           {!a ? '⏱️ —' : ok ? `✅ +${a.points}` : '❌'}

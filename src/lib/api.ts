@@ -1,4 +1,5 @@
-import { AppConfig, Room, SavedGame, UserProfile } from '../types';
+import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
+import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
 
 export const USERS_REF = 'users';
 export const CONFIG_REF = 'app/config';
@@ -97,15 +98,50 @@ export function ensureAuthCurrentUser(): Promise<AuthUser | null> {
   return ensureAuthPromise;
 }
 
-export async function loginWithEmail(email: string, password: string, name?: string, avatar?: string): Promise<UserProfile> {
-  const res = await apiFetch(`${API_BASE}/auth/login`, {
+export type AuthIntent = 'login' | 'register' | 'setup';
+
+export class AuthApiError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'AuthApiError';
+    this.code = code;
+  }
+}
+
+// Étape 1 du parcours unique : le serveur dit seulement si l'adresse a
+// déjà un compte (et s'il lui manque un mot de passe), rien d'autre.
+export async function checkEmailAccount(
+  email: string
+): Promise<{ exists: boolean; needsPasswordSetup: boolean }> {
+  const res = await apiFetch(`${API_BASE}/auth/check-email`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name, avatar }),
+    body: JSON.stringify({ email }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || 'Connexion échouée');
+    throw new AuthApiError(err.error || 'Vérification impossible pour le moment. Réessaie.', err.code);
+  }
+  const data = await res.json();
+  return { exists: !!data.exists, needsPasswordSetup: !!data.needsPasswordSetup };
+}
+
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  name?: string,
+  avatar?: string,
+  intent?: AuthIntent
+): Promise<UserProfile> {
+  const res = await apiFetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, name, avatar, intent }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new AuthApiError(err.error || 'Connexion échouée. Réessaie.', err.code);
   }
   const data = await res.json();
   const authUser: AuthUser = {
@@ -210,9 +246,11 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
       return res.ok ? await res.json() : null;
     }
 
-    // /app/saved
+    // /app/saved/<gameType> : dossier de playlists d'un seul jeu.
+    // Sans dossier, le serveur refuse (pas de bibliothèque globale).
     if (clean.startsWith('app/saved')) {
-      const res = await apiFetch(`${API_BASE}/saved`);
+      const folder = clean.split('/')[2] || '';
+      const res = await apiFetch(`${API_BASE}/saved?gameType=${encodeURIComponent(folder)}`);
       if (!res.ok) return null;
       const arr = await res.json();
       const map: Record<string, SavedGame> = {};
@@ -252,7 +290,7 @@ export async function dbGet<T = any>(path: string): Promise<T | null> {
   }
 }
 
-export async function dbSet(path: string, value: any): Promise<void> {
+export async function dbSet(path: string, value: any): Promise<any> {
   try {
     const clean = path.replace(/^\//, '');
 
@@ -276,7 +314,7 @@ export async function dbSet(path: string, value: any): Promise<void> {
           }
         } else {
           const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
-          await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+          const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
             method: 'PUT',
             headers: {
               'Content-Type': 'application/json',
@@ -284,8 +322,12 @@ export async function dbSet(path: string, value: any): Promise<void> {
             },
             body: JSON.stringify(value),
           });
+          // Le serveur peut enrichir la transition (ex. numéro Original
+          // tiré) : renvoyer son état pour ne jamais réappliquer un
+          // état client périmé par-dessus la diffusion SSE.
+          return res.ok ? await res.json().catch(() => null) : null;
         }
-        return;
+        return null;
       }
 
       // SFX trigger: rooms/CODE/sfxTrigger
@@ -548,6 +590,57 @@ export async function rematchRoom(code: string): Promise<boolean> {
   return res.ok;
 }
 
+// Verrou + publication du commentaire d'interlude (un seul onglet hôte génère)
+export async function interludeCommentAction(
+  code: string,
+  action: 'claim' | 'publish',
+  round: number,
+  claimId: string,
+  comment?: string,
+  emoji?: string
+): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/interlude-comment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ action, round, claimId, comment, emoji }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return !!data.granted;
+  } catch {
+    return false;
+  }
+}
+
+// Commentaire de partie : le serveur décide IA (hôte admin + réglage
+// activé) ou banque préenregistrée, publie et renvoie le résultat.
+export async function roomComment(
+  code: string,
+  kind: 'interlude' | 'final',
+  round?: number
+): Promise<any | null> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/comment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ kind, round }),
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
 export async function hostPing(code: string): Promise<void> {
   const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
   if (!hostToken) return;
@@ -577,7 +670,14 @@ export async function sendArcadeEvent(
   }
 }
 
-// ── Bibliothèque de packs ──
+// ── Dossiers de playlists (un par jeu musical) ──
+export async function listSavedGames(folder: PlaylistGameType): Promise<SavedGame[]> {
+  const res = await apiFetch(`${API_BASE}/saved?gameType=${encodeURIComponent(folder)}`);
+  if (!res.ok) return [];
+  const arr = await res.json();
+  return Array.isArray(arr) ? arr.filter((g) => g && g.gameType === folder) : [];
+}
+
 export async function renamePack(id: string, title: string): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, {
     method: 'PUT',
@@ -590,4 +690,501 @@ export async function renamePack(id: string, title: string): Promise<boolean> {
 export async function duplicatePack(id: string): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
   return res.ok;
+}
+
+// ── Bingo musical (validé côté serveur) ──
+export interface BingoTapResponse {
+  success: boolean;
+  stamped?: boolean;
+  points?: number;
+  reason?: string;
+}
+
+export async function sendBingoTap(
+  code: string,
+  playerId: string,
+  round: number,
+  cellId: string | null
+): Promise<BingoTapResponse> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/bingo-tap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId, round, cellId }),
+    });
+    if (!res.ok) return { success: false };
+    return await res.json();
+  } catch {
+    return { success: false };
+  }
+}
+
+// Bingo Original : pause / reprise manuelle du défilement automatique
+export async function setOriginalAutoPaused(code: string, paused: boolean): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ originalAutoPaused: paused }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Bingo Original : activer / couper la voix des numéros (hôte et TV)
+export async function setOriginalVoiceEnabled(code: string, enabled: boolean): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ originalVoiceEnabled: enabled }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Bingo Original : cadence du défilement (5 à 20 s), hôte uniquement
+export async function setOriginalDrawIntervalSec(code: string, seconds: number): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ originalDrawIntervalSec: seconds }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Récompenses de fin de partie : calculées et attribuées par le serveur,
+// le client ne transmet aucun montant.
+export async function awardRoomRewards(code: string): Promise<{
+  awarded: boolean;
+  earned: number;
+  earnedStars: number;
+  newBadges: string[];
+  profile: UserProfile;
+} | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/award`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// Boutique avatar : prix et solde vérifiés par le serveur.
+export async function buyAvatar(
+  uid: string,
+  avatarId: string
+): Promise<{ purchased: boolean; profile: UserProfile } | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}/buy-avatar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatarId }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function awardBingoChallenge(code: string, playerId: string): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/bingo-challenge`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ playerId }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// ── Audio hôte : extrait natif préchargé + compteur synchronisé ──
+function hostTokenHeaders(code: string): Record<string, string> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  return hostToken ? { 'x-host-token': hostToken } : {};
+}
+
+// URL d'extrait 30 s d'un titre Deezer (via le serveur, sans titre/artiste)
+export async function fetchTrackPreview(trackId: string): Promise<string | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/music/track/${encodeURIComponent(trackId)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.preview === 'string' && data.preview ? data.preview : null;
+  } catch {
+    return null;
+  }
+}
+
+// Extrait de la manche suivante, préchargé pendant révélation/interlude
+// (réservé à l'hôte côté serveur, URL seule sans titre)
+export async function preloadNextPreview(
+  code: string
+): Promise<{ round: number | null; preview: string | null }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/preload-next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...hostTokenHeaders(code) },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) return { round: null, preview: null };
+    const data = await res.json();
+    return {
+      round: Number.isInteger(data?.round) ? data.round : null,
+      preview: typeof data?.preview === 'string' && data.preview ? data.preview : null,
+    };
+  } catch {
+    return { round: null, preview: null };
+  }
+}
+
+// Signal « l'audio joue réellement » : le serveur démarre le compteur là
+export async function reportAudioStarted(code: string, round: number): Promise<boolean> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/audio-started`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...hostTokenHeaders(code) },
+      body: JSON.stringify({ round }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+
+// ── Catégories de playlists ──
+export type PlaylistCategoryWithCount = PlaylistCategory & { playlistCount: number };
+export async function listPlaylistCategories(gameType: PlaylistGameType): Promise<PlaylistCategoryWithCount[]> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories?gameType=${encodeURIComponent(gameType)}`);
+  if (!res.ok) return [];
+  const arr = await res.json();
+  return Array.isArray(arr) ? arr : [];
+}
+export async function createPlaylistCategory(gameType: PlaylistGameType, name: string, emoji = '🎵'): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameType, name, emoji }) });
+  return res.ok;
+}
+export async function renamePlaylistCategory(id: string, name: string): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+  return res.ok;
+}
+export async function deletePlaylistCategory(id: string): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.ok) return { ok: true };
+  const err = await res.json().catch(() => ({}));
+  return { ok: false, error: err.error };
+}
+export async function savePackAdmin(pack: SavedGame): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/saved`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pack) });
+  return res.ok;
+}
+export async function updatePackAdmin(id: string, patch: { title?: string; categoryId?: string }): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+  return res.ok;
+}
+export async function deletePackAdmin(id: string): Promise<boolean> {
+  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return res.ok;
+}
+export async function rerollPlaylist(code: string): Promise<Room | null> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/reroll-playlist`, {
+    method: 'POST', headers: hostToken ? { 'x-host-token': hostToken } : {},
+  });
+  return res.ok ? await res.json() : null;
+}
+
+
+// ── Boutique cosmétiques + jokers ──
+// Prix et propriété vérifiés par le serveur (catalogue src/lib/shop.ts) ;
+// le client n'envoie que l'identifiant de l'article.
+async function shopProfileRequest(url: string, body: unknown): Promise<UserProfile> {
+  const res = await apiFetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "L'achat a échoué.");
+  return (data.profile || data) as UserProfile;
+}
+
+export async function buyCosmetic(uid: string, itemId: string): Promise<UserProfile> {
+  return shopProfileRequest(`${API_BASE}/users/${encodeURIComponent(uid)}/buy-cosmetic`, { itemId });
+}
+
+export async function equipCosmetic(
+  uid: string,
+  kind: CosmeticKind,
+  itemId: string | null
+): Promise<UserProfile> {
+  return shopProfileRequest(`${API_BASE}/users/${encodeURIComponent(uid)}/equip-cosmetic`, {
+    kind,
+    itemId,
+  });
+}
+
+export async function buyJoker(uid: string, jokerId: JokerId): Promise<UserProfile> {
+  return shopProfileRequest(`${API_BASE}/users/${encodeURIComponent(uid)}/buy-joker`, { jokerId });
+}
+
+export interface UseJokerResponse {
+  ok: boolean;
+  jokerId: JokerId;
+  hintEliminated?: number;
+  timeBonusUntil?: number;
+  profile?: UserProfile;
+  jokers?: JokerInventory;
+  room?: Room;
+  error?: string;
+}
+
+// Utiliser son joker unique de la partie. hintEliminated n'est renvoyé
+// qu'à ce joueur, jamais diffusé dans la salle.
+export async function useJoker(
+  code: string,
+  playerId: string,
+  jokerId: JokerId
+): Promise<UseJokerResponse> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/use-joker`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId, jokerId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, jokerId, error: data.error || 'Joker refusé.' };
+    return { ok: true, jokerId, ...data };
+  } catch {
+    return { ok: false, jokerId, error: 'Joker refusé.' };
+  }
+}
+
+export interface MyJokerState {
+  ok: boolean;
+  playerId: string;
+  jokerUsed: JokerId | null;
+  jokerState: JokerState;
+  hintEliminated?: number;
+  timeBonusUntil?: number;
+  doubleArmed: boolean;
+  jokers: JokerInventory;
+  profile?: UserProfile;
+}
+
+// État privé de reconnexion : indice de la manche courante, extension
+// temps, double armé et inventaire — uniquement pour le joueur connecté.
+export async function getMyJokerState(
+  code: string,
+  playerId: string
+): Promise<MyJokerState | null> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/rooms/${encodeURIComponent(code)}/my-joker-state?playerId=${encodeURIComponent(playerId)}`
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as MyJokerState;
+  } catch {
+    return null;
+  }
+}
+
+// Réglage hôte : activer / désactiver les jokers (salon d'attente only).
+export async function setRoomJokersEnabled(code: string, enabled: boolean): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/jokers-enabled`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ enabled }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Hôte joueur / animateur seulement (Blind Test, salon d'attente).
+export async function setRoomHostPlays(
+  code: string,
+  enabled: boolean,
+  player: unknown
+): Promise<Room | null> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/host-plays`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ enabled, player }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    return (data.room || data) as Room;
+  } catch {
+    return null;
+  }
+}
+
+// ── Écran TV persistant ──
+// La TV est appairée une fois à la présence de l'hôte, puis suit
+// automatiquement sa partie courante, quel que soit le jeu.
+export function getHostPresenceId(): string {
+  let id = lsGet<string>('piza_host_presence_id');
+  if (!id || id.length < 24) {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    lsSet('piza_host_presence_id', id);
+  }
+  return id;
+}
+
+export async function updateHostPresence(roomCode: string | null): Promise<boolean> {
+  try {
+    const presenceId = getHostPresenceId();
+    const hostToken = roomCode ? lsGet<string>(`piza_host_token_${roomCode.toUpperCase()}`) : null;
+    const res = await fetch(`${API_BASE}/tv/host-presence`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ presenceId, roomCode }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface TvPairingStart {
+  pairingId: string;
+  pairingSecret: string;
+  code: string;
+  expiresAt: number;
+}
+
+export async function startTvPairing(): Promise<TvPairingStart | null> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/pairings`, { method: 'POST' });
+    if (!res.ok) return null;
+    return (await res.json()) as TvPairingStart;
+  } catch {
+    return null;
+  }
+}
+
+export async function tvPairingStatus(
+  pairingId: string,
+  pairingSecret: string
+): Promise<{ status: string; token?: string; expiresAt?: number } | null> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/pairings/${encodeURIComponent(pairingId)}/status`, {
+      headers: { 'x-tv-pairing-secret': pairingSecret },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function claimTvPairing(input: { pairingId?: string; code?: string }): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/pairings/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presenceId: getHostPresenceId(), ...input }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function autoPairTvFromThisBrowser(): Promise<{ token: string; expiresAt: number } | null> {
+  try {
+    const presenceId = lsGet<string>('piza_host_presence_id');
+    if (!presenceId) return null;
+    const res = await fetch(`${API_BASE}/tv/auto-pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presenceId }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export type TvStateResult =
+  | { status: 'ok'; roomCode: string | null; room: any | null; expiresAt: number }
+  | { status: 'invalid' }
+  | { status: 'error' };
+
+export async function getTvState(token: string): Promise<TvStateResult> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/state`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 401 || res.status === 403) return { status: 'invalid' };
+    if (!res.ok) return { status: 'error' };
+    const data = await res.json();
+    return { status: 'ok', roomCode: data.roomCode ?? null, room: data.room ?? null, expiresAt: data.expiresAt };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
+export async function revokeTvScreens(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presenceId: getHostPresenceId() }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }

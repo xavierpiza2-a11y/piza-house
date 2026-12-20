@@ -1,11 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Player, Room } from '../../types';
+import { Player, Room, UserProfile } from '../../types';
 import { CIRC, getAnswerTime, ts } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
+import { JokerBar, useMyJoker } from '../JokerBar';
+import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 
 interface PlayerGameScreenProps {
   room: Room;
+  roomCode: string;
   player: Player;
+  profile?: UserProfile | null;
+  onJokersChange?: (jokers: any) => void;
   isHostPlaying: boolean;
   onAnswer: (choiceIndex: number) => Promise<void>;
   onHostReveal: () => Promise<void>;
@@ -17,7 +23,10 @@ const KAH_ICONS = ['▲', '◆', '●', '■'];
 
 export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   room,
+  roomCode,
   player,
+  profile = null,
+  onJokersChange,
   isHostPlaying,
   onAnswer,
   onHostReveal,
@@ -27,25 +36,47 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   const currentQ = room.questions[room.currentQ];
   const maxTime = getAnswerTime(room.gameType);
   const [timeLeft, setTimeLeft] = useState(maxTime);
+  // Choix gardé localement : le serveur masque les choix avant révélation.
+  const [localChoice, setLocalChoice] = useState<{ round: number; choice: number } | null>(null);
 
   useEffect(() => {
     if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
-    const interval = setInterval(() => {
-      const remaining = Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000);
+    const tick = () => {
+      const remaining = Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000));
       setTimeLeft(remaining);
-    }, 200);
+    };
+    tick();
+    const interval = setInterval(tick, 200);
     return () => clearInterval(interval);
-  }, [room.phase, room.musicStartedAt, maxTime]);
+  }, [room, room.phase, room.musicStartedAt, room.audioStartedRound, maxTime]);
 
   const answers = room.answers?.[room.currentQ] || {};
   const myAns = answers[player.id];
   const myScore = room.scores?.[player.id] || 0;
   const isReveal = room.phase === 'reveal';
+  const myChoice = isReveal ? myAns?.choice : localChoice?.round === room.currentQ ? localChoice.choice : undefined;
   const players = Object.values(room.players || {});
   const ansCount = Object.keys(answers).length;
   const isLast = room.currentQ + 1 >= room.questions.length;
 
-  const qLabel = room.gameType === 'quiz' ? '🧠 Ta réponse ?' : '🎵 Écoute bien…';
+  const audioPending = audioSyncPending(room, ts());
+  const joker = useMyJoker({
+    room,
+    roomCode,
+    player,
+    profile,
+    context: {
+      answered: myAns !== undefined,
+      expired: timeLeft <= 0,
+      blocked: audioPending || !!room.pausedAt,
+    },
+    onJokersChange,
+  });
+  // Bonus personnel +5 s : les réponses restent actives même si le
+  // compteur général est à 0, tant que le bonus court.
+  const bonusActive = joker.bonusLeft > 0;
+  const effectiveExpired = timeLeft <= 0 && !bonusActive;
+  const qLabel = room.gameType === 'quiz' ? '🧠 Ta réponse ?' : audioPending ? '🎵 La musique démarre…' : '🎵 Écoute bien…';
 
   const qText = currentQ?.title || '';
 
@@ -103,7 +134,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
                 <div className="bar" />
                 <div className="bar" />
               </div>
-              <p className="playing-txt">La musique joue chez l'hôte…</p>
+              <p className="playing-txt">{isHostPlaying ? 'La musique joue sur ton écran…' : "La musique joue chez l'hôte…"}</p>
             </div>
           ) : (
             <div className="quiz-q-box my-0 mx-1 max-w-[440px] w-full">
@@ -115,7 +146,9 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
           <div className="status-box">
             {myAns !== undefined ? (
               <div className="answered">✅ Réponse enregistrée !</div>
-            ) : timeLeft <= 0 ? (
+            ) : bonusActive && timeLeft <= 0 ? (
+              <div className="answered">⏱️ Temps bonus : encore {Math.ceil(joker.bonusLeft)} s pour toi !</div>
+            ) : effectiveExpired ? (
               <div className="expired">⏱️ Temps écoulé</div>
             ) : null}
           </div>
@@ -140,7 +173,10 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
                     <div className="p-avatar">
                       <AvatarDisplay player={p} size={28} />
                     </div>
-                    <div className="p-name">{p.name}</div>
+                    <div className="p-name">
+                      <span className="p-name-main">{p.name}</span>
+                      <PlayerTitle player={p} />
+                    </div>
                     <div className="p-status">{has ? '✔️' : '⏳'}</div>
                   </div>
                 );
@@ -185,7 +221,10 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
                       <span className="inline-flex items-center justify-center w-5 h-5">
                         <AvatarDisplay player={pl} size={22} />
                       </span>
-                      <span>{pl.name}</span>
+                      <span className="p-name">
+                        <span className="p-name-main">{pl.name}</span>
+                        <PlayerTitle player={pl} />
+                      </span>
                     </div>
                     <span className="reveal-pts">
                       {!pa ? '⏱️ —' : pok ? `✅ +${pa.points}` : '❌'}
@@ -197,6 +236,10 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
           </div>
         </div>
       )}
+
+      <div className="joker-bar-wrap">
+        <JokerBar joker={joker} />
+      </div>
 
       {/* Choices Grid */}
       <div className="choices">
@@ -211,9 +254,13 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
             disabled = true;
           } else {
             if (myAns !== undefined) {
-              cls = myAns.choice === ci ? 'selected' : 'dim';
+              cls = myChoice === ci ? 'selected' : 'dim';
               disabled = true;
-            } else if (timeLeft <= 0) {
+            } else if (joker.hintEliminated === ci) {
+              // Indice : mauvaise réponse éliminée pour ce joueur seul
+              cls = 'hint-eliminated';
+              disabled = true;
+            } else if (effectiveExpired || audioPending) {
               cls = 'dim';
               disabled = true;
             }
@@ -225,10 +272,13 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
               type="button"
               className={`choice-btn enter-${ci + 1} ${cls}`}
               disabled={disabled}
-              onClick={() => onAnswer(ci)}
+              onClick={() => { setLocalChoice({ round: room.currentQ, choice: ci }); void onAnswer(ci); }}
             >
-              <span className="ci">{isReveal && ci === currentQ.answer ? '✅' : isReveal && myAns?.choice === ci ? '❌' : KAH_ICONS[ci]}</span>
-              <span>{c}</span>
+              <span className="ci">{isReveal && ci === currentQ.answer ? '✅' : isReveal && myAns?.choice === ci ? '❌' : !isReveal && joker.hintEliminated === ci ? '💡' : KAH_ICONS[ci]}</span>
+              <span className={!isReveal && joker.hintEliminated === ci ? 'hint-eliminated-label' : ''}>
+                {c}
+                {!isReveal && joker.hintEliminated === ci ? ' (éliminée)' : ''}
+              </span>
             </button>
           );
         })}

@@ -1,11 +1,6 @@
 import React from 'react';
-import {
-  navFriendsImg,
-  navHomeImg,
-  navLeaderboardImg,
-  navProfileImg,
-  navShopImg,
-} from '../assets/images';
+import { Icon3D } from './Icon3D';
+import { IconName } from '../lib/assets3d';
 
 export type TabType = 'home' | 'leaderboard' | 'friends' | 'shop' | 'profile';
 
@@ -15,70 +10,30 @@ interface BottomNavProps {
   isVisible: boolean;
 }
 
+const TABS: { id: TabType; label: string; icon: IconName }[] = [
+  { id: 'home', label: 'Accueil', icon: 'home' },
+  { id: 'leaderboard', label: 'Classement', icon: 'leaderboard' },
+  { id: 'friends', label: 'Amis', icon: 'friends' },
+  { id: 'shop', label: 'Boutique', icon: 'shop' },
+  { id: 'profile', label: 'Profil', icon: 'profile' },
+];
+
 export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onChangeTab, isVisible }) => {
   if (!isVisible) return null;
-
   return (
     <nav className="bottom-nav visible" aria-label="Navigation principale">
-      <button
-        type="button"
-        className={`nav-tab ${currentTab === 'home' ? 'active' : ''}`}
-        onClick={() => onChangeTab('home')}
-        aria-current={currentTab === 'home' ? 'page' : undefined}
-      >
-        <span className="ico">
-          <img src={navHomeImg} alt="Accueil" />
-        </span>
-        <span>Accueil</span>
-      </button>
-
-      <button
-        type="button"
-        className={`nav-tab ${currentTab === 'leaderboard' ? 'active' : ''}`}
-        onClick={() => onChangeTab('leaderboard')}
-        aria-current={currentTab === 'leaderboard' ? 'page' : undefined}
-      >
-        <span className="ico">
-          <img src={navLeaderboardImg} alt="Classement" />
-        </span>
-        <span>Classement</span>
-      </button>
-
-      <button
-        type="button"
-        className={`nav-tab ${currentTab === 'friends' ? 'active' : ''}`}
-        onClick={() => onChangeTab('friends')}
-        aria-current={currentTab === 'friends' ? 'page' : undefined}
-      >
-        <span className="ico">
-          <img src={navFriendsImg} alt="Amis" />
-        </span>
-        <span>Amis</span>
-      </button>
-
-      <button
-        type="button"
-        className={`nav-tab ${currentTab === 'shop' ? 'active' : ''}`}
-        onClick={() => onChangeTab('shop')}
-        aria-current={currentTab === 'shop' ? 'page' : undefined}
-      >
-        <span className="ico">
-          <img src={navShopImg} alt="Boutique" />
-        </span>
-        <span>Boutique</span>
-      </button>
-
-      <button
-        type="button"
-        className={`nav-tab ${currentTab === 'profile' ? 'active' : ''}`}
-        onClick={() => onChangeTab('profile')}
-        aria-current={currentTab === 'profile' ? 'page' : undefined}
-      >
-        <span className="ico">
-          <img src={navProfileImg} alt="Profil" />
-        </span>
-        <span>Profil</span>
-      </button>
+      {TABS.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          className={`nav-tab ${currentTab === tab.id ? 'active' : ''}`}
+          onClick={() => onChangeTab(tab.id)}
+          aria-current={currentTab === tab.id ? 'page' : undefined}
+        >
+          <span className="ico"><Icon3D name={tab.icon} size={30} label={tab.label} /></span>
+          <span>{tab.label}</span>
+        </button>
+      ))}
     </nav>
   );
 };

@@ -15,10 +15,9 @@ node_modules/
 # Production build output
 dist/
 
-# Environment files
-.env
-.env.local
-.env.*.local
+# Environment files (secrets, jamais dans Git)
+.env*
+!.env.example
 
 # Editor and OS files
 .DS_Store

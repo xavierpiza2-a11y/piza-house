@@ -1,0 +1,82 @@
+// Synchronisation compteur / audio audible (bingos musicaux + Blind Test).
+//
+// Bug du 17 décembre 2026 : le compteur démarrait côté serveur dès la
+// transition de manche, alors que le widget Deezer (iframe créée à ce
+// moment-là, démontée à la révélation) mettait 4 à 6 s à produire du son
+// sur le téléphone de l'hôte. Les joueurs perdaient ce temps sur leurs
+// 30 s (15 s en Blind Test).
+//
+// Principe : le compteur ne démarre que lorsque l'hôte signale que
+// l'audio joue réellement (événement « playing » du lecteur natif).
+// Le serveur décale alors musicStartedAt à cet instant. Si le signal
+// n'arrive jamais (ancien client, audio bloqué), le compteur démarre
+// après un délai de grâce borné pour ne jamais bloquer la partie.
+
+export const AUDIO_SYNC_GRACE_MS = 8000;
+export const AUDIO_SYNC_MAX_SHIFT_MS = 30000;
+
+const MUSICAL_GAME_TYPES = ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi'];
+
+export function isMusicalGameType(gameType?: string | null): boolean {
+  return !!gameType && MUSICAL_GAME_TYPES.includes(gameType);
+}
+
+export interface AudioSyncRoomLike {
+  gameType?: string | null;
+  phase?: string;
+  currentQ?: number;
+  musicStartedAt?: number | null;
+  audioStartedRound?: number | null;
+}
+
+// Vrai tant que la musique de la manche n'est pas confirmée audible et
+// que le délai de grâce n'est pas écoulé : compteur gelé, réponses fermées.
+export function audioSyncPending(room: AudioSyncRoomLike, now: number): boolean {
+  if (!isMusicalGameType(room.gameType)) return false;
+  if (room.phase !== 'music' || !room.musicStartedAt) return false;
+  if (room.audioStartedRound === room.currentQ) return false;
+  return now < room.musicStartedAt + AUDIO_SYNC_GRACE_MS;
+}
+
+// Instant de départ effectif du compteur : celui du signal de lecture
+// quand il a eu lieu (musicStartedAt a été décalé par le serveur), sinon
+// départ de manche + délai de grâce.
+export function effectiveMusicStartedAt(room: AudioSyncRoomLike, now: number): number {
+  const startedAt = room.musicStartedAt || now;
+  if (!isMusicalGameType(room.gameType)) return startedAt;
+  if (room.audioStartedRound === room.currentQ) return startedAt;
+  return startedAt + AUDIO_SYNC_GRACE_MS;
+}
+
+// Signal « l'audio joue » de l'hôte : décale le départ du compteur à
+// l'instant audible, une seule fois par manche. Renvoie vrai si appliqué.
+export function applyAudioStarted(
+  room: AudioSyncRoomLike & { musicStartedAt: number | null; audioStartedRound?: number | null },
+  round: number,
+  now: number
+): boolean {
+  if (!isMusicalGameType(room.gameType)) return false;
+  if (room.phase !== 'music' || !room.musicStartedAt) return false;
+  if (round !== room.currentQ) return false;
+  if (room.audioStartedRound === round) return false;
+  const shift = now - room.musicStartedAt;
+  if (shift < -1000 || shift > AUDIO_SYNC_MAX_SHIFT_MS) return false;
+  room.musicStartedAt = now;
+  room.audioStartedRound = round;
+  return true;
+}
+
+// Fin d'extrait Deezer (30 s) alignée sur le compteur bingo de 30 s :
+// fondu propre sur les 1,5 dernières secondes plutôt qu'une coupure
+// nette. Blind Test (15 s) : volume plein, la révélation coupe avant.
+export function previewFadeVolume(
+  gameType: string | null | undefined,
+  currentTime: number,
+  duration: number
+): number {
+  if (!gameType || !gameType.startsWith('bingo_') || gameType === 'bingo_original') return 1;
+  if (!Number.isFinite(duration) || duration <= 0) return 1;
+  const remaining = duration - currentTime;
+  if (remaining >= 1.5) return 1;
+  return Math.max(0, Math.min(1, remaining / 1.5));
+}

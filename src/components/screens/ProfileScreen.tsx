@@ -2,6 +2,21 @@ import React from 'react';
 import { UserProfile } from '../../types';
 import { BADGES, levelFor } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { SHOP_COSMETICS } from '../../lib/shop';
+import { Icon3D } from '../Icon3D';
+import {
+  JOKER_FALLBACK,
+  JOKER_ORDER,
+  PlayerTitle,
+  StampArt,
+  equippedId,
+  inventoryCount,
+  jokerImage,
+  itemId,
+  itemName,
+  normalizeCatalog,
+  titleLabel,
+} from '../Cosmetics';
 
 interface ProfileScreenProps {
   profile: UserProfile | null;
@@ -9,6 +24,7 @@ interface ProfileScreenProps {
   onOpenEditProfile: () => void;
   onOpenAdmin: () => void;
   onLogout: () => void;
+  onOpenShop?: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -17,13 +33,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenEditProfile,
   onOpenAdmin,
   onLogout,
+  onOpenShop,
 }) => {
   if (!profile) {
     return (
       <div className="wrap">
         <div className="app-header">
           <div className="hdr-info">
-            <div className="hdr-name">👤 Profil</div>
+            <div className="hdr-name hdr-name-icon"><Icon3D name="profile" size={30} /> Profil</div>
             <div className="hdr-hi">Mode invité</div>
           </div>
         </div>
@@ -34,7 +51,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             pour tout garder !
           </p>
           <button type="button" className="btn-signup" onClick={onOpenLogin}>
-            Continuer avec Google
+            ✨ Se connecter ou s’inscrire
           </button>
         </div>
       </div>
@@ -45,12 +62,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const st = profile.stats || { games: 0, correct: 0, answered: 0, best: 0 };
   const taux = st.answered ? Math.round((100 * (st.correct || 0)) / st.answered) : 0;
   const unlockedBadges = profile.badges || [];
+  const catalog = normalizeCatalog(SHOP_COSMETICS);
+  const nameOf = (id: string | null) =>
+    id ? itemName(catalog.find((c) => itemId(c) === id) || { id }) : null;
+  const equippedFrame = equippedId(profile, 'frame');
+  const equippedTitle = equippedId(profile, 'title');
+  const equippedStamp = equippedId(profile, 'stamp');
+  const equippedVictory = equippedId(profile, 'victory');
+  const jokerInventory = (profile as any).jokers;
 
   return (
     <div className="wrap">
       <div className="app-header">
         <div className="hdr-info">
-          <div className="hdr-name">👤 Mon profil</div>
+          <div className="hdr-name hdr-name-icon"><Icon3D name="profile" size={30} /> Mon profil</div>
         </div>
         <button type="button" className="hdr-btn ghost" onClick={onOpenEditProfile}>
           ✏️ Éditer
@@ -62,13 +87,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <AvatarDisplay player={profile} size={110} />
         </div>
         <div className="profile-name">{profile.name}</div>
+        <PlayerTitle player={profile} className="profile-title" />
         <div className="profile-email">{profile.email || ''}</div>
         <div className="level-badge">
           <span className="text-xl">{lv.icon}</span> {lv.name}{' '}
           <span className="lvl-num">· Niv. {lv.level}</span>
         </div>
         <div className="flex items-center gap-1.5 text-base font-black text-[#ffd700] mb-3">
-          ⭐ {profile.stars || 0} Étoiles
+          <Icon3D name="star" size={24} /> {profile.stars || 0} Étoiles
         </div>
         <div className="xp-bar-wrap">
           <div className="xp-bar-labels">
@@ -99,9 +125,51 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </div>
 
+      {/* Style équipé + jokers */}
+      <div className="sect-title my-6 font-black text-base text-white">✨ Mon style</div>
+      <div className="profile-style-grid">
+        <div className="profile-style-box">
+          <span className="profile-style-label">🖼️ Cadre</span>
+          <strong>{nameOf(equippedFrame) || 'Aucun'}</strong>
+        </div>
+        <div className="profile-style-box">
+          <span className="profile-style-label">👑 Titre</span>
+          <strong>{titleLabel(equippedTitle) || nameOf(equippedTitle) || 'Aucun'}</strong>
+        </div>
+        <div className="profile-style-box">
+          <span className="profile-style-label">🎱 Tampon</span>
+          <strong className="profile-stamp-name">
+            <span className="profile-stamp-thumb"><StampArt stampId={equippedStamp} /></span>
+            {equippedStamp ? nameOf(equippedStamp) || '' : 'Par défaut'}
+          </strong>
+        </div>
+        <div className="profile-style-box">
+          <span className="profile-style-label">🎆 Victoire</span>
+          <strong>{nameOf(equippedVictory) || 'Aucun'}</strong>
+        </div>
+      </div>
+
+      <div className="sect-title my-6 font-black text-base text-white">🃏 Mes jokers</div>
+      <div className="profile-jokers">
+        {JOKER_ORDER.map((id) => (
+          <span key={id} className={`profile-joker-chip ${inventoryCount(jokerInventory, id) ? '' : 'empty'}`}>
+            {jokerImage(id) ? (
+              <img src={jokerImage(id)!} alt="" aria-hidden="true" draggable={false} className="profile-joker-img"
+                onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }} />
+            ) : JOKER_FALLBACK[id].emoji}{' '}
+            {JOKER_FALLBACK[id].name} ×{inventoryCount(jokerInventory, id)}
+          </span>
+        ))}
+      </div>
+      {onOpenShop && (
+        <button type="button" className="btn btn-primary mt-2.5" onClick={onOpenShop}>
+          <Icon3D name="shop" size={24} /> Ouvrir la boutique
+        </button>
+      )}
+
       {/* Badges & Succès */}
       <div className="sect-title my-6 font-black text-base text-white flex items-center justify-between">
-        <span>🏆 Badges & Succès</span>
+        <span className="hdr-name-icon"><Icon3D name="badge" size={26} /> Badges &amp; Succès</span>
         <span className="text-sm text-[#ffd700] font-extrabold">
           {unlockedBadges.length} / {BADGES.length}
         </span>
@@ -126,7 +194,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           className="btn btn-dark mt-2.5"
           onClick={onOpenAdmin}
         >
-          ⚙️ Panneau Admin
+          <Icon3D name="settings" size={24} /> Panneau Admin
         </button>
       )}
 
@@ -135,7 +203,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         className="btn btn-secondary mt-2.5"
         onClick={onLogout}
       >
-        ⬅ Se déconnecter
+        <Icon3D name="back" size={24} /> Se déconnecter
       </button>
     </div>
   );

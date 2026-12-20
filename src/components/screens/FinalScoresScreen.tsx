@@ -2,7 +2,10 @@ import React from 'react';
 import { Room } from '../../types';
 import { MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle, equippedId } from '../Cosmetics';
+import { VictoryEffect } from '../VictoryEffect';
 import { trophyGoldImg } from '../../assets/images';
+import { Icon3D } from '../Icon3D';
 
 interface FinalScoresScreenProps {
   room: Room;
@@ -29,8 +32,11 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
   const globalComment = room.finalComments?.globalComment || '💬 Xav analyse votre soirée… 🤖';
   const playerComments = room.finalComments?.playerComments || {};
 
+  const winner = sorted[0];
+
   return (
     <div className="game-screen active overflow-y-auto">
+      <VictoryEffect effectId={winner ? equippedId(winner, 'victory') : null} winnerName={winner?.name} />
       <div className="final">
         <div className="flex justify-center mb-2">
           <img
@@ -40,7 +46,12 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
             style={{ animationDuration: '3s' }}
           />
         </div>
-        <div className="final-title">🏆 Classement final</div>
+        <div className="final-title hdr-name-icon"><Icon3D name="trophy" size={34} /> Classement final</div>
+        {room.gameType === 'bingo_original' && room.bingo?.stageStop && !room.bingo.stageStop.nextStage && (
+          <div className="bingo-stage-stop" role="status" style={{ marginBottom: 12 }}>
+            🏆 CARTON PLEIN pour {(room.bingo.stageStop.winners['3'] || []).map((id) => room.players?.[id]?.name || id).join(', ')} !
+          </div>
+        )}
         <p className="text-white/70 text-xs font-bold mb-4">{room.title}</p>
 
         {xpToastHtml && (
@@ -69,6 +80,7 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
                   <AvatarDisplay player={p} size={50} />
                 </div>
                 <div className="pod-name">{p.name}</div>
+                <PlayerTitle player={p} className="pod-title" />
                 <div className="pod-pts">{room.scores?.[p.id] || 0}</div>
                 <div
                   className={`pod-block pod-${rankIdx + 1}`}
@@ -97,6 +109,7 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
                 <div className="fr-name">
                   {p.name} {p.guest && <span className="badge-guest">Invité</span>}
                 </div>
+                <PlayerTitle player={p} />
                 <div className="fr-comment">
                   {playerComments[p.id] ? `💬 ${playerComments[p.id]}` : '💬 …'}
                 </div>
@@ -112,7 +125,7 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
             className="btn btn-primary max-w-[400px] w-full"
             onClick={onRestart}
           >
-            🔄 Revanche !
+            <Icon3D name="random" size={24} /> Revanche !
           </button>
         )}
 
@@ -121,7 +134,7 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
           className="btn btn-secondary max-w-[400px] w-full"
           onClick={onHome}
         >
-          🏠 Accueil
+          <Icon3D name="home" size={24} /> Accueil
         </button>
       </div>
     </div>

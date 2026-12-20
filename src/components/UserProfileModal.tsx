@@ -131,20 +131,26 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
         <div className="modal-label mt-2">Avatar 3D Officiel</div>
         <div className="grid grid-cols-4 gap-2 mb-3 max-h-48 overflow-y-auto pr-1">
-          {Object.values(DESIGN_AVATARS).map((a) => (
+          {Object.values(DESIGN_AVATARS).map((a) => {
+            const unlocked = (profile.unlockedAvatars || ['avatar_rockstar']).includes(a.id);
+            return (
             <button
               key={a.id}
               type="button"
-              className={`flex flex-col items-center p-1.5 rounded-xl border-2 transition-all cursor-pointer ${
-                a.id === avatar
-                  ? 'border-[#ffd700] bg-yellow-400/20 shadow-lg scale-105'
-                  : 'border-white/15 bg-white/5 hover:border-white/40'
+              disabled={!unlocked}
+              className={`flex flex-col items-center p-1.5 rounded-xl border-2 transition-all ${
+                !unlocked
+                  ? 'border-white/10 bg-white/5 opacity-45 cursor-not-allowed'
+                  : a.id === avatar
+                    ? 'border-[#ffd700] bg-yellow-400/20 shadow-lg scale-105 cursor-pointer'
+                    : 'border-white/15 bg-white/5 hover:border-white/40 cursor-pointer'
               }`}
               onClick={() => {
+                if (!unlocked) return;
                 setAvatar(a.id);
                 setPhoto(''); // Clear photo so avatar displays
               }}
-              title={a.name}
+              title={unlocked ? a.name : `${a.name} — à débloquer dans la boutique (${a.price} ⭐)`}
             >
               {a.image ? (
                 <img src={a.image} alt={a.name} className="w-11 h-11 rounded-full object-cover shadow-sm" />
@@ -152,10 +158,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <div dangerouslySetInnerHTML={{ __html: a.svg(36) }} />
               )}
               <span className="text-[10px] font-black text-white/90 mt-1 truncate max-w-full">
-                {a.name.split(' ')[0]}
+                {unlocked ? a.name.split(' ')[0] : `🔒 ${a.price}⭐`}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
 
         <div className="modal-label">Couleur de halo</div>

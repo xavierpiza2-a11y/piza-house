@@ -1,0 +1,71 @@
+// Règles affichées dans le salon d'attente, pendant que les joueurs se
+// connectent. Source unique pour le lobby hôte, le lobby joueur et la TV :
+// les textes décrivent le barème réel du serveur (src/server/game.ts).
+import { GameType } from '../types';
+import { BINGO_POINTS } from './bingo';
+
+export interface GameRules {
+  title: string;
+  lines: string[];
+}
+
+const BINGO_POINTS_LINE =
+  `Case tamponnée : ${BINGO_POINTS.cell} pts · Quine : +${BINGO_POINTS.quine} · ` +
+  `Double ligne : +${BINGO_POINTS.double} · Carton plein : +${BINGO_POINTS.carton}`;
+
+export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
+  blindtest: {
+    title: '🎤 Règles du Blind Test',
+    lines: [
+      'Écoute l’extrait qui joue chez l’hôte et choisis la bonne réponse parmi 4 propositions.',
+      'Tu as 15 secondes par manche, une seule réponse possible.',
+      'Plus tu réponds vite, plus tu marques : jusqu’à 1 000 points par manche.',
+      'Série de 3 bonnes réponses ou plus : points doublés !',
+      'La partie se termine à la fin des manches, ou quand l’hôte la termine. Le plus de points gagne.',
+    ],
+  },
+  bingo_express: {
+    title: '⚡ Règles du Bingo Express',
+    lines: [
+      'Ta grille 3×3 est unique. Écoute l’extrait chez l’hôte : si le titre est sur ta grille, tape sa case.',
+      '30 secondes par titre, une seule tentative par manche. Le titre n’est pas toujours sur ta grille !',
+      BINGO_POINTS_LINE + '.',
+      '25 titres en tout. La partie ne s’arrête ni à la quine ni au carton plein : le plus de points à la fin gagne.',
+    ],
+  },
+  bingo_classique: {
+    title: '🎱 Règles du Bingo Classique',
+    lines: [
+      'Ta grille 4×4 est unique. Écoute l’extrait chez l’hôte : si le titre est sur ta grille, tape sa case.',
+      '30 secondes par titre, une seule tentative par manche. Le titre n’est pas toujours sur ta grille !',
+      BINGO_POINTS_LINE + '.',
+      '40 titres en tout. La partie ne s’arrête ni à la quine ni au carton plein : le plus de points à la fin gagne.',
+    ],
+  },
+  bingo_defi: {
+    title: '🎭 Règles du Bingo Défi',
+    lines: [
+      'Ta grille 4×4 est unique, avec des cases catégories : tape la case si le titre joué correspond.',
+      '30 secondes par titre, une seule tentative par manche.',
+      BINGO_POINTS_LINE + '.',
+      `Toutes les 5 manches, un défi flash (chanter, danser, mimer…) : l’hôte valide le gagnant, +${BINGO_POINTS.challenge} pts.`,
+      '40 titres en tout. Le plus de points à la fin gagne.',
+    ],
+  },
+  bingo_original: {
+    title: '⭐ Règles du Bingo Original',
+    lines: [
+      'Ta grille 5×5 de numéros (1 à 75) est unique, le centre est déjà tamponné. Aucune musique, que des numéros !',
+      'Les numéros défilent tout seuls, un nouveau toutes les 10 secondes par défaut (l’hôte peut régler la vitesse de 5 à 20 secondes, même pendant la partie), sans révélation. Dès qu’un numéro sorti est sur ta grille, clique sa case : elle est validée tout de suite.',
+      'Aucune limite de clics : tu peux rattraper à tout moment tes numéros déjà sortis, dans n’importe quel ordre. Un numéro pas encore sorti ne valide rien, sans pénalité.',
+      BINGO_POINTS_LINE + '.',
+      'Partie en 3 étapes : le jeu s’arrête dès le premier clic qui complète la quine, puis la double quine, puis le carton plein. L’hôte relance entre chaque étape, sur les mêmes grilles.',
+      'Après le carton plein, scores finaux. Le plus de points gagne.',
+    ],
+  },
+};
+
+export function gameRulesFor(gameType?: string): GameRules | null {
+  if (!gameType) return null;
+  return GAME_RULES[gameType as GameType] || null;
+}

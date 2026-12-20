@@ -1,16 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { GameType, Room, SessionData, UserProfile } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
 import { GAMES, levelFor } from '../../lib/constants';
-import { dbGet } from '../../lib/api';
-import {
-  gameBlindtestImg,
-  gameQuizImg,
-  modeBlitzImg,
-  modeIntrusImg,
-  modeSpeedImg,
-  modeSurvieImg,
-} from '../../assets/images';
+import { claimTvPairing, dbGet } from '../../lib/api';
+import { gameBlindtestImg } from '../../assets/images';
+import { BingoTileArt } from '../BingoTileArt';
+import { GAME_IMAGES } from '../../lib/assets3d';
+import { Icon3D } from '../Icon3D';
+import { QrScanner, type QrScanResult } from '../QrScanner';
+import { TvConnectPanel } from '../TvConnectPanel';
+
+type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
+const GameTileArt: React.FC<{ gameType: HomeGameType; label: string }> = ({ gameType, label }) => {
+  const [failed, setFailed] = useState(false);
+  const src = GAME_IMAGES[gameType];
+  if (!src || failed) {
+    return gameType === 'blindtest'
+      ? <img src={gameBlindtestImg} alt={label} />
+      : <BingoTileArt mode={gameType} />;
+  }
+  return <img className="game-tile-3d" src={src} alt={label} loading="eager" decoding="async" onError={() => setFailed(true)} />;
+};
 
 interface HomeScreenProps {
   profile: UserProfile | null;
@@ -39,16 +50,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
   const [joinName, setJoinName] = useState(profile ? profile.name : guestName);
-  const [joinCode, setJoinCode] = useState(() => (new URLSearchParams(window.location.search).get('join') || '').toUpperCase());
+  const [invitedCode] = useState(() => (new URLSearchParams(window.location.search).get('join') || '').toUpperCase());
   const [joinErr, setJoinErr] = useState('');
-  const [joining, setJoining] = useState(false);
+  const [scanStatus, setScanStatus] = useState('');
 
   useEffect(() => {
     if (profile?.name) setJoinName(profile.name);
     else if (guestName) setJoinName(guestName);
   }, [profile, guestName]);
 
+  // La liste des parties est réservée à l'admin côté serveur :
+  // les invités et joueurs rejoignent par le code ou le QR code.
   useEffect(() => {
+    if (!profile?.isAdmin) {
+      setActiveRooms([]);
+      return;
+    }
     const fetchRooms = async () => {
       const data = await dbGet<Record<string, Room>>('rooms');
       if (data) {
@@ -64,23 +81,30 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     fetchRooms();
     const interval = setInterval(fetchRooms, 4000);
     return () => clearInterval(interval);
-  }, []);
+  }, [profile?.isAdmin]);
 
-  const handleJoin = () => {
+  const joinWithCode = (code: string) => {
     setJoinErr('');
+    setScanStatus('');
     const name = joinName.trim();
-    const code = joinCode.trim().toUpperCase();
     if (!name) {
-      setJoinErr('Entre ton prénom !');
+      setJoinErr('Entre ton prénom avant de scanner le QR code !');
       return;
     }
-    if (code.length < 5) {
-      setJoinErr('Code de 5 lettres requis');
+    onJoinRoom(name, code.toUpperCase());
+  };
+
+  const handleScan = async (result: QrScanResult) => {
+    if (result.type === 'join') {
+      joinWithCode(result.code);
       return;
     }
-    setJoining(true);
-    onJoinRoom(name, code);
-    setJoining(false);
+    setJoinErr('');
+    setScanStatus('Connexion de l\'écran TV…');
+    const ok = await claimTvPairing({ pairingId: result.tvPairId, code: result.pairCode });
+    setScanStatus(ok
+      ? '✅ Écran TV connecté : il suivra automatiquement tes parties.'
+      : 'Appairage TV expiré ou déjà utilisé. Relance l\'écran TV et rescanne son QR code.');
   };
 
   const isConnected = !!profile;
@@ -102,14 +126,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {isConnected && lvlInfo ? `${lvlInfo.icon} ${lvlInfo.name}` : 'Mode invité 🎭'}
           </div>
           <div className="hdr-name">{isConnected ? profile.name : guestName || 'Piza-House'}</div>
+          {isConnected && <PlayerTitle player={profile} />}
         </div>
-        {isConnected ? (
+        {isConnected && (
           <button type="button" className="hdr-btn ghost" onClick={onOpenProfile}>
-            👤 Profil
-          </button>
-        ) : (
-          <button type="button" className="hdr-btn" onClick={onOpenLogin}>
-            S'inscrire
+            <Icon3D name="profile" size={22} /> Profil
           </button>
         )}
       </div>
@@ -123,7 +144,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             tous tes appareils !
           </p>
           <button type="button" className="btn-signup" onClick={onOpenLogin}>
-            ✨ Créer un compte ou se connecter
+            ✨ Se connecter ou s’inscrire
           </button>
         </div>
       )}
@@ -143,7 +164,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               className="btn btn-primary btn-sm flex-1"
               onClick={onReconnect}
             >
-              ▶️ Reprendre
+              <Icon3D name="play" size={22} /> Reprendre la partie {session.code}
             </button>
             <button
               type="button"
@@ -165,7 +186,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenHost('blindtest')}
         >
           <div className="game-btn-img-box">
-            <img src={gameBlindtestImg} alt="Blind Test" />
+            <GameTileArt gameType="blindtest" label="Blind Test" />
           </div>
           <div className="game-btn-label">Blind Test</div>
         </button>
@@ -173,69 +194,60 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('quiz')}
+          onClick={() => onOpenHost('bingo_classique')}
         >
           <div className="game-btn-img-box">
-            <img src={gameQuizImg} alt="Quiz Culture G." />
+            <GameTileArt gameType="bingo_classique" label="Bingo Classique" />
           </div>
-          <div className="game-btn-label">Quiz Culture G.</div>
+          <div className="game-btn-label">🎱 Bingo Classique</div>
         </button>
       </div>
 
-      {/* Modes Arcade */}
+      {/* Bingo */}
       <div className="sect-title flex items-center justify-between">
-        <span>🕹️ Mini-jeux Arcade</span>
+        <span>🎱 Bingo</span>
         <span className="text-[10px] text-[#ffd700] font-black bg-[rgba(255,215,0,0.15)] py-0.5 px-2 rounded-md">
-          4 OPTIONS
+          3 MODES
         </span>
       </div>
       <div className="game-buttons-grid">
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('catch')}
+          onClick={() => onOpenHost('bingo_express')}
         >
           <div className="game-btn-img-box">
-            <img src={modeSpeedImg} alt="Pizza Catch" />
+            <GameTileArt gameType="bingo_express" label="Bingo Express" />
           </div>
-          <div className="game-btn-label">Pizza Catch</div>
+          <div className="game-btn-label">⚡ Bingo Express</div>
         </button>
 
         <button
           type="button"
           className="game-btn"
-          onClick={() => onOpenHost('frenzy')}
+          onClick={() => onOpenHost('bingo_defi')}
         >
           <div className="game-btn-img-box">
-            <img src={modeSurvieImg} alt="Frénésie Pizza" />
+            <GameTileArt gameType="bingo_defi" label="Bingo Défi" />
           </div>
-          <div className="game-btn-label">Frénésie Pizza</div>
+          <div className="game-btn-label">🎭 Bingo Défi</div>
         </button>
 
         <button
           type="button"
-          className="game-btn"
-          onClick={() => onOpenHost('memory')}
+          className="game-btn game-btn-wide"
+          onClick={() => onOpenHost('bingo_original')}
         >
           <div className="game-btn-img-box">
-            <img src={modeIntrusImg} alt="Mémoire du Chef" />
+            <GameTileArt gameType="bingo_original" label="Bingo Original" />
           </div>
-          <div className="game-btn-label">Mémoire du Chef</div>
-        </button>
-
-        <button
-          type="button"
-          className="game-btn"
-          onClick={() => onOpenHost('reflex')}
-        >
-          <div className="game-btn-img-box">
-            <img src={modeBlitzImg} alt="Réflexe Éclair" />
-          </div>
-          <div className="game-btn-label">Réflexe Éclair</div>
+          <div className="game-btn-label">⭐ Bingo Original · numéros</div>
         </button>
       </div>
 
-      {/* Multijoueur */}
+      {/* Multijoueur : liste des salles réservée à l'admin */}
+      {profile?.isAdmin && (
+        <>
       <div className="sect-title">Multijoueur</div>
       <div className="rooms-scroll">
         {activeRooms.length === 0 ? (
@@ -250,9 +262,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 key={code}
                 className="room-card"
                 aria-label={`Rejoindre la salle ${code}`}
-                onClick={() => {
-                  setJoinCode(code);
-                }}
+                onClick={() => joinWithCode(code)}
               >
                 <div className="rc-top">
                   <span className="rc-emoji">{def.emoji}</span>
@@ -267,9 +277,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           })
         )}
       </div>
+        </>
+      )}
 
-      {/* Rejoindre avec un code */}
-      <div className="sect-title">Rejoindre avec un code</div>
+      {/* Écran TV persistant + scanner QR : plus de code de salle à taper */}
+      <div className="sect-title">📺 Écran TV</div>
+      <TvConnectPanel />
+
+      <div className="sect-title">Rejoindre une partie</div>
       <div className="card dark">
         <input
           className="inp"
@@ -279,27 +294,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           value={joinName}
           onChange={(e) => setJoinName(e.target.value)}
         />
-        <input
-          className="inp inp-code"
-          aria-label="Code de la salle"
-          placeholder="CODE"
-          maxLength={5}
-          value={joinCode}
-          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') handleJoin();
-          }}
-        />
+        {invitedCode && (
+          <button type="button" className="btn btn-primary" onClick={() => joinWithCode(invitedCode)}>
+            <Icon3D name="join" size={24} /> Rejoindre la partie invitée
+          </button>
+        )}
         {joinErr && <p className="err show">{joinErr}</p>}
-        <button
-          type="button"
-          className="btn btn-primary mb-0"
-          disabled={joining}
-          onClick={handleJoin}
-        >
-          {joining ? '⏳ Connexion…' : '🚀 Rejoindre'}
-        </button>
+        {scanStatus && <p className="text-sm font-bold" role="status">{scanStatus}</p>}
       </div>
+      <QrScanner onScan={(result) => void handleScan(result)} />
     </div>
   );
 };

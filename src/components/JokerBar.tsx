@@ -1,0 +1,355 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Player, Room, UserProfile, isBingoType } from '../types';
+import { getMyJokerState, useJoker as apiUseJoker } from '../lib/api';
+import { SHOP_JOKERS } from '../lib/shop';
+import {
+  JOKER_FALLBACK,
+  JOKER_ORDER,
+  inventoryCount,
+  itemDesc,
+  itemEmoji,
+  itemId,
+  itemName,
+  jokerImage,
+  normalizeCatalog,
+} from './Cosmetics';
+
+// ── Jokers en partie ────────────────────────────────────────────────
+// Règles affichées : compte connecté uniquement, 1 joker par partie,
+// l'hôte peut désactiver les jokers pour la salle. L'état privé
+// (réponse éliminée par l'indice…) est récupéré via getMyJokerState
+// à l'entrée et à chaque changement de manche/phase, pour la reprise
+// après déconnexion. L'état public minimal vient de room.players.
+
+export interface JokerContext {
+  /** Blind Test : déjà répondu cette manche */
+  answered?: boolean;
+  /** Bingo musical : tentative déjà posée cette manche */
+  attempted?: boolean;
+  /** Compteur général à 0 (hors bonus personnel) */
+  expired?: boolean;
+  /** Musique pas encore audible / pause : pas d'action de manche */
+  blocked?: boolean;
+}
+
+interface PrivateJokerState {
+  jokerUsed?: string | null;
+  hintEliminated?: number | null;
+  hintRound?: number | null;
+  timeBonusUntil?: number | null;
+  secondRound?: number | null;
+  secondConsumedRound?: number | null;
+  shieldRound?: number | null;
+  shieldArmed?: boolean;
+  doubleArmed?: boolean;
+}
+
+function parsePrivateState(res: any): { state: PrivateJokerState; jokers?: any } {
+  if (!res || typeof res !== 'object') return { state: {} };
+  const s = res.jokerState ?? res.state ?? res;
+  return {
+    state: {
+      jokerUsed: res.jokerUsed ?? s.jokerUsed ?? null,
+      hintEliminated: res.hintEliminated ?? s.hintEliminated ?? null,
+      hintRound: s.hintRound ?? res.hintRound ?? null,
+      timeBonusUntil: res.timeBonusUntil ?? s.timeBonusUntil ?? null,
+      secondRound: s.secondRound ?? s.secondArmedRound ?? res.secondRound ?? null,
+      secondConsumedRound: s.secondConsumedRound ?? res.secondConsumedRound ?? null,
+      shieldRound: s.shieldRound ?? s.shieldFromRound ?? res.shieldRound ?? null,
+      shieldArmed: !!(s.shieldArmed ?? res.shieldArmed),
+      doubleArmed: !!(s.doubleArmed ?? res.doubleArmed),
+    },
+    jokers: res.jokers ?? res.profile?.jokers,
+  };
+}
+
+const catalogMeta = () => {
+  const map: Record<string, { name: string; emoji: string; desc: string }> = {};
+  for (const item of normalizeCatalog(SHOP_JOKERS)) {
+    const id = itemId(item);
+    if (!id) continue;
+    map[id] = {
+      name: itemName(item),
+      emoji: itemEmoji(item),
+      desc: JOKER_FALLBACK[id]?.desc || itemDesc(item) || '',
+    };
+  }
+  for (const id of JOKER_ORDER) {
+    if (!map[id]) map[id] = { ...JOKER_FALLBACK[id] };
+    if (!map[id].desc) map[id].desc = JOKER_FALLBACK[id]?.desc || '';
+  }
+  return map;
+};
+
+export function useMyJoker(opts: {
+  room: Room;
+  roomCode: string;
+  player: Player;
+  profile: UserProfile | null;
+  context?: JokerContext;
+  onJokersChange?: (jokers: any) => void;
+}) {
+  const { room, roomCode, player, profile, context = {}, onJokersChange } = opts;
+  const me: any = room.players?.[player.id];
+  const jokersEnabled = (room as any).jokersEnabled !== false;
+  const connected = !!profile && !!me && !me.guest;
+
+  const [priv, setPriv] = useState<PrivateJokerState>({});
+  const [localUsed, setLocalUsed] = useState<string | null>(null);
+  const [localInventory, setLocalInventory] = useState<any>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string>('');
+  const [secondConsumedRound, setSecondConsumedRound] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const fetchSeq = useRef(0);
+
+  const inventory = localInventory ?? (profile as any)?.jokers;
+  const publicState: PrivateJokerState = me?.jokerState || {};
+  const jokerUsed: string | null =
+    localUsed || priv.jokerUsed || me?.jokerUsed || null;
+
+  const timeBonusUntil = priv.timeBonusUntil ?? publicState.timeBonusUntil ?? null;
+  const bonusLeft = timeBonusUntil ? Math.max(0, (timeBonusUntil - now) / 1000) : 0;
+
+  // Compteur personnel du bonus : re-rendu régulier tant qu'il court,
+  // pour garder réponses/tampons actifs après le 0 du compteur général.
+  useEffect(() => {
+    if (!timeBonusUntil || timeBonusUntil <= Date.now()) return;
+    const interval = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(interval);
+  }, [timeBonusUntil]);
+
+  const refresh = useCallback(async () => {
+    if (!connected || !jokersEnabled) return;
+    const seq = ++fetchSeq.current;
+    try {
+      const res: any = await getMyJokerState(roomCode, player.id);
+      if (seq !== fetchSeq.current || !res) return;
+      const parsed = parsePrivateState(res);
+      setPriv(parsed.state);
+      if (parsed.jokers) {
+        setLocalInventory(parsed.jokers);
+        onJokersChange?.(parsed.jokers);
+      }
+    } catch {
+      /* état privé indisponible : l'état public de la salle suffit */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected, jokersEnabled, roomCode, player.id]);
+
+  // Entrée en partie, reconnexion, changement de manche ou de phase
+  useEffect(() => {
+    refresh();
+  }, [refresh, room.currentQ, room.phase]);
+
+  const hintRound = priv.hintRound ?? publicState.hintRound ?? null;
+  const hintEliminated =
+    priv.hintEliminated != null && (hintRound == null || hintRound === room.currentQ)
+      ? priv.hintEliminated
+      : null;
+
+  const secondRound = priv.secondRound ?? publicState.secondRound ?? null;
+  const secondAvailable =
+    secondRound === room.currentQ &&
+    secondConsumedRound !== room.currentQ &&
+    priv.secondConsumedRound !== room.currentQ;
+  const shieldRound = priv.shieldRound ?? publicState.shieldRound ?? null;
+  // Backend : bouclier armé = jokerState public vide ; shieldRound
+  // n'apparaît qu'à la révélation de la manche protégée.
+  const shieldActive =
+    jokerUsed === 'shield' && (!!priv.shieldArmed || shieldRound == null);
+  const shieldProtectedRound = jokerUsed === 'shield' ? shieldRound : null;
+  const doubleArmed =
+    jokerUsed === 'double' && !!(priv.doubleArmed || publicState.doubleArmed || localUsed === 'double');
+
+  const isBlind = room.gameType === 'blindtest';
+  const isMusicalBingo = isBingoType(room.gameType) && room.gameType !== 'bingo_original';
+  const inMusic = room.phase === 'music';
+  const inReveal = room.phase === 'reveal';
+  const timeOk = !context.expired || bonusLeft > 0;
+
+  const usable = (id: string): boolean => {
+    if (!connected || !jokersEnabled || jokerUsed || busy) return false;
+    if (inventoryCount(inventory, id) <= 0) return false;
+    switch (id) {
+      case 'hint':
+        return isBlind && inMusic && !context.answered && timeOk && !context.blocked;
+      case 'time':
+        return (
+          (isBlind || isMusicalBingo) &&
+          inMusic &&
+          !context.answered &&
+          !context.attempted &&
+          timeOk &&
+          !context.blocked
+        );
+      case 'second':
+        return isMusicalBingo && inMusic && timeOk && !context.blocked;
+      case 'shield':
+        return (isBlind || isMusicalBingo) && (inMusic || inReveal || room.phase === 'lobby');
+      case 'double':
+        return room.phase === 'lobby' || inMusic || inReveal;
+      default:
+        return false;
+    }
+  };
+
+  const usableIds = JOKER_ORDER.filter(usable);
+  // Pastilles toujours visibles pour un joueur connecté : stock à 0,
+  // joker non utilisable ici ou jokers désactivés par l'hôte = grisé.
+  const visible = connected;
+
+  const doUse = async (id: string) => {
+    if (busy || jokerUsed) return;
+    setBusy(id);
+    setError('');
+    try {
+      const res: any = await apiUseJoker(roomCode, player.id, id as any);
+      if (!res || res.ok === false) {
+        setError(
+          (res && (res.error || res.message)) ||
+            'Joker refusé pour le moment, réessaie dans un instant.',
+        );
+        return;
+      }
+      setLocalUsed(id);
+      const parsed = parsePrivateState(res);
+      setPriv((prev) => ({
+        ...prev,
+        ...parsed.state,
+        jokerUsed: id,
+        hintEliminated:
+          res.hintEliminated ?? parsed.state.hintEliminated ?? prev.hintEliminated,
+        hintRound: id === 'hint' ? room.currentQ : parsed.state.hintRound ?? prev.hintRound,
+        timeBonusUntil:
+          res.timeBonusUntil ?? parsed.state.timeBonusUntil ?? prev.timeBonusUntil,
+        secondRound: id === 'second' ? room.currentQ : parsed.state.secondRound ?? prev.secondRound,
+        shieldRound: id === 'shield' ? room.currentQ : parsed.state.shieldRound ?? prev.shieldRound,
+        doubleArmed: id === 'double' ? true : parsed.state.doubleArmed,
+      }));
+      const nextInventory =
+        res.jokers ??
+        parsed.jokers ??
+        (inventory
+          ? { ...inventory, [id]: Math.max(0, inventoryCount(inventory, id) - 1) }
+          : inventory);
+      if (nextInventory) {
+        setLocalInventory(nextInventory);
+        onJokersChange?.(nextInventory);
+      }
+      setNow(Date.now());
+      refresh();
+    } catch {
+      setError('Joker refusé pour le moment, réessaie dans un instant.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return {
+    visible,
+    jokersEnabled,
+    connected,
+    inventory,
+    jokerUsed,
+    usableIds,
+    busy,
+    error,
+    doUse,
+    hintEliminated,
+    timeBonusUntil,
+    bonusLeft,
+    secondAvailable,
+    secondConsumed: secondConsumedRound === room.currentQ || priv.secondConsumedRound === room.currentQ,
+    markSecondConsumed: () => setSecondConsumedRound(room.currentQ),
+    shieldActive,
+    shieldProtectedRound,
+    doubleArmed,
+    context,
+    meta: catalogMeta(),
+    refresh,
+  };
+}
+
+export type JokerController = ReturnType<typeof useMyJoker>;
+
+export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
+  if (!joker.visible) return null;
+  const usedMeta = joker.jokerUsed ? joker.meta[joker.jokerUsed] : null;
+
+  const status = joker.error
+    ? `⚠️ ${joker.error}`
+    : !joker.jokersEnabled
+      ? '🚫 Jokers désactivés par l’hôte'
+      : joker.busy
+        ? '⏳ Joker en cours…'
+        : usedMeta
+          ? joker.jokerUsed === 'double' && joker.doubleArmed
+            ? '✨ Étoiles de fin de partie doublées'
+            : joker.jokerUsed === 'time' && joker.bonusLeft > 0
+              ? `⏱️ Temps bonus : encore ${Math.ceil(joker.bonusLeft)} s pour toi`
+              : joker.jokerUsed === 'second' && joker.secondAvailable && !joker.secondConsumed
+                ? '🔁 Tu peux changer ton tampon une fois'
+                : joker.shieldActive
+                  ? '🛡️ Bouclier actif : ta série est protégée'
+                  : `${usedMeta.emoji} Joker utilisé : ${usedMeta.name}`
+          : null;
+
+  return (
+    <section
+      className={`joker-pills-wrap ${joker.jokersEnabled ? '' : 'jokers-off'}`}
+      aria-label="Tes jokers, un par partie, un tap pour activer"
+    >
+      <div className="joker-pills" role="group" aria-label="Pastilles jokers">
+        {JOKER_ORDER.map((id) => {
+          const meta = joker.meta[id];
+          const qty = inventoryCount(joker.inventory, id);
+          const isUsed = joker.jokerUsed === id;
+          const isUsable = joker.usableIds.includes(id);
+          const img = jokerImage(id);
+          const state = isUsed
+            ? 'used'
+            : !joker.jokersEnabled
+              ? 'host-off'
+              : qty <= 0
+                ? 'empty'
+                : isUsable
+                  ? 'available'
+                  : 'unavailable';
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`joker-pill state-${state} ${id === 'double' && joker.doubleArmed ? 'pulse' : ''} ${joker.busy === id ? 'busy' : ''}`}
+              disabled={!isUsable}
+              title={`${meta?.name || id} — ${meta?.desc || ''} (×${qty})`}
+              aria-label={`${meta?.name || id}, ${qty} en stock${isUsed ? ', déjà utilisé dans cette partie' : isUsable ? ', un tap pour activer' : ', non utilisable pour le moment'}`}
+              onClick={() => joker.doUse(id)}
+            >
+              {img ? (
+                <img
+                  src={img}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="joker-pill-img"
+                  onError={(e) => {
+                    (e.target as HTMLElement).style.display = 'none';
+                  }}
+                />
+              ) : null}
+              <span className="joker-pill-emoji" aria-hidden="true">{meta?.emoji}</span>
+              <span className="joker-pill-qty" aria-hidden="true">×{qty}</span>
+              {isUsed && <span className="joker-pill-check" aria-hidden="true">✓</span>}
+            </button>
+          );
+        })}
+      </div>
+      {status && (
+        <div className={`joker-pill-status ${joker.error ? 'error' : ''}`} role={joker.error ? 'alert' : 'status'}>
+          {status}
+        </div>
+      )}
+    </section>
+  );
+};

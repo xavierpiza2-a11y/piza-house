@@ -8,12 +8,16 @@ import {
   deleteRoom,
   deleteSavedGame,
   deleteUser,
+  ensurePlaylistCategoriesMigrated,
+  mutatePlaylistCategoryState,
   getAllRooms,
   getAllSavedGames,
   getAllUsers,
   getAppConfig,
   getRoom,
   getUser,
+  mutateTvState,
+  mutateUser,
   saveAppConfig,
   saveRoom,
   saveSavedGame,
@@ -22,6 +26,17 @@ import {
   UPLOADS_DIR,
 } from './db';
 import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
+import {
+  autoPairTvFromPresence,
+  claimTvPairing,
+  claimTvPairingById,
+  collectTvToken,
+  createTvPairing,
+  normalizeTvPairingState,
+  resolveTvState,
+  revokeTvSessionsForPresence,
+  updateHostPresence as updateTvHostPresence,
+} from './tvPairing';
 import {
   AuthedRequest,
   clientIp,
@@ -35,9 +50,61 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { normalizeGameType, Player, Room, SavedGame, UserProfile } from '../types';
+import { isBingoType, isPlaylistGameType, normalizeGameType, Player, Room, SavedGame, UserProfile } from '../types';
+import {
+  cleanEquippedCosmetics,
+  cleanJokerInventory,
+  cleanUnlockedCosmetics,
+  cosmeticById,
+  defaultJokerInventory,
+  isCosmeticKind,
+  isJokerId,
+  jokerById,
+} from '../lib/shop';
 import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
-import { answerTime, computePoints, validateArcadeEvent } from './game';
+import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
+import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
+import { categoryCounts, pickRandomPlaylist } from '../lib/categories';
+import { AiError, aiProviderStatus, callAiProvider } from './ai';
+import {
+  buildCommentPrompt,
+  defaultProviderChoice,
+  isStudioGameType,
+  normalizeStudioConfig,
+} from '../lib/aiStudio';
+import { buildInterludeContext } from '../lib/interlude';
+import { applyAudioStarted, audioSyncPending, effectiveMusicStartedAt, isMusicalGameType } from '../lib/audioSync';
+import { CommentSituation, loadCommentBank, pickBankComment } from './comments';
+import {
+  activateJoker,
+  advanceBingoDraw,
+  advanceOriginalAuto,
+  ANSWER_GRACE_SEC,
+  answerTime,
+  applyBingoReveal,
+  resumeOriginalStage,
+  awardBingoChallenge,
+  claimInterludeComment,
+  computePoints,
+  ensureBingoGrid,
+  initBingoState,
+  markShieldProtection,
+  pendingTimeExtensionUntil,
+  privateJokerState,
+  publishInterludeComment,
+  recordBingoTap,
+  resetRoomShopState,
+  roundDeadline,
+  setOriginalAutoPaused,
+  setOriginalDrawIntervalSec,
+  shieldProtectedRound,
+  shiftTimeBonuses,
+  validateArcadeEvent,
+} from './game';
+
+// Modes retirés de la création (remplacés par les bingos) : les anciennes
+// salles/parties restent lisibles, mais on ne peut plus en créer.
+const RETIRED_GAME_TYPES = ['quiz', 'catch', 'memory', 'reflex', 'frenzy'];
 
 export const apiRouter = Router();
 
@@ -47,12 +114,142 @@ const SESSION_SECRET = getSessionSecret(DATA_DIR);
 
 apiRouter.use(makeAuthMiddleware(SESSION_SECRET));
 
-// Profil tel que stocké (avec hash), jamais renvoyé tel quel
-type StoredUser = UserProfile & { passwordHash?: string };
+// Profil tel que stocké (avec hash), jamais renvoyé tel quel.
+// awardedGames : marqueurs internes d'attribution de fin de partie
+// (idempotence), jamais renvoyés aux clients.
+type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[] };
 
+// Catalogue avatar côté serveur (prix de la boutique) : la source client
+// est src/lib/constants.ts, non importable ici (assets images).
+const AVATAR_PRICES: Record<string, number> = {
+  avatar_rockstar: 250,
+  avatar_cyberdj: 350,
+  avatar_pizachef: 450,
+  avatar_goldmic: 600,
+  avatar_spaceastro: 750,
+  avatar_dragon: 1000,
+  avatar_robot: 1200,
+  avatar_lion: 200,
+  avatar_fox: 200,
+  avatar_panda: 200,
+  avatar_dino: 200,
+  avatar_frog_singer: 350,
+  avatar_lotto_penguin: 400,
+  avatar_owl_host: 500,
+  avatar_disco_bear: 600,
+  avatar_pizza_mascot: 750,
+  avatar_unicorn_dj: 900,
+};
+
+function cleanCount(value: unknown, max = 10_000_000): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(max, Math.floor(n));
+}
+
+function cleanBadges(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const b of value) {
+    if (typeof b === 'string' && /^[a-z0-9_-]{1,60}$/.test(b) && !out.includes(b)) out.push(b);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function cleanUnlockedAvatars(value: unknown): string[] {
+  if (!Array.isArray(value)) return ['avatar_rockstar'];
+  const out = value.filter(
+    (a): a is string => typeof a === 'string' && a in AVATAR_PRICES
+  );
+  return out.length ? Array.from(new Set(out)) : ['avatar_rockstar'];
+}
+
+function cleanStats(value: unknown): { games: number; correct: number; answered: number; best: number } {
+  const s = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    games: cleanCount(s.games),
+    correct: cleanCount(s.correct),
+    answered: cleanCount(s.answered),
+    best: cleanCount(s.best),
+  };
+}
+
+function cleanPhoto(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 500) return '';
+  if (value === '') return '';
+  if (/^\/api\/uploads\/avatar_[A-Za-z0-9_-]+\.(jpg|png|gif|webp)$/.test(value)) return value;
+  if (/^https:\/\/[^\s"'<>]+$/.test(value)) return value;
+  return '';
+}
+
+// Ne garde que les champs prévus d'un profil stocké : purge tout champ
+// arbitraire hérité (password en clair, role, etc.) à la prochaine écriture.
+function sanitizeStoredUser(user: StoredUser): StoredUser {
+  const unlockedAvatars = cleanUnlockedAvatars(user.unlockedAvatars);
+  // Boutique : migration douce des comptes existants (inventaire vide,
+  // aucun cosmétique) et nettoyage — équipement seulement possédé et
+  // du bon type, quantités de jokers bornées.
+  const unlockedCosmetics = cleanUnlockedCosmetics(user.unlockedCosmetics);
+  const equippedCosmetics = cleanEquippedCosmetics(user.equippedCosmetics, unlockedCosmetics);
+  const jokers = cleanJokerInventory(user.jokers);
+  const avatar =
+    typeof user.avatar === 'string' && user.avatar in AVATAR_PRICES
+      ? user.avatar
+      : 'avatar_rockstar';
+  return {
+    uid: user.uid,
+    email: typeof user.email === 'string' ? user.email : '',
+    name: typeof user.name === 'string' && user.name.trim() ? user.name.trim().slice(0, 40) : 'Joueur',
+    photoURL: cleanPhoto(user.photoURL),
+    customPhoto: cleanPhoto(user.customPhoto),
+    color:
+      typeof user.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(user.color)
+        ? user.color
+        : '#F5C518',
+    avatar,
+    isAdmin: !!ADMIN_EMAIL && (user.email || '').toLowerCase() === ADMIN_EMAIL,
+    xp: cleanCount(user.xp),
+    stars: cleanCount(user.stars),
+    unlockedAvatars,
+    badges: cleanBadges(user.badges),
+    stats: cleanStats(user.stats),
+    unlockedCosmetics,
+    equippedCosmetics,
+    jokers,
+    ...(user.passwordHash ? { passwordHash: user.passwordHash } : {}),
+    ...(Array.isArray(user.awardedGames)
+      ? {
+          awardedGames: user.awardedGames
+            .filter((g): g is string => typeof g === 'string' && g.length <= 80)
+            .slice(-200),
+        }
+      : {}),
+  };
+}
+
+// Réponse profil : liste blanche explicite, aucun champ d'authentification
+// ni marqueur interne, même si les données stockées en contiennent.
 function publicUser(user: StoredUser): UserProfile {
-  const { passwordHash: _ignored, ...rest } = user;
-  return { ...rest, isAdmin: !!ADMIN_EMAIL && (rest.email || '').toLowerCase() === ADMIN_EMAIL };
+  const clean = sanitizeStoredUser(user);
+  return {
+    uid: clean.uid,
+    email: clean.email,
+    name: clean.name,
+    photoURL: clean.photoURL,
+    customPhoto: clean.customPhoto,
+    color: clean.color,
+    avatar: clean.avatar,
+    isAdmin: clean.isAdmin,
+    xp: clean.xp,
+    stars: clean.stars,
+    unlockedAvatars: clean.unlockedAvatars,
+    badges: clean.badges,
+    stats: clean.stats,
+    unlockedCosmetics: clean.unlockedCosmetics,
+    equippedCosmetics: clean.equippedCosmetics,
+    jokers: clean.jokers,
+  };
 }
 
 function uidForEmail(email: string): string {
@@ -105,31 +302,134 @@ function isSelfOrAdmin(req: AuthedRequest, uid: string): boolean {
 
 // ── AUTHENTIFICATION : email + mot de passe simple, session longue durée ──
 // Les invités jouent sans compte. Un compte garde profil/étoiles/badges.
+// Parcours unique : l'interface demande d'abord l'e-mail, puis adapte
+// l'écran (connexion, création, ou première protection d'un ancien compte).
 // Compte existant sans mot de passe : la première connexion le définit
 // (sauf admin, voir ADMIN_PASSWORD ci-dessous).
+
+type AuthIntent = 'login' | 'register' | 'setup';
+
+function cleanAuthEmail(value: unknown): string | null {
+  if (!value || typeof value !== 'string' || value.length > 254) return null;
+  const clean = value.toLowerCase().trim();
+  return EMAIL_RE.test(clean) ? clean : null;
+}
+
+// Étape 1 du parcours : cette adresse a-t-elle déjà un compte ?
+// Réponse minimale (aucun nom, avatar, étoile ni information de compte),
+// limitée en débit par IP et par adresse hachée pour freiner l'énumération.
+apiRouter.post('/auth/check-email', async (req: AuthedRequest, res: Response) => {
+  try {
+    const cleanEmail = cleanAuthEmail((req.body || {}).email);
+    if (!cleanEmail) {
+      return res.status(400).json({
+        error: 'Adresse e-mail invalide. Vérifie-la puis réessaie.',
+        code: 'invalid_email',
+      });
+    }
+    const emailKey = crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 24);
+    if (
+      !rateLimit(`check-email:${clientIp(req)}`, 20, 15 * 60 * 1000) ||
+      !rateLimit(`check-email-address:${emailKey}`, 10, 15 * 60 * 1000)
+    ) {
+      return res.status(429).json({
+        error: 'Trop de vérifications. Réessaie dans quelques minutes.',
+        code: 'rate_limited',
+      });
+    }
+    const isAdmin = !!ADMIN_EMAIL && cleanEmail === ADMIN_EMAIL;
+    const user = (await getUser(uidForEmail(cleanEmail))) as StoredUser | null;
+    const exists = !!user || isAdmin;
+    res.json({ exists, needsPasswordSetup: exists && !user?.passwordHash });
+  } catch (err: unknown) {
+    console.error('[AUTH] Internal check-email error:', err);
+    res.status(500).json({ error: 'Vérification impossible pour le moment. Réessaie.' });
+  }
+});
+
 apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
   try {
     if (!rateLimit(`login:${clientIp(req)}`, 10, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
     }
-    const { email, password, name, avatar } = req.body || {};
-    if (!email || typeof email !== 'string' || email.length > 254 || !EMAIL_RE.test(email.trim())) {
-      return res.status(400).json({ error: 'Une adresse email valide est requise.' });
+    const { email, password, name, avatar, intent } = req.body || {};
+    const cleanEmail = cleanAuthEmail(email);
+    if (!cleanEmail) {
+      return res.status(400).json({
+        error: 'Adresse e-mail invalide. Vérifie-la puis réessaie.',
+        code: 'invalid_email',
+      });
     }
-    if (!password || typeof password !== 'string' || password.length < 6 || password.length > 128) {
-      return res.status(400).json({ error: 'Choisis un mot de passe de 6 caractères minimum.' });
+    if (!password || typeof password !== 'string' || password.length > 128) {
+      return res.status(400).json({
+        error: 'Mot de passe trop court : 6 caractères minimum.',
+        code: 'password_too_short',
+      });
     }
+    if (password.length < 6) {
+      return res.status(400).json({
+        error: 'Mot de passe trop court : 6 caractères minimum.',
+        code: 'password_too_short',
+      });
+    }
+    const authIntent: AuthIntent | null =
+      intent === 'login' || intent === 'register' || intent === 'setup' ? intent : null;
 
-    const cleanEmail = email.toLowerCase().trim();
     const uid = uidForEmail(cleanEmail);
     const isAdmin = !!ADMIN_EMAIL && cleanEmail === ADMIN_EMAIL;
     const cleanName = name && String(name).trim() ? String(name).trim().slice(0, 40) : '';
 
     let user = (await getUser(uid)) as StoredUser | null;
+    const accountExists = !!user || isAdmin;
+
+    // L'intention vient de l'étape e-mail. Si l'état a changé entre-temps
+    // (compte créé dans un autre onglet, par exemple), on le dit clairement
+    // au lieu de créer/connecter autre chose que ce que l'écran annonçait.
+    if (authIntent === 'register' && accountExists) {
+      return res.status(409).json({
+        error: user?.passwordHash
+          ? 'Un compte existe déjà avec cette adresse e-mail. Connecte-toi avec ton mot de passe.'
+          : 'Ce compte existe déjà, mais il n’a pas encore de mot de passe. Choisis-en un pour le protéger.',
+        code: user?.passwordHash ? 'account_exists' : 'password_setup_required',
+      });
+    }
+    if (authIntent === 'login' && !accountExists) {
+      return res.status(409).json({
+        error: 'Aucun compte n’existe encore avec cette adresse e-mail. Crée ton compte pour continuer.',
+        code: 'account_not_found',
+      });
+    }
+    if (authIntent === 'login' && !user?.passwordHash) {
+      return res.status(409).json({
+        error: 'Ce compte n’a pas encore de mot de passe. Choisis-en un pour le protéger.',
+        code: 'password_setup_required',
+      });
+    }
+    if (authIntent === 'setup' && !accountExists) {
+      return res.status(409).json({
+        error: 'Aucun compte n’existe encore avec cette adresse e-mail. Crée ton compte pour continuer.',
+        code: 'account_not_found',
+      });
+    }
+    if (authIntent === 'setup' && user?.passwordHash) {
+      return res.status(409).json({
+        error: 'Un compte existe déjà avec cette adresse e-mail. Connecte-toi avec ton mot de passe.',
+        code: 'account_exists',
+      });
+    }
+    if (authIntent === 'register' && !cleanName) {
+      return res.status(400).json({
+        error: 'Indique ton prénom ou ton pseudo pour créer ton compte.',
+        code: 'name_required',
+      });
+    }
 
     if (user?.passwordHash) {
       if (!verifyPassword(password, user.passwordHash)) {
-        return res.status(401).json({ error: 'Mot de passe incorrect pour ce compte.' });
+        return res.status(401).json({
+          error: 'Mot de passe incorrect. Vérifie-le puis réessaie.',
+          code: 'invalid_password',
+        });
       }
     } else {
       // Création de compte, ou première protection d'un compte existant
@@ -150,30 +450,38 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
           email: cleanEmail,
           name: cleanName || cleanEmail.split('@')[0].slice(0, 40),
           photoURL: '',
-          avatar: typeof avatar === 'string' && avatar.length <= 60 ? avatar : 'avatar_rockstar',
+          avatar: typeof avatar === 'string' && avatar in AVATAR_PRICES ? avatar : 'avatar_rockstar',
           isAdmin,
           xp: 0,
           stars: 50,
           unlockedAvatars: ['avatar_rockstar'],
           badges: [],
           stats: { games: 0, correct: 0, answered: 0, best: 0 },
+          unlockedCosmetics: [],
+          equippedCosmetics: {},
+          jokers: defaultJokerInventory(),
         };
       }
       user.passwordHash = hashPassword(password);
     }
 
-    if (cleanName) user.name = cleanName;
-    if (typeof avatar === 'string' && avatar && avatar.length <= 60) user.avatar = avatar;
+    // Une simple connexion ne doit jamais écraser le prénom ou l'avatar
+    // du compte avec des valeurs venues du client. Ils ne sont pris en
+    // compte qu'à la création (ou dans l'ancien parcours sans intention).
+    if (authIntent !== 'login' && authIntent !== 'setup') {
+      if (cleanName) user.name = cleanName;
+      if (typeof avatar === 'string' && avatar in AVATAR_PRICES) user.avatar = avatar;
+    }
     user.email = cleanEmail;
     user.isAdmin = isAdmin;
+    user = sanitizeStoredUser(user);
     await saveUser(user as UserProfile);
 
     const token = signSessionToken({ uid, email: cleanEmail, isAdmin }, SESSION_SECRET);
     res.json({ user: publicUser(user), token });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Échec de connexion';
     console.error('[AUTH] Internal login error:', err);
-    res.status(500).json({ error: message });
+    res.status(500).json({ error: 'Connexion impossible pour le moment. Réessaie.' });
   }
 });
 
@@ -206,6 +514,12 @@ apiRouter.get('/leaderboard', async (_req: Request, res: Response) => {
         photoURL: u.photoURL || '',
         color: u.color,
         xp: u.xp || 0,
+        // Affichage seulement : cosmétiques équipés (validés possédés),
+        // jamais l'inventaire de jokers ni les étoiles.
+        equippedCosmetics: cleanEquippedCosmetics(
+          u.equippedCosmetics,
+          cleanUnlockedCosmetics(u.unlockedCosmetics)
+        ),
       }))
       .sort((a, b) => b.xp - a.xp)
       .slice(0, 10);
@@ -244,27 +558,211 @@ apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Respon
     if (!isSelfOrAdmin(req, uid)) {
       return res.status(403).json({ error: "Tu ne peux modifier que ton propre profil." });
     }
-    const existing = (await getUser(uid)) as StoredUser | null;
-    if (!existing) return res.status(404).json({ error: 'User not found' });
-    const body = { ...(req.body || {}) };
-    // Champs jamais modifiables par le client
-    delete body.uid;
-    delete body.email;
-    delete body.isAdmin;
-    delete body.passwordHash;
-    if (typeof body.name === 'string') body.name = body.name.trim().slice(0, 40) || existing.name;
-    const merged: StoredUser = {
-      ...existing,
-      ...body,
-      uid,
-      email: existing.email,
-      passwordHash: existing.passwordHash,
-      isAdmin: !!ADMIN_EMAIL && (existing.email || '').toLowerCase() === ADMIN_EMAIL,
-    };
-    await saveUser(merged as UserProfile);
+    const body = (req.body || {}) as Record<string, unknown>;
+    // Liste blanche : seuls les champs d'affichage que l'interface modifie
+    // légitimement sont pris en compte. Tout le reste (xp, stars, badges,
+    // stats, unlockedAvatars, unlockedCosmetics, equippedCosmetics,
+    // jokers, role, password, champ arbitraire…) est ignoré, admin compris
+    // pour la boutique : les récompenses sont attribuées côté serveur en
+    // fin de partie, les achats/équipements passent par leurs endpoints.
+    // Mutation atomique : un achat simultané ne peut pas être écrasé.
+    const merged = await mutateUser(uid, (stored) => {
+    const merged = sanitizeStoredUser(stored as StoredUser);
+    if (typeof body.name === 'string' && body.name.trim()) {
+      merged.name = body.name.trim().slice(0, 40);
+    }
+    if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) {
+      merged.color = body.color;
+    }
+    if (
+      typeof body.avatar === 'string' &&
+      body.avatar in AVATAR_PRICES &&
+      (merged.unlockedAvatars || []).includes(body.avatar)
+    ) {
+      merged.avatar = body.avatar;
+    }
+    if (typeof body.customPhoto === 'string') {
+      const photo = cleanPhoto(body.customPhoto);
+      // Chaîne vide = retrait de la photo ; format invalide = ignoré
+      if (body.customPhoto === '' || photo) merged.customPhoto = photo;
+    }
+    if (req.auth?.isAdmin) {
+      if (body.xp !== undefined) merged.xp = cleanCount(body.xp);
+      if (body.stars !== undefined) merged.stars = cleanCount(body.stars);
+      if (body.badges !== undefined) merged.badges = cleanBadges(body.badges);
+      if (body.unlockedAvatars !== undefined) {
+        merged.unlockedAvatars = cleanUnlockedAvatars(body.unlockedAvatars);
+      }
+      if (body.stats !== undefined) merged.stats = cleanStats(body.stats);
+    }
+    return { next: merged as UserProfile, result: merged };
+    });
+    if (!merged) return res.status(404).json({ error: 'User not found' });
     res.json(publicUser(merged));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update user' });
+  }
+});
+
+// Boutique avatar : prix, solde d'étoiles et déblocage vérifiés côté serveur.
+apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    if (!req.auth || req.auth.uid !== uid) {
+      return res.status(403).json({ error: "Tu ne peux acheter un avatar que pour toi." });
+    }
+    const avatarId = (req.body || {}).avatarId;
+    if (typeof avatarId !== 'string' || !(avatarId in AVATAR_PRICES)) {
+      return res.status(400).json({ error: 'Avatar inconnu.' });
+    }
+    const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
+      const user = sanitizeStoredUser(stored as StoredUser);
+      const unlocked = user.unlockedAvatars || ['avatar_rockstar'];
+      let purchased = false;
+      if (!unlocked.includes(avatarId)) {
+        const price = AVATAR_PRICES[avatarId];
+        if ((user.stars || 0) < price) {
+          return { result: { status: 400, error: "Pas assez d'étoiles pour cet avatar." } };
+        }
+        user.stars = (user.stars || 0) - price;
+        user.unlockedAvatars = [...unlocked, avatarId];
+        purchased = true;
+        if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+      }
+      user.avatar = avatarId;
+      return { next: user as UserProfile, result: { status: 200, purchased, profile: publicUser(user) } };
+    });
+    if (!outcome) return res.status(404).json({ error: 'User not found' });
+    if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
+    res.json({ purchased: outcome.purchased, profile: outcome.profile });
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'achat avatar" });
+  }
+});
+
+// ── Boutique cosmétiques + jokers ──
+// Prix du catalogue partagé (src/lib/shop.ts), solde et propriété
+// vérifiés ici, étoiles déduites atomiquement (mutateUser). Achat
+// uniquement pour soi-même, compte requis (les invités n'ont ni
+// cosmétiques ni jokers).
+async function refreshCosmeticsInRooms(uid: string, equipped: UserProfile['equippedCosmetics']): Promise<void> {
+  const rooms = await getAllRooms();
+  for (const code of Object.keys(rooms)) {
+    let changed = false;
+    const updated = await updateRoom(code, (room) => {
+      for (const player of Object.values(room.players || {})) {
+        if (player.uid === uid || player.id === 'u' + uid) {
+          // Ne lier l'uid que si le joueur est bien ce compte : un id
+          // usurpé sans uid lié ne reçoit pas les cosmétiques.
+          if (player.uid !== uid) continue;
+          player.cosmetics = { ...(equipped || {}) };
+          changed = true;
+        }
+      }
+      return changed ? room : null;
+    });
+    if (updated && changed) broadcastToRoom(code, 'room:update', updated);
+  }
+}
+
+apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    if (!req.auth || req.auth.uid !== uid) {
+      return res.status(403).json({ error: 'Tu ne peux acheter un cosmétique que pour toi.' });
+    }
+    const item = cosmeticById((req.body || {}).itemId);
+    if (!item) return res.status(400).json({ error: 'Article inconnu.' });
+    const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
+      const user = sanitizeStoredUser(stored as StoredUser);
+      const unlocked = user.unlockedCosmetics || [];
+      if (unlocked.includes(item.id)) {
+        return { result: { status: 409, error: 'Tu possèdes déjà cet article.' } };
+      }
+      if ((user.stars || 0) < item.price) {
+        return { result: { status: 400, error: "Pas assez d'étoiles pour cet article." } };
+      }
+      user.stars = (user.stars || 0) - item.price;
+      user.unlockedCosmetics = [...unlocked, item.id];
+      // Achat = équipement immédiat sur l'emplacement du type acheté.
+      user.equippedCosmetics = { ...(user.equippedCosmetics || {}), [item.kind]: item.id };
+      if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+      return { next: user as UserProfile, result: { status: 200, purchased: true, profile: publicUser(user) } };
+    });
+    if (!outcome) return res.status(404).json({ error: 'User not found' });
+    if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
+    await refreshCosmeticsInRooms(uid, outcome.profile?.equippedCosmetics);
+    res.json({ purchased: true, profile: outcome.profile });
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'achat" });
+  }
+});
+
+apiRouter.post('/users/:uid/equip-cosmetic', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    if (!req.auth || req.auth.uid !== uid) {
+      return res.status(403).json({ error: 'Tu ne peux équiper un cosmétique que pour toi.' });
+    }
+    const { kind, itemId } = req.body || {};
+    if (!isCosmeticKind(kind)) return res.status(400).json({ error: 'Type de cosmétique invalide.' });
+    if (itemId !== null && itemId !== undefined && typeof itemId !== 'string') {
+      return res.status(400).json({ error: 'Article invalide.' });
+    }
+    const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
+      const user = sanitizeStoredUser(stored as StoredUser);
+      const equipped = { ...(user.equippedCosmetics || {}) };
+      if (itemId === null || itemId === undefined) {
+        delete equipped[kind];
+      } else {
+        const item = cosmeticById(itemId);
+        if (!item || item.kind !== kind) {
+          return { result: { status: 400, error: "Cet article ne va pas dans cet emplacement." } };
+        }
+        if (!(user.unlockedCosmetics || []).includes(item.id)) {
+          return { result: { status: 403, error: "Tu ne possèdes pas cet article." } };
+        }
+        equipped[kind] = item.id;
+      }
+      user.equippedCosmetics = equipped;
+      return { next: user as UserProfile, result: { status: 200, profile: publicUser(user) } };
+    });
+    if (!outcome) return res.status(404).json({ error: 'User not found' });
+    if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
+    // Équipement en cours de partie : instantané mis à jour dans les
+    // salles où le joueur est lié à ce compte.
+    await refreshCosmeticsInRooms(uid, outcome.profile?.equippedCosmetics);
+    res.json({ profile: outcome.profile });
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'équipement" });
+  }
+});
+
+apiRouter.post('/users/:uid/buy-joker', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    if (!req.auth || req.auth.uid !== uid) {
+      return res.status(403).json({ error: 'Tu ne peux acheter un joker que pour toi.' });
+    }
+    const joker = jokerById((req.body || {}).jokerId);
+    if (!joker) return res.status(400).json({ error: 'Joker inconnu.' });
+    const outcome = await mutateUser<{ status: number; error?: string; purchased?: boolean; profile?: UserProfile }>(uid, (stored) => {
+      const user = sanitizeStoredUser(stored as StoredUser);
+      if ((user.stars || 0) < joker.price) {
+        return { result: { status: 400, error: "Pas assez d'étoiles pour ce joker." } };
+      }
+      user.stars = (user.stars || 0) - joker.price;
+      const inventory = cleanJokerInventory(user.jokers);
+      inventory[joker.id] += 1;
+      user.jokers = inventory;
+      if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+      return { next: user as UserProfile, result: { status: 200, purchased: true, profile: publicUser(user) } };
+    });
+    if (!outcome) return res.status(404).json({ error: 'User not found' });
+    if (outcome.status !== 200) return res.status(outcome.status).json({ error: outcome.error });
+    res.json({ purchased: true, profile: outcome.profile });
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'achat du joker" });
   }
 });
 
@@ -310,8 +808,9 @@ apiRouter.post(
       const photoUrl = `/api/uploads/${filename}`;
       const user = (await getUser(uid)) as StoredUser | null;
       if (user) {
-        user.customPhoto = photoUrl;
-        await saveUser(user as UserProfile);
+        const clean = sanitizeStoredUser(user);
+        clean.customPhoto = photoUrl;
+        await saveUser(clean as UserProfile);
       }
       res.json({ photoUrl });
     } catch (err) {
@@ -327,7 +826,9 @@ function hashHostToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-apiRouter.get('/rooms', async (_req: Request, res: Response) => {
+// Liste des parties : admin uniquement (écran admin). Les invités et
+// joueurs rejoignent une partie par son code, jamais par la liste.
+apiRouter.get('/rooms', requireAdmin, async (_req: Request, res: Response) => {
   try {
     const rooms = await getAllRooms();
     const safe: Record<string, Room> = {};
@@ -349,6 +850,39 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
   }
 });
 
+
+// Instantané joueur nettoyé à la création / au join : uid et cosmétiques
+// ne viennent que du compte authentifié (jeton), jamais du payload client.
+// Un id de compte usurpé sans jeton correspondant devient un invité sans
+// cosmétiques ni joker.
+function cleanPlayerSnapshot(
+  raw: any,
+  authUid: string | undefined,
+  equipped: UserProfile['equippedCosmetics']
+): Player | null {
+  if (!raw || typeof raw.id !== 'string' || !raw.id || raw.id.length > 80) return null;
+  const isAuthedSelf = !!authUid && raw.id === 'u' + authUid;
+  return {
+    id: raw.id,
+    name: String(raw.name || 'Joueur').slice(0, 30),
+    avatar: String(raw.avatar || 'avatar_rockstar').slice(0, 60),
+    color: raw.color ? String(raw.color).slice(0, 20) : undefined,
+    photoURL: raw.photoURL ? String(raw.photoURL).slice(0, 300) : undefined,
+    customPhoto: raw.customPhoto ? String(raw.customPhoto).slice(0, 300) : undefined,
+    guest: isAuthedSelf ? false : !!raw.guest || raw.id.startsWith('u'),
+    lvl: raw.lvl ? String(raw.lvl).slice(0, 10) : undefined,
+    ...(isAuthedSelf
+      ? { uid: authUid, cosmetics: { ...(equipped || {}) }, jokerUsed: null }
+      : { cosmetics: {}, jokerUsed: null }),
+  };
+}
+
+async function authEquippedCosmetics(req: AuthedRequest): Promise<UserProfile['equippedCosmetics']> {
+  if (!req.auth) return {};
+  const user = (await getUser(req.auth.uid)) as StoredUser | null;
+  return user ? sanitizeStoredUser(user).equippedCosmetics : {};
+}
+
 apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
   try {
     const { code, room } = req.body || {};
@@ -364,19 +898,118 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       return res.status(409).json({ error: 'Room already exists' });
     }
     room.gameType = normalizeGameType(room.gameType);
-    let questions = Array.isArray(room.questions) ? room.questions.slice(0, 50) : [];
+    // Boutique / jokers : réglage hôte respecté (défaut activé), état
+    // privé et marqueurs de récompenses jamais acceptés du client,
+    // joueurs nettoyés (uid/cosmétiques seulement si authentifié).
+    room.jokersEnabled = typeof room.jokersEnabled === 'boolean' ? room.jokersEnabled : true;
+    // Nouvelle salle Original : cadence au défaut, l'hôte la règle ensuite
+    // dans le salon ou pendant la partie (jamais acceptée à la création).
+    if (room.gameType === 'bingo_original') room.originalDrawIntervalSec = 10;
+    else delete room.originalDrawIntervalSec;
+    delete room.shopInternal;
+    delete room.rewardsApplied;
+    {
+      const equipped = await authEquippedCosmetics(req);
+      const cleaned: Record<string, Player> = {};
+      for (const rawPlayer of Object.values(room.players || {})) {
+        const clean = cleanPlayerSnapshot(rawPlayer, req.auth?.uid, equipped);
+        if (clean) cleaned[clean.id] = clean;
+      }
+      room.players = cleaned;
+    }
+    let questions = Array.isArray(room.questions) ? room.questions.slice(0, 80) : [];
+    // Parcours joueur : catégorie choisie, playlist tirée au hasard côté
+    // serveur. Le joueur ne voit jamais la bibliothèque ; le nom de la
+    // playlist tirée est visible dans le salon d'attente (décision Xavier).
+    if (room.categoryId) {
+      if (!isPlaylistGameType(room.gameType)) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
+      const state = await ensurePlaylistCategoriesMigrated();
+      const category = state.categories.find((c) => c.id === String(room.categoryId) && c.gameType === room.gameType);
+      if (!category) return res.status(404).json({ error: 'Catégorie introuvable pour ce jeu.' });
+      const key = `${room.gameType}:${category.id}`;
+      const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
+      if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie pour le moment.' });
+      await mutatePlaylistCategoryState((st) => { st.lastDrawn[key] = pack.id; return true; });
+      room.categoryId = category.id;
+      room.categoryName = category.name;
+      room.playlistTitle = pack.title;
+      room.packId = pack.id;
+      room.title = String(room.title || `${category.name} — ${pack.title}`).slice(0, 80);
+      questions = (pack.questions || []).slice(0, 80);
+      room.packOwnerUid = pack.ownerUid;
+      room.packRecorded = false;
+    } else if (isPlaylistGameType(room.gameType) && !room.packId) {
+      return res.status(400).json({ error: 'Choisis une catégorie pour lancer la partie.' });
+    }
+    if (room.packId && !room.categoryId && !(req as AuthedRequest).auth?.isAdmin) {
+      return res.status(403).json({ error: 'Les playlists se choisissent par catégorie.' });
+    }
     // Pack rejoué : les questions viennent du serveur, jamais du client
     if (room.packId) {
       const pack = (await getAllSavedGames())[String(room.packId)];
       const authed = req as AuthedRequest;
-      if (!pack || !authed.auth || (pack.ownerUid !== authed.auth.uid && !authed.auth.isAdmin)) {
+      if (!pack || (!room.categoryId && (!authed.auth || (pack.ownerUid !== authed.auth.uid && !authed.auth.isAdmin)))) {
         return res.status(403).json({ error: 'Pack introuvable ou non autorisé.' });
       }
-      room.gameType = normalizeGameType(pack.gameType);
+      // Dossiers de playlists étanches : un pack ne peut alimenter que le
+      // jeu de son dossier, exactement.
+      if (!packMatchesRoomGame(pack, room.gameType)) {
+        return res.status(403).json({
+          error: 'Cette playlist appartient au dossier d\'un autre jeu. Ouvre le jeu correspondant pour l\'utiliser.',
+        });
+      }
       room.title = String(room.title || pack.title).slice(0, 80);
-      questions = (pack.questions || []).slice(0, 50);
+      questions = (pack.questions || []).slice(0, 80);
       room.packOwnerUid = pack.ownerUid;
       room.packRecorded = false;
+    }
+    if (RETIRED_GAME_TYPES.includes(room.gameType)) {
+      return res.status(400).json({
+        error: 'Ce mode n\'existe plus. Choisis le Blind Test ou un Bingo (Classique, Express, Défi ou Original).',
+      });
+    }
+    let bingoCompleted = 0;
+    if (room.gameType === 'bingo_original') {
+      // Bingo Original : aucun titre, aucun pack. Manches factices = tirages,
+      // l'ordre réel des numéros est généré et gardé côté serveur.
+      questions = Array.from({ length: BINGO_PRESETS.bingo_original.poolSize }, (_, i) => ({
+        id: `draw-${i}`,
+        url: '',
+        title: '',
+        choices: ['★', '★'],
+        answer: 0,
+      }));
+    } else if (isBingoType(room.gameType)) {
+      const preset = BINGO_PRESETS[room.gameType];
+      questions = dedupePool(questions);
+      if (questions.length < preset.poolSize) {
+        // Pack trop petit : complétion sans doublon uniquement depuis les
+        // playlists du même dossier (même jeu, même propriétaire).
+        const authed = req as AuthedRequest;
+        if (isPlaylistGameType(room.gameType)) {
+          const candidates = completionCandidates(
+            Object.values(await getAllSavedGames()),
+            room.gameType,
+            authed.auth?.uid || '',
+            true,
+            questions
+          );
+          const shuffled = candidates.sort(() => Math.random() - 0.5);
+          const needed = preset.poolSize - questions.length;
+          const extra = shuffled.slice(0, needed);
+          bingoCompleted = extra.length;
+          questions = [...questions, ...extra];
+        }
+      }
+      if (questions.length < preset.poolSize) {
+        return res.status(400).json({
+          error:
+            `Il faut ${preset.poolSize} titres pour ce bingo, le pack n'en fournit que ${questions.length} ` +
+            `et les playlists de ce jeu ne peuvent pas compléter. Génère une playlist de ce jeu ou choisis un bingo plus petit.`,
+        });
+      }
+      // Ordre de jeu mélangé côté serveur, pool exact du preset
+      questions = questions.sort(() => Math.random() - 0.5).slice(0, preset.poolSize);
     }
     if (isArcadeType(room.gameType)) {
       // Graine et manches générées côté serveur
@@ -398,6 +1031,14 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       }
     }
     room.questions = questions;
+    if (isBingoType(room.gameType)) {
+      room.bingo = undefined;
+      initBingoState(room);
+      if (room.bingo && bingoCompleted > 0) room.bingo.poolCompletedFromLibrary = bingoCompleted;
+    } else {
+      delete room.bingo;
+      delete room.bingoInternal;
+    }
     const hostToken = crypto.randomBytes(24).toString('base64url');
     const toSave: Room = { ...room, hostTokenHash: hashHostToken(hostToken) };
     const saved = await saveRoom(normalized, toSave);
@@ -414,6 +1055,83 @@ function isRoomHost(req: AuthedRequest, room: Room): boolean {
   return !!req.auth?.isAdmin;
 }
 
+
+// ── Révélation différée par le joker temps ──
+// Si l'hôte demande à quitter la manche (révélation, interlude, manche
+// suivante, scores) pendant l'extension +5 s d'un joueur qui n'a pas
+// encore joué, la transition est différée jusqu'à sa deadline personnelle
+// (bornée à +5 s), ou appliquée dès qu'il répond. Le rythme des autres
+// joueurs n'est pas cassé : ils voient la manche se terminer normalement,
+// seule la révélation attend le joueur en extension.
+interface DeferredTransition {
+  fromQ: number;
+  phase: Room['phase'];
+  currentQ: number;
+  interludeRound?: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+const deferredTransitions = new Map<string, DeferredTransition>();
+
+async function applyDeferredTransition(code: string): Promise<void> {
+  const deferred = deferredTransitions.get(code);
+  if (!deferred) return;
+  const room = await getRoom(code).catch(() => null);
+  if (!room || room.phase !== 'music' || room.currentQ !== deferred.fromQ) {
+    deferredTransitions.delete(code);
+    return;
+  }
+  const pending = pendingTimeExtensionUntil(room, Date.now());
+  if (pending) {
+    scheduleDeferredTransition(code, deferred, pending);
+    return;
+  }
+  deferredTransitions.delete(code);
+  const updated = await updateRoom(code, (r) => {
+    if (r.phase !== 'music' || r.currentQ !== deferred.fromQ) return null;
+    if (pendingTimeExtensionUntil(r, Date.now())) return null;
+    if (isBingoType(r.gameType) && r.gameType !== 'bingo_original') {
+      applyBingoReveal(r, deferred.fromQ);
+    }
+    r.phase = deferred.phase;
+    if (deferred.phase === 'interlude') r.interludeRound = deferred.interludeRound ?? deferred.fromQ;
+    if (deferred.phase === 'music') {
+      r.currentQ = Math.min(Math.max(0, deferred.currentQ), Math.max(0, r.questions.length - 1));
+      r.musicStartedAt = Date.now();
+      r.audioStartedRound = null;
+      r.pausedAt = null;
+      advanceBingoDraw(r);
+    }
+    return r;
+  });
+  if (updated) broadcastToRoom(code, 'room:update', updated);
+  else {
+    // Extension apparue entre-temps : reprogrammer.
+    const fresh = await getRoom(code).catch(() => null);
+    const stillPending = fresh ? pendingTimeExtensionUntil(fresh, Date.now()) : null;
+    if (fresh && stillPending && fresh.phase === 'music' && fresh.currentQ === deferred.fromQ) {
+      scheduleDeferredTransition(code, deferred, stillPending);
+    }
+  }
+}
+
+function scheduleDeferredTransition(
+  code: string,
+  target: Omit<DeferredTransition, 'timer'>,
+  until: number
+): void {
+  const previous = deferredTransitions.get(code);
+  if (previous) clearTimeout(previous.timer);
+  const timer = setTimeout(() => void applyDeferredTransition(code), Math.max(0, until - Date.now()));
+  (timer as any).unref?.();
+  deferredTransitions.set(code, { ...target, timer });
+}
+
+// Appelé après une réponse / un tap : si plus personne n'est en
+// extension, la transition différée part tout de suite.
+function maybeApplyDeferredTransition(code: string): void {
+  if (deferredTransitions.has(code)) void applyDeferredTransition(code);
+}
+
 // Mise à jour par l'hôte uniquement (jeton d'hôte ou admin).
 // questions/answers/scores ne sont jamais acceptés du client : intégrité du jeu.
 apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
@@ -424,11 +1142,52 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     if (existing.hostTokenHash && !isRoomHost(req, existing)) {
       return res.status(403).json({ error: "Seul l'hôte peut piloter la partie." });
     }
-    const body = req.body || {};
+    const body = { ...(req.body || {}) };
+    if ('originalDrawIntervalSec' in body) {
+      if (existing.gameType !== 'bingo_original' || !setOriginalDrawIntervalSec({ ...existing }, body.originalDrawIntervalSec)) {
+        return res.status(400).json({ error: 'Vitesse des numéros : entre 5 et 20 secondes.' });
+      }
+    }
+    // Joker temps en cours : quitter la manche est différé (voir
+    // scheduleDeferredTransition), le reste de la mise à jour passe.
+    if (existing.phase === 'music') {
+      const leavesRound =
+        (typeof body.phase === 'string' && body.phase !== 'music') ||
+        (Number.isInteger(body.currentQ) && body.currentQ !== existing.currentQ);
+      const pendingUntil = leavesRound ? pendingTimeExtensionUntil(existing, Date.now()) : null;
+      if (pendingUntil) {
+        scheduleDeferredTransition(
+          code,
+          {
+            fromQ: existing.currentQ,
+            phase: (typeof body.phase === 'string' ? body.phase : 'music') as Room['phase'],
+            currentQ: Number.isInteger(body.currentQ) ? body.currentQ : existing.currentQ,
+            interludeRound: Number.isInteger(body.interludeRound) ? body.interludeRound : undefined,
+          },
+          pendingUntil
+        );
+        delete body.phase;
+        delete body.currentQ;
+      }
+    }
     const updated = await updateRoom(code, (room) => {
       const prevPhase = room.phase;
+      const prevQ = room.currentQ;
       if (typeof body.title === 'string') room.title = body.title.slice(0, 80);
-      if (typeof body.hostPlays === 'boolean') room.hostPlays = body.hostPlays;
+      // hostPlays passe uniquement par /host-plays (salon + joueurs synchronisés).
+      // Bingo Original : pause / reprise manuelle du défilement automatique
+      if (typeof body.originalAutoPaused === 'boolean') {
+        setOriginalAutoPaused(room, body.originalAutoPaused);
+      }
+      // Bingo Original : voix des numéros (hôte/TV), défaut actif
+      if (typeof body.originalVoiceEnabled === 'boolean' && room.gameType === 'bingo_original' && room.bingo) {
+        room.bingo.voiceEnabled = body.originalVoiceEnabled;
+      }
+      // Bingo Original : cadence réglable par l'hôte à tout moment
+      // (salon, partie, pause, arrêt d'étape), effet immédiat.
+      if ('originalDrawIntervalSec' in body) {
+        setOriginalDrawIntervalSec(room, body.originalDrawIntervalSec);
+      }
       if (Number.isInteger(body.currentQ)) {
         room.currentQ = Math.min(Math.max(0, body.currentQ), Math.max(0, room.questions.length - 1));
       }
@@ -438,21 +1197,69 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       if (['lobby', 'music', 'reveal', 'interlude', 'scores'].includes(body.phase)) {
         room.phase = body.phase;
       }
-      if (room.phase === 'music' && prevPhase !== 'music') {
-        // Nouvelle manche : l'horloge démarre côté serveur
+      // Bingo Original : pas de révélation ni d'interlude pendant le
+      // défilement. Un arrêt d'étape (premier clic quine/double) gèle les
+      // tirages tant que l'hôte n'a pas relancé vers l'étape suivante ;
+      // après carton plein, direction scores.
+      if (room.gameType === 'bingo_original') {
+        if (room.bingo?.stageStop && body.phase !== 'scores') {
+          if (room.phase === 'music' && room.currentQ > prevQ) {
+            if (!resumeOriginalStage(room) || room.currentQ >= room.questions.length) {
+              room.phase = 'scores';
+              room.currentQ = prevQ;
+            }
+          } else if (body.phase !== undefined || body.currentQ !== undefined) {
+            room.phase = prevPhase === 'reveal' || prevPhase === 'interlude' ? 'music' : prevPhase;
+            room.currentQ = prevQ;
+          }
+        } else if (room.phase === 'reveal' || room.phase === 'interlude') {
+          // Ancien client « Valider » : on tire directement le numéro suivant.
+          if (prevQ + 1 >= room.questions.length) {
+            room.phase = 'scores';
+            room.currentQ = prevQ;
+          } else {
+            room.phase = 'music';
+            room.currentQ = prevQ + 1;
+          }
+        }
+        if (room.bingo) room.bingo.revealAt = null;
+      }
+      // Retour au lobby après les scores finaux : nouvelle partie,
+      // jokers réinitialisés (la revanche passe par /rematch).
+      if (prevPhase === 'scores' && room.phase === 'lobby') resetRoomShopState(room);
+      // Bingo musical : quitter la manche (révélation, scores ou manche
+      // suivante) applique tampons et points côté serveur, une seule fois.
+      // Original : tamponnage immédiat au clic, rien à appliquer ici.
+      if (isBingoType(room.gameType) && room.gameType !== 'bingo_original' && prevPhase === 'music' && (room.phase !== 'music' || room.currentQ !== prevQ)) {
+        applyBingoReveal(room, prevQ);
+      }
+      if (room.phase === 'music' && (prevPhase !== 'music' || room.currentQ !== prevQ)) {
+        // Nouvelle manche : l'horloge démarre côté serveur, mais le
+        // compteur des jeux musicaux reste gelé jusqu'au signal de
+        // lecture de l'hôte (voir /audio-started, délai de grâce borné).
         room.musicStartedAt = Date.now();
+        room.audioStartedRound = null;
         room.pausedAt = null;
+        // Tirage manuel pendant une pause du défilement : le compteur
+        // reste figé au début de la manche jusqu'à la reprise.
+        if (room.gameType === 'bingo_original' && room.bingo?.autoPaused) {
+          room.bingo.autoPausedAt = Date.now();
+        }
         if (prevPhase === 'lobby') {
           room.answers = {};
           room.scores = {};
           room.currentQ = 0;
+          // Grilles fraîches et uniques pour tous les joueurs présents
+          if (isBingoType(room.gameType)) initBingoState(room);
         }
+        // Bingo Original : tirage du numéro de cette manche (serveur)
+        advanceBingoDraw(room);
       }
       return room;
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', updated);
-    // Pack rejoué terminé : meilleur score + compteur dans la bibliothèque
+    // Pack rejoué terminé : meilleur score + compteur dans son dossier
     if (updated.phase === 'scores' && updated.packId && !updated.packRecorded) {
       const pack = (await getAllSavedGames())[updated.packId];
       if (pack) {
@@ -471,6 +1278,664 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     res.json(sanitizeRoom(updated));
   } catch (err) {
     res.status(500).json({ error: 'Failed to update room' });
+  }
+});
+
+
+// Relancer le tirage de playlist dans la même catégorie (hôte, lobby)
+apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) return res.status(403).json({ error: "Seul l'hôte peut relancer le tirage." });
+    if (existing.phase !== 'lobby' || !isPlaylistGameType(existing.gameType) || !existing.categoryId) {
+      return res.status(400).json({ error: 'Tirage relançable uniquement dans le salon d\'attente d\'un jeu musical.' });
+    }
+    const state = await ensurePlaylistCategoriesMigrated();
+    const category = state.categories.find((c) => c.id === existing.categoryId && c.gameType === existing.gameType);
+    if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
+    const key = `${existing.gameType}:${category.id}`;
+    const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
+    if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie.' });
+    await mutatePlaylistCategoryState((st) => { st.lastDrawn[key] = pack.id; return true; });
+    const updated = await updateRoom(code, (room) => {
+      room.packId = pack.id;
+      room.playlistTitle = pack.title;
+      room.categoryName = category.name;
+      room.title = `${category.name} — ${pack.title}`.slice(0, 80);
+      room.questions = (pack.questions || []).slice(0, 80);
+      if (isBingoType(room.gameType)) {
+        room.questions = dedupePool(room.questions).sort(() => Math.random() - 0.5).slice(0, BINGO_PRESETS[room.gameType].poolSize);
+        initBingoState(room);
+      }
+      room.currentQ = 0; room.answers = {}; room.scores = {}; room.packRecorded = false;
+      return room;
+    });
+    broadcastToRoom(code, 'room:update', updated);
+    res.json(sanitizeRoom(updated));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to reroll playlist' });
+  }
+});
+
+// ── Audio hôte : extrait Deezer natif + compteur synchronisé ──
+// Le widget Deezer mettait 4 à 6 s à produire du son sur téléphone.
+// L'hôte joue désormais l'extrait 30 s de l'API Deezer dans un <audio>
+// natif préchargé, et signale le début réel de lecture : le serveur
+// décale alors le départ du compteur à l'instant audible.
+const previewCache = new Map<string, { preview: string | null; at: number }>();
+
+async function fetchDeezerPreview(trackId: string): Promise<string | null> {
+  const cached = previewCache.get(trackId);
+  // Cache positif 5 min, négatif 30 s seulement (échec transitoire Deezer)
+  if (cached && Date.now() - cached.at < (cached.preview ? 5 * 60 * 1000 : 30 * 1000)) {
+    return cached.preview;
+  }
+  let preview: string | null = null;
+  try {
+    const resp = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`);
+    if (resp.ok) {
+      const data: any = await resp.json();
+      preview = typeof data?.preview === 'string' && data.preview ? data.preview : null;
+    }
+  } catch (err) {
+    console.error('[DEEZER] Track preview fetch error:', err);
+  }
+  previewCache.set(trackId, { preview, at: Date.now() });
+  return preview;
+}
+
+// Extrait audio d'un titre (URL seule, aucun titre/artiste renvoyé)
+apiRouter.get('/music/track/:id', async (req: Request, res: Response) => {
+  const id = getParam(req.params.id);
+  if (!/^\d{1,12}$/.test(id)) return res.status(400).json({ error: 'Id invalide.' });
+  if (!rateLimit(`track:${clientIp(req)}`, 120, 60 * 1000)) {
+    return res.status(429).json({ error: 'Trop de requêtes. Réessaie dans une minute.' });
+  }
+  const preview = await fetchDeezerPreview(id);
+  res.json({ preview });
+});
+
+// Préchargement de la manche suivante pendant révélation/interlude :
+// réservé à l'hôte (jeton), renvoie uniquement l'URL d'extrait de la
+// manche suivante, sans titre, artiste ni identifiant de titre.
+apiRouter.post('/rooms/:code/preload-next', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const room = await getRoom(code);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (room.hostTokenHash && !isRoomHost(req, room)) {
+      return res.status(403).json({ error: "Seul l'hôte peut précharger l'audio." });
+    }
+    if (!isMusicalGameType(room.gameType)) return res.json({ round: null, preview: null });
+    const baseRound = room.phase === 'interlude' ? (room.interludeRound ?? room.currentQ) : room.currentQ;
+    const nextRound = room.phase === 'lobby' ? room.currentQ : baseRound + 1;
+    if (!['lobby', 'reveal', 'interlude'].includes(room.phase) || nextRound >= room.questions.length) {
+      return res.json({ round: null, preview: null });
+    }
+    const url = room.questions[nextRound]?.url || '';
+    const trackId = url.match(/track\/(\d+)/)?.[1];
+    if (!trackId) return res.json({ round: nextRound, preview: null });
+    const preview = await fetchDeezerPreview(trackId);
+    res.json({ round: nextRound, preview });
+  } catch (err) {
+    console.error('[AUDIO] preload-next error:', err);
+    res.status(500).json({ error: 'Préchargement impossible' });
+  }
+});
+
+// Signal de l'hôte : l'audio de la manche joue réellement. Le serveur
+// décale le départ du compteur à cet instant, une fois par manche.
+apiRouter.post('/rooms/:code/audio-started', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut signaler la lecture." });
+    }
+    const round = Number.isInteger(req.body?.round) ? req.body.round : -1;
+    let applied = false;
+    const updated = await updateRoom(code, (room) => {
+      const now = Date.now();
+      const prevEffectiveStart = effectiveMusicStartedAt(room, now);
+      applied = applyAudioStarted(room, round, now);
+      // Deadline personnelle du joker temps décalée comme le compteur.
+      if (applied && room.musicStartedAt) shiftTimeBonuses(room, room.musicStartedAt - prevEffectiveStart);
+      return room;
+    });
+    if (updated && applied) broadcastToRoom(code, 'room:update', updated);
+    res.json({ applied });
+  } catch (err) {
+    console.error('[AUDIO] audio-started error:', err);
+    res.status(500).json({ error: 'Signal de lecture impossible' });
+  }
+});
+
+// Commentaire d'interlude : verrou de génération puis publication.
+// Un seul onglet hôte génère (claim), premier commentaire publié gagne.
+apiRouter.post('/rooms/:code/interlude-comment', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut générer le commentaire." });
+    }
+    const body = req.body || {};
+    const round = Number.isInteger(body.round) ? body.round : -1;
+    const claimId = typeof body.claimId === 'string' ? body.claimId.slice(0, 64) : '';
+    if (round < 0 || !claimId) return res.status(400).json({ error: 'Requête invalide.' });
+    let granted = false;
+    const updated = await updateRoom(code, (room) => {
+      granted = body.action === 'publish'
+        ? publishInterludeComment(room, round, claimId, String(body.comment || '').slice(0, 500), String(body.emoji || '🎤').slice(0, 8))
+        : claimInterludeComment(room, round, claimId);
+      return room;
+    });
+    if (updated && granted) broadcastToRoom(code, 'room:update', updated);
+    res.json({ granted });
+  } catch (err) {
+    res.status(500).json({ error: 'Interlude comment failed' });
+  }
+});
+
+// ── Commentaires de partie : le serveur décide IA ou banque ──
+// Règle de Xavier : seul l'administrateur génère des réponses grâce à
+// l'IA. Hôte connecté en admin (jeton d'hôte + compte admin) et réglage
+// « Commentaires IA (admin) » activé : génération IA comme avant
+// (Studio IA, secours banque si échec). Sinon — hôte non-admin, invité,
+// admin simple joueur, ou réglage désactivé — banque préenregistrée,
+// aucun appel IA.
+function hasHostToken(req: AuthedRequest, room: Room): boolean {
+  const hostToken = String(req.headers['x-host-token'] || '');
+  return !!hostToken && !!room.hostTokenHash &&
+    safeEqualString(hashHostToken(hostToken), room.hostTokenHash);
+}
+
+function parseAiJsonServer(text: string): any {
+  let clean = (text || '').trim();
+  if (clean.startsWith('`')) clean = clean.slice(clean.indexOf('\n') + 1);
+  const fenceEnd = clean.lastIndexOf('`');
+  if (fenceEnd > 0 && clean.slice(fenceEnd - 2, fenceEnd + 1) === '```') {
+    clean = clean.slice(0, fenceEnd - 2).trim();
+  }
+  const start = clean.indexOf('{');
+  const end = clean.lastIndexOf('}');
+  if (start > -1 && end > start) clean = clean.slice(start, end + 1);
+  return JSON.parse(clean);
+}
+
+async function callCommentAi(
+  choice: { provider: 'claude' | 'gemini'; model: string },
+  built: { system: string; prompt: string },
+  usage: 'interlude' | 'finalScores',
+  validate: (data: any) => boolean
+): Promise<any | null> {
+  const attempt = async (c: { provider: 'claude' | 'gemini'; model: string }) => {
+    const result = await callAiProvider({
+      provider: c.provider,
+      model: c.model,
+      system: built.system,
+      prompt: built.prompt,
+      maxTokens: 1000,
+      temperature: 1,
+      usage,
+    });
+    const parsed = parseAiJsonServer(result.text);
+    if (!validate(parsed)) throw new Error('Réponse IA inattendue');
+    return parsed;
+  };
+  try {
+    return await attempt(choice);
+  } catch {
+    const other = choice.provider === 'claude' ? 'gemini' : 'claude';
+    const fallback = defaultProviderChoice(usage);
+    try {
+      return await attempt(
+        fallback.provider === other
+          ? fallback
+          : { provider: other, model: other === 'claude' ? 'claude-sonnet-4-6' : 'gemini-3.8-flash' }
+      );
+    } catch {
+      return null;
+    }
+  }
+}
+
+apiRouter.post('/rooms/:code/comment', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const room = await getRoom(code);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (room.hostTokenHash && !hasHostToken(req, room)) {
+      return res.status(403).json({ error: "Seul l'hôte peut demander le commentaire." });
+    }
+    const kind = (req.body || {}).kind;
+    if (kind !== 'interlude' && kind !== 'final') {
+      return res.status(400).json({ error: 'Type de commentaire invalide.' });
+    }
+
+    const players = Object.values(room.players || {});
+    const sorted = [...players].sort((a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0));
+    const leader = sorted[0];
+    const loser = sorted[sorted.length - 1];
+    const full = await getAppConfig();
+    const studio = isStudioGameType(room.gameType)
+      ? normalizeStudioConfig(room.gameType, full.prompts?.[room.gameType])
+      : null;
+    const style = studio?.settings.comments.style || 'drole';
+    const aiAllowed =
+      !!req.auth?.isAdmin &&
+      hasHostToken(req, room) &&
+      full.config?.commentMode !== 'bank' &&
+      !!studio;
+    const bank = loadCommentBank(DATA_DIR);
+    const used = new Set(room.usedCommentKeys || []);
+    const pick = (situation: CommentSituation, vars: Record<string, string | number>) => {
+      const picked = pickBankComment(style, situation, vars, used, Math.random, bank);
+      used.add(picked.key);
+      return picked;
+    };
+    const baseVars = {
+      leader: leader?.name || '',
+      loser: loser?.name || '',
+      winner: leader?.name || '',
+    };
+
+    if (kind === 'interlude') {
+      const round = Number.isInteger((req.body || {}).round)
+        ? (req.body as any).round
+        : room.interludeRound ?? room.currentQ;
+      if (room.interludeComment?.comment && room.interludeComment.round === round) {
+        return res.json({
+          source: 'existing',
+          comment: room.interludeComment.comment,
+          emoji: room.interludeComment.emoji || '🎤',
+        });
+      }
+      const claimId = crypto.randomBytes(8).toString('hex');
+      let granted = false;
+      await updateRoom(code, (r) => {
+        granted = claimInterludeComment(r, round, claimId);
+        return r;
+      });
+      if (!granted) {
+        const fresh = await getRoom(code);
+        return res.json({
+          source: 'existing',
+          comment: fresh?.interludeComment?.comment || '',
+          emoji: fresh?.interludeComment?.emoji || '🎤',
+        });
+      }
+      const ctx = buildInterludeContext(room, round);
+      let comment = '';
+      let emoji = ctx.fallbackEmoji;
+      let source: 'ai' | 'bank' = 'bank';
+      if (aiAllowed && studio && isStudioGameType(room.gameType)) {
+        const built = buildCommentPrompt(room.gameType, 'interlude', studio, {
+          seed: Math.random().toString(36).slice(2, 6),
+          round: round + 1,
+          answer: ctx.answerLabel,
+          correct: ctx.answeredCorrectly.length,
+          total: players.length,
+          found: ctx.answeredCorrectly.join(', ') || 'absolument personne 💀',
+          scores: sorted.map((p) => `${p.name} ${room.scores?.[p.id] || 0}pts`).join(' | '),
+          leader: leader?.name || '?',
+          loser: loser?.name || '?',
+          announcements: ctx.announcements,
+          suspense: ctx.suspense,
+          context: ctx.context,
+        });
+        const ai = await callCommentAi(
+          studio.settings.providers.interlude,
+          built,
+          'interlude',
+          (d) => typeof d?.comment === 'string' && !!d.comment.trim()
+        );
+        if (ai?.comment) {
+          comment = String(ai.comment).slice(0, 500);
+          emoji = String(ai.emoji || '🎤').slice(0, 8);
+          source = 'ai';
+        }
+      }
+      if (!comment) {
+        const announcements = (room.bingo?.announcements || []).filter((a) => a.round === round);
+        const top = announcements[announcements.length - 1];
+        let situation: CommentSituation;
+        let name = ctx.answeredCorrectly[0] || leader?.name || '';
+        if (top && (top.kind === 'quine' || top.kind === 'double' || top.kind === 'carton')) {
+          situation = top.kind;
+          name = room.players?.[top.playerId]?.name || name;
+        } else if (ctx.answeredCorrectly.length) {
+          situation = 'correct';
+        } else {
+          const anyAnswer =
+            Object.keys(room.answers?.[round] || {}).length > 0 ||
+            Object.keys(room.bingo?.attempts?.[String(round)] || {}).length > 0;
+          situation = anyAnswer ? 'wrong' : 'nobody';
+          name = loser?.name || name;
+        }
+        const picked = pick(situation, {
+          ...baseVars,
+          name,
+          answer: ctx.answerLabel,
+          score: room.scores?.[sorted.find((p) => p.name === name)?.id || ''] || 0,
+        });
+        comment = picked.text;
+        emoji = picked.emoji;
+        source = 'bank';
+      }
+      const updated = await updateRoom(code, (r) => {
+        publishInterludeComment(r, round, claimId, comment, emoji);
+        r.usedCommentKeys = Array.from(used).slice(-200);
+        return r;
+      });
+      if (updated) broadcastToRoom(code, 'room:update', updated);
+      return res.json({ source, comment, emoji });
+    }
+
+    // Scores finaux
+    if (room.finalComments?.globalComment) {
+      return res.json({ source: 'existing', ...room.finalComments });
+    }
+    let globalComment = '';
+    let playerComments: Record<string, string> = {};
+    let source: 'ai' | 'bank' = 'bank';
+    if (aiAllowed && studio && isStudioGameType(room.gameType)) {
+      const ranking = sorted.map((p, i) => `${i + 1}. ${p.name} : ${room.scores?.[p.id] || 0} pts`).join('\n');
+      const ecart = sorted.length > 1
+        ? (room.scores?.[sorted[0].id] || 0) - (room.scores?.[sorted[sorted.length - 1].id] || 0)
+        : 0;
+      const built = buildCommentPrompt(room.gameType, 'finalScores', studio, {
+        seed: Math.random().toString(36).slice(2, 6),
+        ranking,
+        ecart,
+        playerIds: '{' + sorted.map((p) => `"${p.id}":"commentaire pour ${p.name}"`).join(',') + '}',
+      });
+      const ai = await callCommentAi(
+        studio.settings.providers.finalScores,
+        built,
+        'finalScores',
+        (d) => typeof d?.globalComment === 'string' && !!d.globalComment.trim()
+      );
+      if (ai?.globalComment) {
+        globalComment = String(ai.globalComment).slice(0, 500);
+        for (const p of sorted) {
+          const c = ai.playerComments?.[p.id];
+          if (typeof c === 'string' && c.trim()) playerComments[p.id] = c.slice(0, 300);
+        }
+        source = 'ai';
+      }
+    }
+    if (!globalComment) {
+      globalComment = pick('final', {
+        ...baseVars,
+        name: leader?.name || '',
+        score: leader ? room.scores?.[leader.id] || 0 : 0,
+      }).text;
+      source = 'bank';
+    }
+    sorted.forEach((p, i) => {
+      if (playerComments[p.id]) return;
+      const situation: CommentSituation =
+        sorted.length > 1 && i === sorted.length - 1 ? 'last' : i <= 2 ? 'podium' : 'final';
+      playerComments[p.id] = pick(situation, {
+        ...baseVars,
+        name: p.name,
+        score: room.scores?.[p.id] || 0,
+      }).text;
+    });
+    const finalComments = { globalComment, playerComments };
+    const updated = await updateRoom(code, (r) => {
+      if (!r.finalComments?.globalComment) r.finalComments = finalComments;
+      r.usedCommentKeys = Array.from(used).slice(-200);
+      return r;
+    });
+    if (updated) broadcastToRoom(code, 'room:update', updated);
+    return res.json({ source, ...finalComments });
+  } catch (err) {
+    res.status(500).json({ error: 'Commentaire de partie impossible' });
+  }
+});
+
+// ── Récompenses de fin de partie, calculées côté serveur ──
+// Le client ne fait que demander ; XP, étoiles, badges et stats sont
+// recalculés depuis les réponses/scores stockés de la partie terminée,
+// une seule fois par partie et par manche de revanche (marqueur interne).
+function levelForXp(xp: number): number {
+  const safeXp = Math.max(0, xp || 0);
+  let lvl = 1;
+  while (lvl < 50 && safeXp >= Math.floor(120 * Math.pow(lvl, 1.65))) lvl++;
+  return lvl;
+}
+
+apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const room = await getRoom(code);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (room.phase !== 'scores') {
+      return res.status(409).json({ error: "La partie n'est pas terminée." });
+    }
+    const uid = req.auth!.uid;
+    const myId = 'u' + uid;
+    const playersList = Object.values(room.players || {});
+    const me = playersList.find((p) => p.id === myId);
+    if (!me || (me.uid && me.uid !== uid)) {
+      return res.status(403).json({ error: "Tu n'as pas joué dans cette partie." });
+    }
+    const marker = `${code}:${room.createdAt || 0}:${room.rematchCount || 0}`;
+    // Double armé : état interne serveur uniquement (jamais le champ
+    // public, qu'un client ne peut de toute façon pas écrire).
+    const doubleArmed = !!room.shopInternal?.players?.[myId]?.doubleArmed;
+    const protectedRound = shieldProtectedRound(room, myId);
+
+    const sorted = [...playersList].sort(
+      (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0)
+    );
+    let earned = 0;
+    let correct = 0;
+    let answered = 0;
+    let fastCount = 0;
+    let currentStreak = 0;
+    let maxStreak = 0;
+    let fastestTime = 99;
+    const nQ = room.questions.length;
+    for (let i = 0; i < nQ; i++) {
+      const a = room.answers?.[i]?.[myId];
+      if (a) {
+        answered++;
+        earned += 5;
+        if (a.time != null && a.time > 0 && a.time < fastestTime) fastestTime = a.time;
+        if (a.choice === room.questions[i].answer) {
+          correct++;
+          currentStreak++;
+          if (currentStreak > maxStreak) maxStreak = currentStreak;
+          const timeTaken = a.time || 0;
+          if (timeTaken > 0 && timeTaken < 3) {
+            fastCount++;
+            earned += 15;
+          } else if (timeTaken > 0 && timeTaken < 5) {
+            earned += 12;
+          } else {
+            earned += 10;
+          }
+        } else if (i === protectedRound) {
+          // Bouclier : série préservée, manche toujours à 0 point et
+          // pas comptée comme bonne réponse.
+          continue;
+        } else {
+          currentStreak = 0;
+        }
+      } else {
+        currentStreak = 0;
+      }
+    }
+    const rank = sorted.findIndex((p) => p.id === myId);
+    if (rank === 0) earned += 50;
+    else if (rank === 1) earned += 30;
+    else if (rank === 2) earned += 20;
+
+    let baseStars = fastCount * 3;
+    if (maxStreak >= 10) baseStars += 40;
+    else if (maxStreak >= 5) baseStars += 20;
+    else if (maxStreak >= 3) baseStars += 8;
+    if (rank === 0) baseStars += 30;
+    else if (rank === 1) baseStars += 20;
+    else if (rank === 2) baseStars += 10;
+    else baseStars += 5;
+
+    // Attribution atomique : marqueur anti-double, étoiles (doublées si
+    // le joker double est armé et encore en inventaire, consommé ici
+    // seulement), stats et badges dans la même mutation verrouillée.
+    // Double clic / reconnexion : le second appel voit le marqueur.
+    const outcome = await mutateUser<{
+      awarded: boolean;
+      earned: number;
+      earnedStars: number;
+      doubleApplied: boolean;
+      newBadges: string[];
+      profile: UserProfile;
+    }>(uid, (stored) => {
+      const user = sanitizeStoredUser(stored as StoredUser);
+      if ((user.awardedGames || []).includes(marker)) {
+        return {
+          result: {
+            awarded: false, earned: 0, earnedStars: 0, doubleApplied: false,
+            newBadges: [], profile: publicUser(user),
+          },
+        };
+      }
+      const inventory = cleanJokerInventory(user.jokers);
+      const doubleApplied = doubleArmed && inventory.double > 0;
+      if (doubleApplied) inventory.double -= 1;
+      const earnedStars = doubleApplied ? baseStars * 2 : baseStars;
+
+      const stats = cleanStats(user.stats);
+      stats.games += 1;
+      stats.correct += correct;
+      stats.answered += answered;
+      stats.best = Math.max(stats.best, room.scores?.[myId] || 0);
+
+      const newXP = (user.xp || 0) + earned;
+      const newStars = (user.stars || 0) + earnedStars;
+      const badges = new Set(user.badges || []);
+      const before = new Set(badges);
+      const parisHour = Number(
+        new Intl.DateTimeFormat('fr-FR', {
+          hour: 'numeric',
+          hour12: false,
+          timeZone: 'Europe/Paris',
+        }).format(new Date())
+      );
+      if (parisHour >= 22 || parisHour < 6) badges.add('night_owl');
+      if (parisHour >= 6 && parisHour < 9) badges.add('early_bird');
+      if (rank === 0) badges.add('victory_1');
+      if (rank >= 0 && rank <= 2) badges.add('podium_3');
+      if (answered > 0 && correct === answered && answered >= 3) badges.add('perfect_game');
+      if (maxStreak >= 3) badges.add('streak_3');
+      if (maxStreak >= 5) badges.add('streak_5');
+      if (maxStreak >= 10) badges.add('streak_10');
+      if (fastestTime > 0 && fastestTime < 2) badges.add('fast_draw');
+      if (fastCount >= 3) badges.add('speed_demon');
+      if ((room.scores?.[myId] || 0) >= 800) badges.add('score_800');
+      if ((room.scores?.[myId] || 0) >= 950) badges.add('score_950');
+      if (stats.games >= 1) badges.add('first_game');
+      if (stats.games >= 10) badges.add('veteran_10');
+      if (stats.games >= 50) badges.add('veteran_50');
+      if (stats.correct >= 50) badges.add('correct_50');
+      if (stats.correct >= 200) badges.add('correct_200');
+      if (newStars >= 50) badges.add('star_collector_50');
+      if (newStars >= 300) badges.add('star_collector_300');
+      if (levelForXp(newXP) >= 10) badges.add('level_10');
+      if (levelForXp(newXP) >= 25) badges.add('level_25');
+
+      user.xp = newXP;
+      user.stars = newStars;
+      user.stats = stats;
+      user.badges = Array.from(badges);
+      user.jokers = inventory;
+      user.awardedGames = [...(user.awardedGames || []), marker].slice(-200);
+      return {
+        next: user as UserProfile,
+        result: {
+          awarded: true,
+          earned,
+          earnedStars,
+          doubleApplied,
+          newBadges: Array.from(badges).filter((b) => !before.has(b)),
+          profile: publicUser(user),
+        },
+      };
+    });
+    if (!outcome) return res.status(404).json({ error: 'User not found' });
+    // Marqueur salle (interne, jamais diffusé) + double désarmé.
+    const marked = await updateRoom(code, (r) => {
+      if (!r.rewardsApplied) r.rewardsApplied = {};
+      r.rewardsApplied[uid] = true;
+      const internal = r.shopInternal?.players?.[myId];
+      if (internal) internal.doubleArmed = false;
+      const player = r.players?.[myId];
+      if (player?.jokerState) player.jokerState = { ...player.jokerState, doubleArmed: false };
+      return r;
+    });
+    if (marked) broadcastToRoom(code, 'room:update', marked);
+    res.json(outcome);
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'attribution des récompenses" });
+  }
+});
+
+// Hôte joueur ou animateur seulement : réglable dans le salon, avant le
+// démarrage. Activer ajoute l'hôte aux joueurs (score, jokers,
+// récompenses comme les autres) ; désactiver le retire. Blind Test
+// uniquement côté interface, le serveur garde la même règle pour tous
+// les jeux musicaux afin de ne pas créer d'état incohérent.
+apiRouter.post('/rooms/:code/host-plays', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut changer ce réglage." });
+    }
+    if (existing.phase !== 'lobby') {
+      return res.status(400).json({ error: 'Réglage modifiable uniquement dans le salon d\'attente.' });
+    }
+    const enabled = req.body?.enabled;
+    if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled requis.' });
+    const equipped = await authEquippedCosmetics(req);
+    const clean = enabled ? cleanPlayerSnapshot(req.body?.player, req.auth?.uid, equipped) : null;
+    if (enabled && (!clean || clean.id !== existing.hostId)) {
+      return res.status(400).json({ error: 'Joueur hôte invalide.' });
+    }
+    const updated = await updateRoom(code, (room) => {
+      room.hostPlays = enabled;
+      if (!room.players) room.players = {};
+      if (enabled && clean) {
+        const previous = room.players[clean.id];
+        room.players[clean.id] = {
+          ...clean,
+          jokerUsed: previous?.jokerUsed ?? clean.jokerUsed ?? null,
+          jokerState: previous?.jokerState || clean.jokerState,
+        };
+        if (isBingoType(room.gameType)) {
+          if (!room.bingo || !room.bingoInternal) initBingoState(room);
+          else ensureBingoGrid(room, clean.id);
+        }
+      } else if (!enabled && room.hostId) {
+        delete room.players[room.hostId];
+        if (room.scores) delete room.scores[room.hostId];
+      }
+      return room;
+    });
+    if (!updated) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', updated);
+    res.json({ ok: true, hostPlays: updated.hostPlays, room: sanitizeRoom(updated) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update host plays' });
   }
 });
 
@@ -499,6 +1964,8 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
         const order = shuffle(q.choices.map((_, i) => i));
         return { ...q, choices: order.map((i) => q.choices[i]), answer: order.indexOf(q.answer) };
       });
+      // Bingo : nouvel ordre de pool, grilles régénérées au démarrage
+      if (isBingoType(room.gameType)) initBingoState(room);
       room.phase = 'lobby';
       room.currentQ = 0;
       room.answers = {};
@@ -508,6 +1975,11 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.interludeComment = null;
       room.finalComments = null;
       room.rematchCount = (room.rematchCount || 0) + 1;
+      // Nouvelle partie : jokers et marqueurs de récompenses remis à zéro
+      // (un double armé non consommé dans la partie précédente le reste
+      // en inventaire, il n'est consommé qu'à l'attribution).
+      resetRoomShopState(room);
+      room.usedCommentKeys = [];
       room.packRecorded = false;
       return room;
     });
@@ -533,8 +2005,12 @@ apiRouter.post('/rooms/:code/host-ping', async (req: AuthedRequest, res: Respons
     if (existing.pausedAt) {
       const updated = await updateRoom(code, (room) => {
         if (room.pausedAt && room.musicStartedAt) {
-          room.musicStartedAt += Date.now() - room.pausedAt;
+          const shift = Date.now() - room.pausedAt;
+          room.musicStartedAt += shift;
+          shiftTimeBonuses(room, shift);
         }
+        // Bingo Original : aucun numéro tiré en l'absence de l'hôte ;
+        // le compte à rebours repart décalé ci-dessus, sans saut.
         room.pausedAt = null;
         room.hostConnected = true;
         return room;
@@ -553,16 +2029,29 @@ apiRouter.post('/rooms/:code/host-ping', async (req: AuthedRequest, res: Respons
   }
 });
 
+// Présence hôte requise pour le défilement automatique Original : le
+// ping arrive toutes les 4 s, au-delà de 8 s sans nouvelle l'hôte est
+// considéré absent et aucun numéro n'est tiré.
+const ORIGINAL_HOST_PRESENT_MS = 8000;
+
 setInterval(async () => {
   const now = Date.now();
   for (const [code, seen] of hostLastSeen.entries()) {
-    if (now - seen < 12000) continue;
     const room = await getRoom(code).catch(() => null);
     if (!room) {
       hostLastSeen.delete(code);
       continue;
     }
-    if (room.phase === 'music' && !room.pausedAt) {
+    // Bingo Original : pause dès l'absence constatée (8 s), pour ne
+    // jamais tirer un nouveau numéro sans l'hôte.
+    // Autres jeux : comportement historique (12 s, manche en cours).
+    const isOriginal = room.gameType === 'bingo_original';
+    const staleMs = isOriginal ? ORIGINAL_HOST_PRESENT_MS : 12000;
+    if (now - seen < staleMs) continue;
+    const pausable = isOriginal
+      ? ['music', 'reveal', 'interlude'].includes(room.phase)
+      : room.phase === 'music';
+    if (pausable && !room.pausedAt) {
       const updated = await updateRoom(code, (r) => {
         r.pausedAt = now;
         r.hostConnected = false;
@@ -571,7 +2060,42 @@ setInterval(async () => {
       if (updated) broadcastToRoom(code, 'room:update', updated);
     }
   }
-}, 4000);
+}, 1000);
+
+// ── Bingo Original : défilement automatique des numéros ──
+// Planificateur serveur unique : toutes les 250 ms, chaque salle
+// Original tire le numéro suivant si la cadence réglée est écoulée, sans
+// révélation ni interlude. La transition se fait sous verrou de salle
+// (updateRoom) : plusieurs onglets hôte ne peuvent pas provoquer de
+// double tirage. Arrêt d'étape, pause manuelle et absence de l'hôte
+// bloquent le défilement.
+let originalAutoTickRunning = false;
+setInterval(async () => {
+  if (originalAutoTickRunning) return;
+  originalAutoTickRunning = true;
+  try {
+    const now = Date.now();
+    // Seules les salles dont l'hôte pingue peuvent défiler : inutile de
+    // relire toutes les salles à chaque tick.
+    const presentCodes = [...hostLastSeen.entries()]
+      .filter(([, seen]) => now - seen < ORIGINAL_HOST_PRESENT_MS)
+      .map(([code]) => code);
+    if (!presentCodes.length) return;
+    for (const code of presentCodes) {
+      const hostPresent = true;
+      let changed = false;
+      const updated = await updateRoom(code, (room) => {
+        changed = advanceOriginalAuto(room, Date.now(), { hostPresent });
+        return changed ? room : null;
+      });
+      if (updated && changed) broadcastToRoom(code, 'room:update', updated);
+    }
+  } catch {
+    // Le prochain tick réessaiera ; ne jamais casser le serveur pour ça.
+  } finally {
+    originalAutoTickRunning = false;
+  }
+}, 250);
 
 apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   try {
@@ -595,30 +2119,61 @@ apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   }
 });
 
-apiRouter.post('/rooms/:code/join', async (req: Request, res: Response) => {
+apiRouter.post('/rooms/:code/join', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
     const player: Player = req.body;
     if (!player || !player.id || typeof player.id !== 'string' || player.id.length > 80) {
       return res.status(400).json({ error: 'Player data with id required' });
     }
-    const clean: Player = {
-      id: player.id,
-      name: String(player.name || 'Joueur').slice(0, 30),
-      avatar: String(player.avatar || 'avatar_rockstar').slice(0, 60),
-      color: player.color ? String(player.color).slice(0, 20) : undefined,
-      photoURL: player.photoURL ? String(player.photoURL).slice(0, 300) : undefined,
-      guest: !!player.guest,
-      lvl: player.lvl ? String(player.lvl).slice(0, 10) : undefined,
-    };
+    // Liaison compte : uniquement si le jeton d'authentification
+    // correspond à l'id joueur ('u' + uid). Un uid client sans jeton
+    // (ou avec le jeton d'un autre) n'obtient ni cosmétiques ni jokers.
+    const isAuthedSelf = !!req.auth && player.id === 'u' + req.auth.uid;
+    if (!isAuthedSelf && player.id.startsWith('u')) {
+      const impersonated = await getUser(player.id.slice(1));
+      if (impersonated) {
+        return res.status(403).json({
+          error: 'Connecte-toi avec ce compte pour rejoindre la partie avec ce joueur.',
+        });
+      }
+    }
+    const equipped = isAuthedSelf ? await authEquippedCosmetics(req) : {};
+    const clean = cleanPlayerSnapshot(player, isAuthedSelf ? req.auth!.uid : undefined, equipped);
+    if (!clean) return res.status(400).json({ error: 'Player data with id required' });
+    let failure: { status: number; error: string } | null = null;
     const room = await updateRoom(code, (r) => {
       if (!r.players) r.players = {};
+      const existing = r.players[clean.id];
+      if (existing?.uid && existing.uid !== clean.uid) {
+        failure = { status: 403, error: 'Ce joueur est lié à un compte connecté.' };
+        return null;
+      }
+      // Reconnexion / rejoin : le joker déjà utilisé reste utilisé,
+      // l'état de la partie n'est pas réinitialisé par un rejoin.
+      if (existing) {
+        clean.jokerUsed = existing.jokerUsed ?? null;
+        clean.jokerState = existing.jokerState;
+        if (!clean.uid && existing.uid) clean.uid = existing.uid;
+      }
       r.players[clean.id] = clean;
+      // Bingo : grille unique générée côté serveur, même en retard
+      if (isBingoType(r.gameType)) {
+        if (!r.bingo || !r.bingoInternal) initBingoState(r);
+        else ensureBingoGrid(r, clean.id);
+      }
       return r;
     });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
-    broadcastToRoom(code, 'player:joined', { player: clean });
+    const { hintEliminated: _hint, ...publicState } = clean.jokerState || {};
+    if (room.phase === 'music' && publicState.shieldRound === room.currentQ) {
+      delete publicState.shieldRound;
+    }
+    broadcastToRoom(code, 'player:joined', {
+      player: { ...clean, jokerState: Object.keys(publicState).length ? publicState : undefined },
+    });
     res.json(sanitizeRoom(room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to join room' });
@@ -642,12 +2197,21 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
         failure = { status: 400, error: 'Utilise les événements arcade.' };
         return null;
       }
+      if (isBingoType(r.gameType)) {
+        failure = { status: 400, error: 'Utilise les taps bingo.' };
+        return null;
+      }
       if (r.phase !== 'music') {
         failure = { status: 409, error: 'La manche est terminée.' };
         return null;
       }
       if (r.pausedAt) {
         failure = { status: 409, error: 'Partie en pause, hôte déconnecté.' };
+        return null;
+      }
+      // Compteur synchronisé sur l'audio audible chez l'hôte
+      if (audioSyncPending(r, Date.now())) {
+        failure = { status: 409, error: 'La musique démarre…' };
         return null;
       }
       if (round !== undefined && Number(round) !== r.currentQ) {
@@ -670,14 +2234,23 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
         return null;
       }
       const now = Date.now();
-      const startedAt = r.musicStartedAt || now;
+      const startedAt = effectiveMusicStartedAt(r, now);
       const elapsed = Math.max(0, (now - startedAt) / 1000);
-      if (elapsed > answerTime(r.gameType) + 2) {
+      // Joker temps : ce joueur peut répondre jusqu'à sa deadline
+      // personnelle (+5 s), même grâce réseau que les autres.
+      const jokerState = r.players[playerId].jokerState;
+      const personalDeadline =
+        jokerState?.timeRound === r.currentQ && jokerState.timeBonusUntil
+          ? Math.max(roundDeadline(r, now), jokerState.timeBonusUntil)
+          : roundDeadline(r, now);
+      if (now > personalDeadline + ANSWER_GRACE_SEC * 1000) {
         failure = { status: 409, error: 'Temps écoulé.' };
         return null;
       }
       points = computePoints(r, playerId, choiceIdx, elapsed);
       r.answers[r.currentQ][playerId] = { choice: choiceIdx, points, time: elapsed, ts: now };
+      // Bouclier de série : première mauvaise réponse protégée.
+      markShieldProtection(r, playerId, r.currentQ, choiceIdx === q.answer);
       if (!r.scores) r.scores = {};
       r.scores[playerId] = (r.scores[playerId] || 0) + points;
       return r;
@@ -685,7 +2258,8 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
     if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
-    res.json({ success: true, points, room: sanitizeRoom(room) });
+    maybeApplyDeferredTransition(code);
+    res.json({ success: true, room: sanitizeRoom(room) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record answer' });
   }
@@ -723,6 +2297,273 @@ apiRouter.post('/rooms/:code/arcade-event', async (req: Request, res: Response) 
   }
 });
 
+// Tap bingo : le client n'envoie que la case (ou null = pas sur ma grille).
+// Musical : une tentative par manche, points à la révélation. Original :
+// tamponnage immédiat de tout numéro déjà sorti, sans limite de clics.
+apiRouter.post('/rooms/:code/bingo-tap', async (req: Request, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const { playerId, round, cellId } = req.body || {};
+    if (!playerId || typeof playerId !== 'string' || (cellId !== null && typeof cellId !== 'string')) {
+      return res.status(400).json({ error: 'playerId et cellId requis' });
+    }
+    let failure: { status: number; error: string } | null = null;
+    let tapResult: { stamped?: boolean; points?: number; reason?: string } = {};
+    const room = await updateRoom(code, (r) => {
+      // Original : le rattrapage ignore la manche du clic, seul compte
+      // que le numéro soit déjà sorti au moment de la validation serveur.
+      if (r.gameType !== 'bingo_original' && round !== undefined && Number(round) !== r.currentQ) {
+        failure = { status: 409, error: 'Mauvaise manche.' };
+        return null;
+      }
+      const result = recordBingoTap(r, playerId, cellId, Date.now());
+      if ('error' in result) {
+        failure = result;
+        return null;
+      }
+      tapResult = result;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', room);
+    maybeApplyDeferredTransition(code);
+    res.json({ success: true, ...tapResult });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to record bingo tap' });
+  }
+});
+
+// Défi flash (Bingo Défi) : bonus validé par l'hôte uniquement.
+apiRouter.post('/rooms/:code/bingo-challenge', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut valider un défi flash." });
+    }
+    const { playerId } = req.body || {};
+    if (!playerId || typeof playerId !== 'string') {
+      return res.status(400).json({ error: 'playerId requis' });
+    }
+    let failure: { status: number; error: string } | null = null;
+    let gained = 0;
+    const room = await updateRoom(code, (r) => {
+      const result = awardBingoChallenge(r, playerId, Date.now());
+      if ('error' in result) {
+        failure = result;
+        return null;
+      }
+      gained = result.points;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', room);
+    res.json({ success: true, points: gained });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to award bingo challenge' });
+  }
+});
+
+// ── Jokers en partie ──
+// Compte requis, joueur lié à ce compte, inventaire vérifié et consommé
+// côté serveur (sauf double : armé sans consommer, consommé à
+// l'attribution des étoiles). Un seul joker par partie, double clic et
+// reconnexion idempotents : la réclamation se fait sous verrou de salle.
+apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const { playerId, jokerId } = req.body || {};
+    if (!playerId || typeof playerId !== 'string' || !isJokerId(jokerId)) {
+      return res.status(400).json({ error: 'playerId et jokerId requis.' });
+    }
+    const uid = req.auth!.uid;
+    if (playerId !== 'u' + uid) {
+      return res.status(403).json({
+        error: 'Les jokers sont réservés aux joueurs connectés, pour leur propre joueur.',
+      });
+    }
+    // Pré-contrôles salle avant inventaire : messages clairs (jokers
+    // désactivés, déjà utilisé, Bingo Original) même sans stock.
+    const roomBefore = await getRoom(code);
+    if (!roomBefore) return res.status(404).json({ error: 'Room not found' });
+    const playerBefore = roomBefore.players?.[playerId];
+    if (!playerBefore || (playerBefore.uid && playerBefore.uid !== uid)) {
+      return res.status(403).json({ error: "Tu n'es pas dans cette salle." });
+    }
+    if (roomBefore.jokersEnabled === false) {
+      return res.status(409).json({ error: 'Les jokers sont désactivés pour cette partie.' });
+    }
+    if (playerBefore.jokerUsed) {
+      return res.status(409).json({ error: 'Un seul joker par partie : tu as déjà utilisé le tien.' });
+    }
+    if (roomBefore.gameType === 'bingo_original' && jokerId !== 'double') {
+      return res.status(400).json({
+        error: 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
+      });
+    }
+    const existingUser = (await getUser(uid)) as StoredUser | null;
+    if (!existingUser) return res.status(404).json({ error: 'User not found' });
+    const profileBefore = sanitizeStoredUser(existingUser);
+    if ((profileBefore.jokers?.[jokerId] || 0) <= 0) {
+      return res.status(409).json({ error: "Tu n'as pas ce joker en stock. Achète-le en boutique !" });
+    }
+
+    const claimId = crypto.randomBytes(8).toString('hex');
+    let failure: { status: number; error: string } | null = null;
+    let activation: { hintEliminated?: number; timeBonusUntil?: number } = {};
+    let snapshot: { jokerUsed: unknown; jokerState: unknown; internal: unknown } | null = null;
+    const room = await updateRoom(code, (r) => {
+      const player = r.players?.[playerId];
+      if (!player) {
+        failure = { status: 403, error: "Tu n'es pas dans cette salle." };
+        return null;
+      }
+      if (player.uid && player.uid !== uid) {
+        failure = { status: 403, error: 'Ce joueur est lié à un autre compte.' };
+        return null;
+      }
+      snapshot = JSON.parse(
+        JSON.stringify({
+          jokerUsed: player.jokerUsed ?? null,
+          jokerState: player.jokerState ?? null,
+          internal: r.shopInternal?.players?.[playerId] ?? null,
+        })
+      );
+      // Salle héritée sans liaison : le jeton prouve le compte, on lie.
+      if (!player.uid) {
+        player.uid = uid;
+        player.guest = false;
+        player.cosmetics = { ...(profileBefore.equippedCosmetics || {}) };
+      }
+      const result = activateJoker(r, playerId, jokerId, Date.now(), claimId);
+      if ('error' in result) {
+        failure = result;
+        return null;
+      }
+      activation = result;
+      if (!r.shopInternal) r.shopInternal = { players: {} };
+      if (!r.shopInternal.players[playerId]) r.shopInternal.players[playerId] = {};
+      r.shopInternal.players[playerId].uid = uid;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+
+    // Consommation immédiate, sauf double (consommé à l'attribution).
+    let profile = publicUser(profileBefore);
+    if (jokerId !== 'double') {
+      const consumed = await mutateUser<{ ok: boolean; profile?: UserProfile }>(uid, (stored) => {
+        const user = sanitizeStoredUser(stored as StoredUser);
+        const inventory = cleanJokerInventory(user.jokers);
+        if (inventory[jokerId] <= 0) return { result: { ok: false } };
+        inventory[jokerId] -= 1;
+        user.jokers = inventory;
+        return { next: user as UserProfile, result: { ok: true, profile: publicUser(user) } };
+      });
+      if (!consumed?.ok) {
+        // Inventaire épuisé entre-temps (autre partie simultanée) :
+        // annuler la réclamation dans cette salle.
+        await updateRoom(code, (r) => {
+          const internal = r.shopInternal?.players?.[playerId];
+          if (internal?.claimId !== claimId || !snapshot) return null;
+          const player = r.players?.[playerId];
+          if (player) {
+            player.jokerUsed = snapshot.jokerUsed as Player['jokerUsed'];
+            player.jokerState = (snapshot.jokerState as Player['jokerState']) || undefined;
+          }
+          if (snapshot.internal) r.shopInternal!.players[playerId] = snapshot.internal as any;
+          else delete r.shopInternal!.players[playerId];
+          return r;
+        });
+        return res.status(409).json({ error: "Tu n'as plus ce joker en stock." });
+      }
+      profile = consumed.profile!;
+    }
+
+    broadcastToRoom(code, 'room:update', room);
+    res.json({
+      ok: true,
+      jokerId,
+      ...(activation.hintEliminated !== undefined
+        ? { hintEliminated: activation.hintEliminated }
+        : {}),
+      ...(activation.timeBonusUntil !== undefined
+        ? { timeBonusUntil: activation.timeBonusUntil }
+        : {}),
+      jokers: profile.jokers,
+      profile,
+      room: sanitizeRoom(room),
+    });
+  } catch (err) {
+    res.status(500).json({ error: "Échec de l'utilisation du joker" });
+  }
+});
+
+// État privé de reconnexion : uniquement pour le joueur connecté,
+// indice de la manche courante inclus (jamais diffusé aux autres).
+apiRouter.get('/rooms/:code/my-joker-state', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : '';
+    const uid = req.auth!.uid;
+    if (!playerId || playerId !== 'u' + uid) {
+      return res.status(403).json({ error: 'État de joker réservé à ton propre joueur connecté.' });
+    }
+    const room = await getRoom(code);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    const player = room.players?.[playerId];
+    if (!player || (player.uid && player.uid !== uid)) {
+      return res.status(403).json({ error: "Tu n'es pas dans cette salle." });
+    }
+    const existingUser = (await getUser(uid)) as StoredUser | null;
+    if (!existingUser) return res.status(404).json({ error: 'User not found' });
+    const profile = publicUser(existingUser);
+    res.json({
+      ok: true,
+      playerId,
+      ...privateJokerState(room, playerId),
+      jokers: profile.jokers,
+      profile,
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Échec de récupération du joker' });
+  }
+});
+
+// Réglage hôte des jokers : salon d'attente uniquement, jeton d'hôte.
+apiRouter.post('/rooms/:code/jokers-enabled', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut régler les jokers." });
+    }
+    const enabled = (req.body || {}).enabled;
+    if (typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'enabled (booléen) requis.' });
+    }
+    let failure: { status: number; error: string } | null = null;
+    const room = await updateRoom(code, (r) => {
+      if (r.phase !== 'lobby') {
+        failure = { status: 409, error: 'Les jokers se règlent dans le salon d’attente, avant le départ.' };
+        return null;
+      }
+      r.jokersEnabled = enabled;
+      return r;
+    });
+    if (failure) return res.status(failure.status).json({ error: failure.error });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    broadcastToRoom(code, 'room:update', room);
+    res.json({ ok: true, jokersEnabled: room.jokersEnabled !== false, room: sanitizeRoom(room) });
+  } catch (err) {
+    res.status(500).json({ error: 'Échec du réglage des jokers' });
+  }
+});
+
 apiRouter.post('/rooms/:code/sfx', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
@@ -748,14 +2589,259 @@ apiRouter.get('/rooms/:code/stream', async (req: Request, res: Response) => {
   req.on('close', cleanup);
 });
 
-// ── SAVED GAMES ──
-// Réservées aux comptes connectés : chaque partie appartient à son créateur.
-apiRouter.get('/saved', requireAuth, async (req: AuthedRequest, res: Response) => {
+// ── CATÉGORIES DE PLAYLISTS ──
+// Joueur : catégories + compteurs uniquement. Admin : CRUD complet.
+
+// ── Écran TV persistant ──
+// La TV s'appaire une fois à la présence secrète de l'appareil hôte,
+// puis suit automatiquement sa salle courante. Token TV lecture seule :
+// il ne sert qu'à résoudre et lire la salle, jamais à jouer ou piloter.
+function tvPresenceKey(presenceSecret: unknown): string | null {
+  if (typeof presenceSecret !== 'string' || presenceSecret.length < 24 || presenceSecret.length > 256) {
+    return null;
+  }
+  return crypto.createHash('sha256').update(`piza-house:tv-presence:${presenceSecret}`).digest('hex');
+}
+
+async function mutateTv<T>(fn: (state: ReturnType<typeof normalizeTvPairingState>) => { state: ReturnType<typeof normalizeTvPairingState>; result: T }): Promise<T> {
+  const result = await mutateTvState((raw) => {
+    const outcome = fn(normalizeTvPairingState(raw));
+    raw.pairings = outcome.state.pairings;
+    raw.sessions = outcome.state.sessions;
+    raw.hostPresence = outcome.state.hostPresence;
+    return outcome.result;
+  });
+  return result as T;
+}
+
+apiRouter.post('/tv/pairings', async (req: Request, res: Response) => {
   try {
+    if (!rateLimit(`tv-pairing-create:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de demandes d’appairage TV. Réessaie plus tard.' });
+    }
+    const created = await mutateTv((state) => {
+      const result = createTvPairing(state);
+      return {
+        state: result.state,
+        result: {
+          pairingId: result.pairingId,
+          pairingSecret: result.secret,
+          code: result.code,
+          expiresAt: result.expiresAt,
+        },
+      };
+    });
+    res.json(created);
+  } catch {
+    res.status(500).json({ error: 'Appairage TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/tv/pairings/:id/status', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`tv-pairing-status:${clientIp(req)}`, 240, 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de requêtes TV.' });
+    }
+    const pairingId = getParam(req.params.id);
+    const secret = String(req.headers['x-tv-pairing-secret'] || '');
+    const outcome = await mutateTv((state) => {
+      const result = collectTvToken(state, pairingId, secret);
+      return { state: result.state, result };
+    });
+    if (outcome.ok) {
+      return res.json({ status: 'paired', token: outcome.token, expiresAt: outcome.expiresAt });
+    }
+    if ((outcome as any).reason === 'not-claimed') return res.json({ status: 'waiting' });
+    return res.status((outcome as any).reason === 'invalid-secret' ? 403 : 410).json({
+      status: (outcome as any).reason,
+      error: 'Appairage TV expiré ou invalide.',
+    });
+  } catch {
+    res.status(500).json({ error: 'Appairage TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/tv/pairings/claim', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`tv-pairing-claim:${clientIp(req)}`, 30, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de tentatives d’appairage TV. Réessaie plus tard.' });
+    }
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+    const pairingId = typeof req.body?.pairingId === 'string' ? req.body.pairingId : '';
+    if (!presenceKey || (!code && !pairingId)) {
+      return res.status(400).json({ error: 'Code d’appairage TV requis.' });
+    }
+    const outcome = await mutateTv((state) => {
+      const result = code ? claimTvPairing(state, code, presenceKey) : claimTvPairingById(state, pairingId, presenceKey);
+      return { state: result.state, result };
+    });
+    if (!outcome.ok || (pairingId && outcome.pairingId !== pairingId)) {
+      return res.status(404).json({ error: 'Code TV introuvable, expiré ou déjà utilisé.' });
+    }
+    res.json({ ok: true, expiresAt: outcome.expiresAt });
+  } catch {
+    res.status(500).json({ error: 'Appairage TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/tv/auto-pair', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`tv-auto-pair:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de demandes d’appairage TV.' });
+    }
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const paired = await mutateTv((state) => {
+      const result = autoPairTvFromPresence(state, presenceKey);
+      return {
+        state: result.state,
+        result: { token: result.token, expiresAt: result.expiresAt },
+      };
+    });
+    res.json(paired);
+  } catch {
+    res.status(500).json({ error: 'Appairage TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/tv/host-presence', async (req: AuthedRequest, res: Response) => {
+  try {
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const roomCode = typeof req.body?.roomCode === 'string' && req.body.roomCode.trim()
+      ? req.body.roomCode.trim().toUpperCase()
+      : null;
+    if (roomCode) {
+      const room = await getRoom(roomCode);
+      if (!room) return res.status(404).json({ error: 'Room not found' });
+      if (room.hostTokenHash && !isRoomHost(req, room)) {
+        return res.status(403).json({ error: "Seul l'hôte peut publier sa partie sur la TV." });
+      }
+    }
+    await mutateTv((state) => {
+      const result = updateTvHostPresence(state, presenceKey, roomCode);
+      return { state: result.state, result: true };
+    });
+    res.json({ ok: true, roomCode });
+  } catch {
+    res.status(500).json({ error: 'Présence TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/tv/state', async (req: Request, res: Response) => {
+  try {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+    if (!token) return res.status(401).json({ error: 'Écran TV non appairé.' });
+    const resolved = await mutateTv((state) => ({
+      state,
+      result: resolveTvState(state, token),
+    }));
+    if (!resolved) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
+    const room = resolved.roomCode ? await getRoom(resolved.roomCode) : null;
+    res.json({
+      roomCode: room ? resolved.roomCode : null,
+      room: room ? sanitizeRoom(room) : null,
+      expiresAt: resolved.sessionExpiresAt,
+    });
+  } catch {
+    res.status(500).json({ error: 'État TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/tv/revoke', async (req: Request, res: Response) => {
+  try {
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const revoked = await mutateTv((state) => {
+      const result = revokeTvSessionsForPresence(state, presenceKey);
+      return {
+        state: result.state,
+        result: {
+          revokedSessions: result.revokedSessions,
+          revokedPairings: result.revokedPairings,
+        },
+      };
+    });
+    res.json({ ok: true, ...revoked });
+  } catch {
+    res.status(500).json({ error: 'Révocation TV impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/playlist-categories', async (req: Request, res: Response) => {
+  try {
+    const gameType = typeof req.query.gameType === 'string' ? req.query.gameType : '';
+    if (!isPlaylistGameType(gameType)) return res.status(400).json({ error: 'Jeu musical invalide.' });
+    const state = await ensurePlaylistCategoriesMigrated();
+    const packs = Object.values(await getAllSavedGames());
+    const categories = categoryCounts(state.categories.filter((c) => c.gameType === gameType), packs)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    res.json(categories);
+  } catch { res.status(500).json({ error: 'Failed to fetch categories' }); }
+});
+
+apiRouter.post('/playlist-categories', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const gameType = String(req.body?.gameType || '');
+  const name = String(req.body?.name || '').trim().slice(0, 60);
+  if (!isPlaylistGameType(gameType) || !name) return res.status(400).json({ error: 'Jeu et nom de catégorie requis.' });
+  const now = Date.now();
+  const category = await mutatePlaylistCategoryState((state) => {
+    const cat = { id: `${gameType}:cat-${now}-${crypto.randomBytes(3).toString('hex')}`, gameType, name, emoji: String(req.body?.emoji || '🎵').slice(0, 4), sortOrder: state.categories.filter((c) => c.gameType === gameType).length, createdAt: now, updatedAt: now };
+    state.categories.push(cat);
+    return cat;
+  });
+  res.json(category);
+});
+
+apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const id = getParam(req.params.id);
+  const name = String(req.body?.name || '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'Nom requis.' });
+  const category = await mutatePlaylistCategoryState((state) => {
+    const cat = state.categories.find((c) => c.id === id);
+    if (!cat) return null;
+    cat.name = name;
+    if (req.body?.emoji) cat.emoji = String(req.body.emoji).slice(0, 4);
+    if (Number.isInteger(req.body?.sortOrder)) cat.sortOrder = req.body.sortOrder;
+    cat.updatedAt = Date.now();
+    return cat;
+  });
+  if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
+  res.json(category);
+});
+
+apiRouter.delete('/playlist-categories/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const id = getParam(req.params.id);
+  await ensurePlaylistCategoriesMigrated();
+  const packs = Object.values(await getAllSavedGames());
+  if (packs.some((p) => p.categoryId === id)) return res.status(400).json({ error: 'Catégorie non vide : déplace ou supprime ses playlists d\'abord.' });
+  const done = await mutatePlaylistCategoryState((state) => {
+    const before = state.categories.length;
+    state.categories = state.categories.filter((c) => c.id !== id);
+    return state.categories.length !== before ? true : null;
+  });
+  if (!done) return res.status(404).json({ error: 'Catégorie introuvable.' });
+  res.json({ success: true });
+});
+
+// ── SAVED GAMES ──
+// Bibliothèque réservée à l'admin : création/modification/suppression et
+// liste complète. Le joueur passe par les catégories et le tirage serveur.
+apiRouter.get('/saved', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    // Dossier de playlists d'un seul jeu : gameType obligatoire et valide.
+    // Sans dossier valide, on ne renvoie rien (pas de bibliothèque globale).
+    const folder = typeof req.query.gameType === 'string' ? req.query.gameType : '';
+    if (!isPlaylistGameType(folder)) {
+      return res.status(400).json({
+        error: 'Dossier de playlists invalide. Précise le jeu : blindtest, bingo_classique, bingo_express ou bingo_defi.',
+      });
+    }
     const saved = await getAllSavedGames();
-    const list = Object.values(saved).filter(
-      (g) => req.auth!.isAdmin || g.ownerUid === req.auth!.uid
-    );
+    await ensurePlaylistCategoriesMigrated();
+    const list = packsForFolder(Object.values(await getAllSavedGames()), folder, req.auth!.uid, true);
     res.json(list);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch saved games' });
@@ -764,9 +2850,15 @@ apiRouter.get('/saved', requireAuth, async (req: AuthedRequest, res: Response) =
 
 function sanitizePack(input: any, existing?: SavedGame): SavedGame | null {
   if (!input || typeof input.id !== 'string' || !input.id || input.id.length > 80) return null;
-  const gameType = normalizeGameType(input.gameType);
-  if (gameType !== 'blindtest' && gameType !== 'quiz') return null;
-  const rawQuestions = Array.isArray(input.questions) ? input.questions.slice(0, 50) : [];
+  // Dossiers valides uniquement : blindtest, bingo_classique, bingo_express,
+  // bingo_defi. Bingo Original (numéros) et les anciens types n'ont pas de
+  // dossier ; normalizeGameType ne doit pas transformer une valeur invalide
+  // en dossier par défaut.
+  if (!isPlaylistGameType(input.gameType)) return null;
+  const gameType = input.gameType;
+  // Mise à jour d'un pack existant : il ne peut pas changer de dossier.
+  if (existing && existing.gameType !== gameType) return null;
+  const rawQuestions = Array.isArray(input.questions) ? input.questions.slice(0, 80) : [];
   const questions = [];
   for (const q of rawQuestions) {
     if (!q || !Array.isArray(q.choices) || q.choices.length < 2 || q.choices.length > 6 ||
@@ -785,6 +2877,7 @@ function sanitizePack(input: any, existing?: SavedGame): SavedGame | null {
     ownerUid: existing?.ownerUid,
     title: String(input.title || 'Pack sans titre').slice(0, 80),
     gameType,
+    categoryId: typeof input.categoryId === 'string' ? input.categoryId : existing?.categoryId,
     count: questions.length,
     savedAt: existing?.savedAt || Number(input.savedAt) || Date.now(),
     questions,
@@ -800,16 +2893,16 @@ function sanitizePack(input: any, existing?: SavedGame): SavedGame | null {
   };
 }
 
-apiRouter.post('/saved', requireAuth, async (req: AuthedRequest, res: Response) => {
+apiRouter.post('/saved', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const game = req.body;
     if (!game || !game.id) return res.status(400).json({ error: 'Invalid game data' });
     const existing = (await getAllSavedGames())[game.id];
-    if (existing && existing.ownerUid && existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
-      return res.status(403).json({ error: "Cette partie appartient à un autre joueur." });
-    }
     const toSave = sanitizePack(game, existing);
-    if (!toSave) return res.status(400).json({ error: 'Pack invalide (blind test ou quiz, questions complètes).' });
+    if (!toSave) return res.status(400).json({ error: 'Playlist invalide (dossier du jeu et questions complètes requis).' });
+    const state = await ensurePlaylistCategoriesMigrated();
+    const category = state.categories.find((c) => c.id === toSave.categoryId && c.gameType === toSave.gameType);
+    if (!category) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
     toSave.ownerUid = existing?.ownerUid || req.auth!.uid;
     const saved = await saveSavedGame(game.id, toSave);
     res.json(saved);
@@ -819,17 +2912,23 @@ apiRouter.post('/saved', requireAuth, async (req: AuthedRequest, res: Response) 
 });
 
 // Renommer un pack
-apiRouter.put('/saved/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+apiRouter.put('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const id = getParam(req.params.id);
     const existing = (await getAllSavedGames())[id];
     if (!existing) return res.status(404).json({ error: 'Pack introuvable.' });
-    if (existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
-      return res.status(403).json({ error: 'Seul le créateur peut renommer ce pack.' });
+    if (!isPlaylistGameType(existing.gameType)) {
+      return res.status(400).json({ error: 'Cette ancienne playlist n\'appartient à aucun dossier de jeu.' });
     }
-    const title = String(req.body?.title || '').trim().slice(0, 80);
+    const title = String(req.body?.title || existing.title).trim().slice(0, 80);
     if (!title) return res.status(400).json({ error: 'Titre requis.' });
     existing.title = title;
+    if (req.body?.categoryId) {
+      const state = await ensurePlaylistCategoriesMigrated();
+      const category = state.categories.find((c) => c.id === String(req.body.categoryId) && c.gameType === existing.gameType);
+      if (!category) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
+      existing.categoryId = category.id;
+    }
     existing.updatedAt = Date.now();
     res.json(await saveSavedGame(id, existing));
   } catch (err) {
@@ -838,41 +2937,33 @@ apiRouter.put('/saved/:id', requireAuth, async (req: AuthedRequest, res: Respons
 });
 
 // Dupliquer un pack
-apiRouter.post('/saved/:id/duplicate', requireAuth, async (req: AuthedRequest, res: Response) => {
+apiRouter.post('/saved/:id/duplicate', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const id = getParam(req.params.id);
     const existing = (await getAllSavedGames())[id];
     if (!existing) return res.status(404).json({ error: 'Pack introuvable.' });
-    if (existing.ownerUid !== req.auth!.uid && !req.auth!.isAdmin) {
-      return res.status(403).json({ error: 'Seul le créateur peut dupliquer ce pack.' });
+    if (!isPlaylistGameType(existing.gameType)) {
+      return res.status(400).json({ error: 'Cette ancienne playlist n\'appartient à aucun dossier de jeu.' });
     }
-    const copy: SavedGame = {
-      ...existing,
-      id: 's' + Date.now() + Math.random().toString(36).slice(2, 7),
-      ownerUid: req.auth!.uid,
-      title: `${existing.title} (copie)`.slice(0, 80),
-      savedAt: Date.now(),
-      updatedAt: Date.now(),
-      plays: 0,
-      bestScore: 0,
-      bestPlayer: '',
-      lastPlayedAt: undefined,
-      questions: (existing.questions || []).map((q) => ({ ...q, choices: [...q.choices] })),
-    };
+    const copy = duplicatePackCopy(
+      existing,
+      's' + Date.now() + Math.random().toString(36).slice(2, 7),
+      req.auth!.uid,
+      Date.now()
+    );
     res.json(await saveSavedGame(copy.id, copy));
   } catch (err) {
     res.status(500).json({ error: 'Failed to duplicate pack' });
   }
 });
 
-apiRouter.delete('/saved/:id', requireAuth, async (req: AuthedRequest, res: Response) => {
+apiRouter.delete('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const id = getParam(req.params.id);
     const existing = (await getAllSavedGames())[id];
     if (!existing) return res.json({ success: false });
-    const isOwner = existing.ownerUid && existing.ownerUid === req.auth!.uid;
-    if (!isOwner && !req.auth!.isAdmin) {
-      return res.status(403).json({ error: "Seul le créateur de cette partie peut la supprimer." });
+    if (!isPlaylistGameType(existing.gameType)) {
+      return res.status(400).json({ error: 'Cette ancienne playlist n\'appartient à aucun dossier de jeu.' });
     }
     const ok = await deleteSavedGame(id);
     res.json({ success: ok });
@@ -930,65 +3021,71 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
   }
 });
 
-// ── CLAUDE / ANTHROPIC AI GENERATION PROXY ──
-// Compte connecté requis, modèle et taille imposés par le serveur.
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-4-6';
-const CLAUDE_MAX_TOKENS = 4000;
+// ── IA : CLAUDE + GEMINI, CHOIX PAR USAGE ──
+// Règle de Xavier : seul l'administrateur peut générer des réponses grâce
+// à l'IA (génération de packs, Studio IA, bouton Tester, statut). Les
+// commentaires de partie passent par /rooms/:code/comment, où le serveur
+// décide IA (hôte admin + réglage activé) ou banque préenregistrée.
+apiRouter.get('/ai/status', requireAdmin, (_req: AuthedRequest, res: Response) => {
+  res.json(aiProviderStatus());
+});
 
-apiRouter.post('/claude', requireAuth, async (req: AuthedRequest, res: Response) => {
+apiRouter.post('/ai', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
-    const apiKey = process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY;
-    if (!apiKey) {
-      return res.status(400).json({
-        error: "Clé ANTHROPIC_API_KEY non configurée. Définissez-la dans votre fichier .env pour activer la génération IA.",
-      });
+    const provider = req.body?.provider;
+    if (provider !== 'claude' && provider !== 'gemini') {
+      return res.status(400).json({ error: 'Fournisseur IA invalide (claude ou gemini).', code: 'invalid' });
     }
-    if (!rateLimit(`claude:${req.auth!.uid}`, 30, 60 * 60 * 1000)) {
+    if (!rateLimit(`ai:${provider}:${req.auth!.uid}`, 30, 60 * 60 * 1000)) {
       return res.status(429).json({
-        error: "Limite de génération IA atteinte pour cette heure. Réessaie plus tard.",
+        error: 'Limite de génération IA atteinte pour cette heure. Réessaie plus tard.',
+        code: 'rate_limit',
       });
     }
-
-    const body = req.body || {};
-    const messages = Array.isArray(body.messages) ? body.messages : null;
-    if (!messages || messages.length === 0 || messages.length > 4) {
-      return res.status(400).json({ error: 'Requête IA invalide.' });
-    }
-    for (const m of messages) {
-      if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string' || m.content.length > 20000) {
-        return res.status(400).json({ error: 'Requête IA invalide.' });
-      }
-    }
-    const system = typeof body.system === 'string' ? body.system.slice(0, 4000) : undefined;
-    const maxTokens = Math.min(
-      Math.max(1, Number(body.max_tokens) || 1000),
-      CLAUDE_MAX_TOKENS
-    );
-    const temperature =
-      typeof body.temperature === 'number' ? Math.min(1, Math.max(0, body.temperature)) : undefined;
-
-    const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: CLAUDE_MODEL,
-        max_tokens: maxTokens,
-        ...(temperature !== undefined ? { temperature } : {}),
-        ...(system ? { system } : {}),
-        messages,
-      }),
-    });
-
-    const data = await upstream.json();
-    return res.status(upstream.status).json(data);
+    const result = await callAiProvider(req.body || {});
+    return res.json(result);
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Échec de la communication avec l'API Anthropic";
-    console.error('[CLAUDE] Generation proxy error:', err);
-    res.status(500).json({ error: message });
+    if (err instanceof AiError) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    console.error('[AI] Generation proxy error');
+    return res.status(500).json({ error: 'Échec de la génération IA.', code: 'upstream' });
+  }
+});
+
+// Compatibilité ancien endpoint Claude, même logique unifiée.
+apiRouter.post('/claude', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    if (!rateLimit(`ai:claude:${req.auth!.uid}`, 30, 60 * 60 * 1000)) {
+      return res.status(429).json({
+        error: 'Limite de génération IA atteinte pour cette heure. Réessaie plus tard.',
+      });
+    }
+    const body = req.body || {};
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const prompt = messages
+      .filter((m: any) => m?.role === 'user' && typeof m.content === 'string')
+      .map((m: any) => m.content)
+      .join('\n');
+    const result = await callAiProvider({
+      provider: 'claude',
+      system: body.system,
+      prompt,
+      maxTokens: body.max_tokens,
+      temperature: body.temperature,
+      usage: body.usage,
+    });
+    return res.json({
+      content: [{ type: 'text', text: result.text }],
+      provider: result.provider,
+      model: result.model,
+    });
+  } catch (err: unknown) {
+    if (err instanceof AiError) {
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    console.error('[AI] Claude compat proxy error');
+    return res.status(500).json({ error: 'Échec de la génération IA.' });
   }
 });
 

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { AppConfig, Room, SavedGame, UserProfile } from '../types';
+import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
+import { defaultCategories, migratePackCategories } from '../lib/categories';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
@@ -10,6 +11,8 @@ const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 const SAVED_FILE = path.join(DATA_DIR, 'saved.json');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const CATEGORIES_FILE = path.join(DATA_DIR, 'playlist-categories.json');
+const TV_FILE = path.join(DATA_DIR, 'tv-sessions.json');
 
 // Mutex par fichier : lecture-modification-écriture sérialisées,
 // pour que des réponses simultanées ne s'écrasent jamais.
@@ -60,11 +63,12 @@ async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
 // Initial default configuration
 const DEFAULT_CONFIG: { config: AppConfig; prompts: Record<string, string> } = {
   config: {
-    timer: 20,
+    timer: 15,
     rounds: 10,
     interludeEnabled: true,
     interludeFreq: 3,
     finalEnabled: true,
+    commentMode: 'ai',
   },
   prompts: {
     interlude: `[SEED:{seed}] Manches jouées: {round}/{totalRounds}. Classement actuel:\n{podium}\n\nDonne un commentaire court, drôle et percutant de 2 phrases maximum pour animer la partie.`,
@@ -92,6 +96,12 @@ export async function initDatabase(): Promise<void> {
   if (!fs.existsSync(CONFIG_FILE)) {
     await atomicWriteJson(CONFIG_FILE, DEFAULT_CONFIG);
   }
+  if (!fs.existsSync(CATEGORIES_FILE)) {
+    await atomicWriteJson(CATEGORIES_FILE, { categories: defaultCategories(), lastDrawn: {} });
+  }
+  if (!fs.existsSync(TV_FILE)) {
+    await atomicWriteJson(TV_FILE, { pairings: {}, sessions: {}, hostPresence: {} });
+  }
   if (!fs.existsSync(STATS_FILE)) {
     await atomicWriteJson(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() });
   }
@@ -109,12 +119,33 @@ export async function getUser(uid: string): Promise<UserProfile | null> {
 }
 
 export async function saveUser(profile: UserProfile): Promise<UserProfile> {
+  // Remplacement complet, pas de fusion : les appelants passent toujours
+  // l'enregistrement entier, et une fusion ressusciterait les champs
+  // arbitraires purgés par la liste blanche du profil.
   const updated = await mutateJson<Record<string, UserProfile>, UserProfile>(USERS_FILE, {}, (users) => {
-    const merged: UserProfile = { ...(users[profile.uid] || {}), ...profile };
-    users[profile.uid] = merged;
-    return merged;
+    users[profile.uid] = profile;
+    return profile;
   });
   return updated as UserProfile;
+}
+
+// Mise à jour atomique d'un utilisateur sous verrou (achats boutique,
+// consommation de joker, récompenses) : fn reçoit l'enregistrement stocké
+// et renvoie { next, result } — next remplace l'enregistrement, son
+// absence laisse le fichier inchangé (refus sans effet). Travailler sur
+// une copie nettoyée, ne pas muter l'objet reçu avant de décider.
+export async function mutateUser<R>(
+  uid: string,
+  fn: (user: UserProfile) => { next?: UserProfile; result: R } | null
+): Promise<R | null> {
+  return mutateJson<Record<string, UserProfile>, R>(USERS_FILE, {}, (users) => {
+    const current = users[uid];
+    if (!current) return null;
+    const outcome = fn(current);
+    if (!outcome) return null;
+    if (outcome.next) users[uid] = outcome.next;
+    return outcome.result;
+  });
 }
 
 export async function deleteUser(uid: string): Promise<boolean> {
@@ -234,3 +265,72 @@ export async function incrementStats(games = 0, answers = 0): Promise<void> {
 }
 
 export { DATA_DIR, UPLOADS_DIR };
+
+
+// Catégories de playlists (admin) + dernier tirage par jeu/catégorie
+export interface PlaylistCategoryState {
+  categories: PlaylistCategory[];
+  lastDrawn: Record<string, string>;
+}
+
+export async function getPlaylistCategoryState(): Promise<PlaylistCategoryState> {
+  const raw = await readJsonFile<any>(CATEGORIES_FILE, null);
+  if (!raw || !Array.isArray(raw.categories) || !raw.categories.length) {
+    const state = { categories: defaultCategories(), lastDrawn: {} };
+    await atomicWriteJson(CATEGORIES_FILE, state);
+    return state;
+  }
+  return { categories: raw.categories, lastDrawn: raw.lastDrawn || {} };
+}
+
+export async function savePlaylistCategoryState(state: PlaylistCategoryState): Promise<PlaylistCategoryState> {
+  await atomicWriteJson(CATEGORIES_FILE, state);
+  return state;
+}
+
+export async function mutatePlaylistCategoryState<R>(fn: (state: PlaylistCategoryState) => R | null): Promise<R | null> {
+  return withFileLock(CATEGORIES_FILE, async () => {
+    const raw = await readJsonFile<any>(CATEGORIES_FILE, null);
+    const state: PlaylistCategoryState = raw && Array.isArray(raw.categories) && raw.categories.length
+      ? { categories: raw.categories, lastDrawn: raw.lastDrawn || {} }
+      : { categories: defaultCategories(), lastDrawn: {} };
+    const result = fn(state);
+    if (result !== null) await writeJsonUnlocked(CATEGORIES_FILE, state);
+    return result;
+  });
+}
+
+// Migration sans perte : catégories par défaut + rangement des playlists
+// existantes. Idempotente, appelée avant les lectures bibliothèque.
+export async function ensurePlaylistCategoriesMigrated(): Promise<PlaylistCategoryState> {
+  const state = await getPlaylistCategoryState();
+  const saved = await getAllSavedGames();
+  const packs = Object.values(saved);
+  const migrated = migratePackCategories(packs, state.categories);
+  const changed = migrated.filter((p, i) => p.categoryId !== packs[i].categoryId);
+  if (changed.length) {
+    await mutateJson<Record<string, SavedGame>, boolean>(SAVED_FILE, {}, (all) => {
+      for (const pack of changed) if (all[pack.id]) all[pack.id] = { ...all[pack.id], categoryId: pack.categoryId };
+      return true;
+    });
+  }
+  return state;
+}
+
+// Écran TV persistant : appairages, sessions lecture seule et présence
+// de l'hôte. Les secrets n'y sont stockés que hashés (voir tvPairing.ts).
+export async function mutateTvState<R>(fn: (state: any) => R | null): Promise<R | null> {
+  return withFileLock(TV_FILE, async () => {
+    const raw = await readJsonFile<any>(TV_FILE, null);
+    const state = raw && typeof raw === 'object'
+      ? {
+          pairings: raw.pairings || {},
+          sessions: raw.sessions || {},
+          hostPresence: raw.hostPresence || {},
+        }
+      : { pairings: {}, sessions: {}, hostPresence: {} };
+    const result = fn(state);
+    if (result !== null) await writeJsonUnlocked(TV_FILE, state);
+    return result;
+  });
+}

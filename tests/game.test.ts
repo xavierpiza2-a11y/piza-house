@@ -8,9 +8,9 @@ function makeRoom(partial: Partial<Room> = {}): Room {
     gameType: 'quiz',
     hostPlays: true,
     questions: [
-      { id: 1, url: '', title: 'Q1', choices: ['A', 'B', 'C', 'D'], answer: 2 },
-      { id: 2, url: '', title: 'Q2', choices: ['A', 'B', 'C', 'D'], answer: 0 },
-      { id: 3, url: '', title: 'Q3', choices: ['A', 'B', 'C', 'D'], answer: 1 },
+      { id: 1, url: 'https://deezer.example/track/1', title: 'Q1', choices: ['A', 'B', 'C', 'D'], answer: 2 },
+      { id: 2, url: 'https://deezer.example/track/2', title: 'Q2', choices: ['A', 'B', 'C', 'D'], answer: 0 },
+      { id: 3, url: 'https://deezer.example/track/3', title: 'Q3', choices: ['A', 'B', 'C', 'D'], answer: 1 },
     ],
     phase: 'music',
     currentQ: 0,
@@ -83,5 +83,27 @@ describe('sanitizeRoomForClient', () => {
   test('masque tout dans le lobby', () => {
     const safe = sanitizeRoomForClient(makeRoom({ phase: 'lobby', currentQ: 0 }));
     expect(safe.questions.every((q) => q.answer === -1)).toBe(true);
+  });
+  test('ne fuit ni titre ni URL ni choix des manches futures', () => {
+    const safe = sanitizeRoomForClient(makeRoom({ phase: 'music', currentQ: 0 }));
+    // Manche courante : jouable (URL + choix), mais titre et réponse masqués
+    expect(safe.questions[0].answer).toBe(-1);
+    expect(safe.questions[0].title).toBe('');
+    expect(safe.questions[0].url).toContain('/track/1');
+    expect(safe.questions[0].choices).toHaveLength(4);
+    // Manches futures : rien d'exploitable
+    for (const q of safe.questions.slice(1)) {
+      expect(q.answer).toBe(-1);
+      expect(q.title).toBe('');
+      expect(q.url).toBe('');
+      expect(q.choices).toEqual([]);
+    }
+  });
+  test('le titre revient à la révélation, les futures restent masquées', () => {
+    const safe = sanitizeRoomForClient(makeRoom({ phase: 'reveal', currentQ: 1 }));
+    expect(safe.questions[1].title).toBe('Q2');
+    expect(safe.questions[1].answer).toBe(0);
+    expect(safe.questions[2].title).toBe('');
+    expect(safe.questions[2].url).toBe('');
   });
 });

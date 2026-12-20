@@ -1,97 +1,545 @@
 import React, { useEffect, useState } from 'react';
-import { Room } from '../../types';
-import { GAMES, getAnswerTime, ts } from '../../lib/constants';
+import { Player, Room, isBingoType } from '../../types';
+import { GAMES, MEDALS, getAnswerTime, ts } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
+import { PlayerTitle } from '../Cosmetics';
+import { missingOne, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
+import { GameRules } from '../GameRules';
+import { InviteQr } from '../InviteQr';
+import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 
-// Mode TV / spectateur : grand écran en lecture seule, aucun joueur ajouté.
-export const TvScreen: React.FC<{ room: Room; roomCode: string }> = ({ room, roomCode }) => {
+/**
+ * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
+ * ajouté, aucun défilement (pensé 720p et 1080p, marges de sécurité TV).
+ *
+ * Mise en page fixe, quelle que soit la phase :
+ *   haut   : jeu + code de la salle + manche/étape + compteur
+ *   centre : la scène (salon, manche, révélation, interlude, podium…)
+ *   droite : classement en direct (avatar + cadre, titre, score, qui a joué)
+ *   bas    : infos de partie (état, joueurs, emplacement écoute)
+ *
+ * Anti-fuite : avant la phase « reveal », ni le titre du morceau, ni la
+ * bonne réponse, ni le choix d'un joueur, ni les points de la manche ne
+ * sont rendus (même si l'état reçu les contenait déjà) : on ne montre que
+ * qui a joué, jamais quoi.
+ *
+ * Props optionnelles (compatibilité ascendante, l'appel actuel
+ * { room, roomCode } reste inchangé) :
+ *   waiting        : true ou contenu à afficher en voile d'attente
+ *                    (ex. connexion à la salle en cours) par-dessus la scène.
+ *   pairingContent : contenu d'appairage affiché sous le QR du salon
+ *                    (ex. instructions d'association de la TV).
+ *   listenContent  : contenu d'écoute affiché au centre du bas de l'écran
+ *                    (pastille son TV discrète dans un coin), zone
+ *                    réservée pour ne pas recouvrir les infos.
+ */
+export interface TvScreenProps {
+  room: Room;
+  roomCode: string;
+  waiting?: boolean | React.ReactNode;
+  pairingContent?: React.ReactNode;
+  listenContent?: React.ReactNode;
+}
+
+const ANNOUNCE: Record<string, string> = {
+  quine: '🎱 QUINE !',
+  double: '🎱🎱 DOUBLE LIGNE !',
+  carton: '🏆 CARTON PLEIN !',
+  challenge: '🎭 Défi flash !',
+};
+const CHOICE_LETTERS = 'ABCDEFGH';
+
+/** Avatar (+ cadre équipé) dimensionné par le CSS TV, quelle que soit la résolution. */
+const TvAvatar: React.FC<{ player: Player; className?: string }> = ({ player, className = '' }) => (
+  <span className={`tvs-avatar ${className}`} aria-hidden="true">
+    <AvatarDisplay player={player} size={72} />
+  </span>
+);
+
+export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pairingContent, listenContent }) => {
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
-  const sorted = [...players].sort((a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0));
-  const currentQ = room.questions[room.currentQ];
-  const maxTime = getAnswerTime(room.gameType);
+  const sorted = [...players].sort(
+    (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0) || a.name.localeCompare(b.name),
+  );
+  const isBingo = isBingoType(room.gameType);
+  const isOriginal = room.gameType === 'bingo_original';
+  const isBlind = room.gameType === 'blindtest';
+  const phase = room.phase;
+  const isReveal = phase === 'reveal';
+  // Manche dont on montre l'état « qui a joué / résultat » : en interlude,
+  // c'est la manche qui vient d'être révélée, pas forcément currentQ.
+  const statusRound = phase === 'interlude' ? room.interludeRound ?? room.currentQ : room.currentQ;
+  const currentQ = room.questions?.[room.currentQ];
+  const statusQ = room.questions?.[statusRound];
+  const totalRounds = room.questions?.length || 0;
+  const maxTime = isOriginal ? originalDrawIntervalSec(room) : getAnswerTime(room.gameType);
   const [timeLeft, setTimeLeft] = useState(maxTime);
 
   useEffect(() => {
-    if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
-    const interval = setInterval(() => {
-      setTimeLeft(Math.max(0, maxTime - (ts() - (room.musicStartedAt || 0)) / 1000));
-    }, 200);
-    return () => clearInterval(interval);
-  }, [room.phase, room.musicStartedAt, room.pausedAt, maxTime]);
+    setTimeLeft(maxTime);
+  }, [phase, room.currentQ, maxTime]);
 
-  const answers = room.answers?.[room.currentQ] || {};
-  const isReveal = room.phase === 'reveal' || room.phase === 'scores';
+  useEffect(() => {
+    if (phase !== 'music' || !room.musicStartedAt) return;
+    const frozenAt =
+      room.pausedAt ||
+      (isOriginal && room.bingo?.autoPaused ? room.bingo.autoPausedAt : null);
+    if (frozenAt) {
+      setTimeLeft(Math.max(0, maxTime - (frozenAt - room.musicStartedAt) / 1000));
+      return;
+    }
+    const tick = () =>
+      setTimeLeft(Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000)));
+    tick();
+    const interval = setInterval(tick, 200);
+    return () => clearInterval(interval);
+  }, [room, phase, room.musicStartedAt, room.audioStartedRound, room.pausedAt, room.bingo?.autoPaused, room.bingo?.autoPausedAt, isOriginal, maxTime]);
+
+  const answers = room.answers?.[statusRound] || {};
+  const bingoAttempts = room.bingo?.attempts?.[String(statusRound)] || {};
+  const drawn = room.bingo?.drawnNumbers || [];
+  const currentNumber = room.bingo?.currentNumber ?? (drawn.length ? drawn[drawn.length - 1] : null);
+  const previousNumbers = recentDrawnNumbers(
+    currentNumber != null && drawn[drawn.length - 1] === currentNumber ? drawn.slice(0, -1) : drawn,
+    4,
+  );
+  const stageStop = isOriginal ? room.bingo?.stageStop : null;
+  const originalStage = stageStop
+    ? stageStop.completedStages[stageStop.completedStages.length - 1] || 1
+    : room.bingo?.originalStage || 1;
+  const stageWinnerIds = new Set(stageStop ? Object.values(stageStop.winners || {}).flat() : []);
+
+  // Suspense bingo : noms uniquement (état public des grilles), jamais la
+  // case ni le titre manquant. Masqué à la révélation musicale, comme avant.
+  const suspense =
+    isBingo && room.bingo && (isOriginal ? !stageStop : phase === 'music')
+      ? players
+          .map((p) => ({ p, near: room.bingo!.grids[p.id] ? missingOne(room.bingo!.grids[p.id], room.bingo!.size) : null }))
+          .filter((x) => x.near)
+      : [];
+  const announceRound = phase === 'interlude' ? statusRound : room.currentQ;
+  const announcements = (room.bingo?.announcements || []).filter((a) => a.round === announceRound);
+
+  /** État public d'un joueur pour la manche : a joué ou non, résultat seulement après révélation. */
+  const playerStatus = (p: Player): { played: boolean; result: 'correct' | 'wrong' | null; gain: number; label: string } => {
+    if (isOriginal) {
+      const grid = room.bingo?.grids?.[p.id] || [];
+      const stamped = grid.filter((c) => c.stamped).length;
+      const winner = stageWinnerIds.has(p.id);
+      return {
+        played: stamped > 0,
+        result: winner ? 'correct' : null,
+        gain: 0,
+        label: winner ? '⭐ étape !' : grid.length ? `🎱 ${stamped}/${grid.length}` : '',
+      };
+    }
+    if (phase !== 'music' && phase !== 'reveal' && phase !== 'interlude') {
+      return { played: false, result: null, gain: 0, label: p.id === room.hostId ? '👑 hôte' : '' };
+    }
+    const showResult = isReveal || phase === 'interlude';
+    if (isBingo) {
+      const attempt = bingoAttempts[p.id];
+      if (!attempt) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas joué' };
+      if (!showResult) return { played: true, result: null, gain: 0, label: '✅ a tenté' };
+      const correct = attempt.correct === true;
+      return {
+        played: true,
+        result: correct ? 'correct' : 'wrong',
+        gain: correct ? attempt.points || 0 : 0,
+        label: correct ? '✅ case juste' : attempt.cellId === null ? '🙅 pas sur sa grille' : '❌ case fausse',
+      };
+    }
+    const answer = answers[p.id];
+    if (!answer) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas répondu' };
+    if (!showResult) return { played: true, result: null, gain: 0, label: '✅ a répondu' };
+    const correct = !!statusQ && answer.choice === statusQ.answer;
+    return {
+      played: true,
+      result: correct ? 'correct' : 'wrong',
+      gain: correct ? answer.points || 0 : 0,
+      label: correct ? '✅ bonne réponse' : '❌ raté',
+    };
+  };
+
+  const playedCount = players.filter((p) => playerStatus(p).played).length;
+  const syncPending = phase === 'music' && !room.pausedAt && audioSyncPending(room, ts());
+  const timerFrozen = !!room.pausedAt || (isOriginal && !!room.bingo?.autoPaused) || !!stageStop;
+  const timerValue =
+    phase !== 'music' ? '—' : syncPending || !room.musicStartedAt ? '🎵' : String(Math.ceil(timeLeft));
+  const timerUrgent = phase === 'music' && !timerFrozen && !syncPending && timeLeft <= 5.05 && timeLeft > 0;
+  const barPct =
+    phase === 'music'
+      ? Math.max(0, Math.min(100, (timeLeft / Math.max(1, maxTime)) * 100))
+      : totalRounds > 0
+        ? Math.max(0, Math.min(100, ((Math.min(room.currentQ + (phase === 'scores' ? 1 : 0), totalRounds)) / totalRounds) * 100))
+        : 0;
+
+  const roundLabel = isOriginal
+    ? phase === 'lobby'
+      ? 'Salon'
+      : phase === 'scores'
+        ? 'Classement final'
+        : `Étape ${originalStage}/3 · ${originalStageLabel(originalStage)}`
+    : phase === 'lobby'
+      ? 'Salon'
+      : phase === 'scores'
+        ? 'Classement final'
+        : phase === 'interlude'
+          ? `Interlude${totalRounds ? ` · manche ${Math.min(statusRound + 1, totalRounds)}/${totalRounds}` : ''}`
+          : totalRounds
+            ? `Manche ${Math.min(room.currentQ + 1, totalRounds)}/${totalRounds}`
+            : 'Manche';
+
+  const footerStatus = room.pausedAt
+    ? "⏸️ Pause — en attente du retour de l'hôte"
+    : phase === 'lobby'
+      ? `📱 Scannez le QR code depuis l’application pour rejoindre, sans compte`
+      : phase === 'music'
+        ? isOriginal
+          ? stageStop
+            ? "⏸️ Arrêt d'étape — l'hôte relance quand tout le monde est prêt"
+            : room.bingo?.autoPaused
+              ? "⏸️ Défilement en pause — l'hôte relance quand il veut"
+              : `🎱 ${drawn.length} numéro${drawn.length > 1 ? 's' : ''} tiré${drawn.length > 1 ? 's' : ''} · cliquez vos cases sorties !`
+          : syncPending
+            ? "🎵 Le son démarre chez l'hôte…"
+            : isBingo
+              ? `🎱 ${playedCount}/${players.length} ont tenté leur chance`
+              : `🎵 ${playedCount}/${players.length} ont répondu`
+        : phase === 'reveal'
+          ? '✨ Révélation — la manche suivante arrive…'
+          : phase === 'interlude'
+            ? '🎙️ Interlude — on souffle, la suite arrive…'
+            : '🏆 Merci à toutes et tous, belle soirée !';
+
+  const density = players.length > 20 ? ' tvs-rail--xxdense' : players.length > 14 ? ' tvs-rail--xdense' : players.length > 10 ? ' tvs-rail--dense' : players.length > 7 ? ' tvs-rail--compact' : '';
+
+  const announceBlock = announcements.length > 0 && (
+    <div className="tvs-announce" role="status" aria-live="polite">
+      {announcements.slice(-3).map((a, i) => (
+        <div key={`${a.playerId}-${a.kind}-${i}`} className="tvs-announce-line">
+          {ANNOUNCE[a.kind]} {room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>
+        </div>
+      ))}
+      {announcements.length > 3 && <div className="tvs-announce-more">…et {announcements.length - 3} autre{announcements.length - 3 > 1 ? 's' : ''} annonce{announcements.length - 3 > 1 ? 's' : ''} !</div>}
+    </div>
+  );
+
+  const suspenseBlock = suspense.length > 0 && (
+    <div className="tvs-suspense" role="status" aria-live="polite">
+      {suspense.slice(0, 4).map(({ p, near }) => (
+        <div key={p.id} className="tvs-suspense-line">
+          🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <strong>{p.name}</strong> !
+        </div>
+      ))}
+      {suspense.length > 4 && <div className="tvs-suspense-line">🔥 …et {suspense.length - 4} autre{suspense.length - 4 > 1 ? 's' : ''} tout près !</div>}
+    </div>
+  );
+
+  const musicVisual = (
+    <div className="tvs-music" aria-hidden="true">
+      <span className="tvs-music-note">{isBingo ? '🎱' : '🎵'}</span>
+      <span className="tvs-bars">
+        {Array.from({ length: 7 }).map((_, i) => (
+          <span key={i} className="tvs-bar" />
+        ))}
+      </span>
+    </div>
+  );
+
+  const choicesBlock = currentQ && currentQ.choices.length > 0 && (
+    <div className={`tvs-choices${currentQ.choices.some((c) => c.length > 30) ? ' tvs-choices--long' : ''}`}>
+      {currentQ.choices.map((c, ci) => {
+        const votes = isReveal ? Object.values(answers).filter((a) => a.choice === ci).length : 0;
+        const state = !isReveal ? '' : ci === currentQ.answer ? ' is-correct' : ' is-dim';
+        return (
+          <div key={ci} className={`tvs-choice tvs-choice--${ci % 4}${state}`}>
+            <span className="tvs-choice-letter" aria-hidden="true">{CHOICE_LETTERS[ci] || ci + 1}</span>
+            <span className="tvs-choice-text">{c}</span>
+            {isReveal && ci === currentQ.answer && <span className="tvs-choice-badge" aria-label="bonne réponse">✅</span>}
+            {isReveal && votes > 0 && <span className="tvs-choice-votes">{votes} voix</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <div className="game-screen active" style={{ padding: '4vh 5vw' }}>
-      <div className="flex items-center justify-between mb-6">
-        <div style={{ fontSize: 'clamp(28px,4vw,54px)', fontWeight: 900 }}>
-          {g.emoji} {room.title || g.name}
-        </div>
-        <div style={{ fontSize: 'clamp(20px,3vw,40px)', fontWeight: 900, opacity: 0.85 }}>
-          Code : {roomCode}
-        </div>
-      </div>
-
-      {room.pausedAt && (
-        <div className="final-comment" style={{ fontSize: 'clamp(20px,3vw,36px)', textAlign: 'center' }}>
-          ⏸️ Pause — l'hôte s'est déconnecté, la partie reprendra à son retour
-        </div>
-      )}
-
-      {room.phase === 'lobby' && (
-        <div style={{ textAlign: 'center', fontSize: 'clamp(24px,4vw,48px)', fontWeight: 800 }}>
-          En attente des joueurs… ({players.length})
-        </div>
-      )}
-
-      {(room.phase === 'music' || room.phase === 'reveal') && currentQ && (
-        <>
-          <div style={{ textAlign: 'center', fontSize: 'clamp(24px,4.5vw,56px)', fontWeight: 900, marginBottom: 16 }}>
-            {room.gameType === 'blindtest' && !isReveal ? '🎵 Écoute bien…' : currentQ.title}
-          </div>
-          {room.phase === 'music' && !room.pausedAt && (
-            <div style={{ textAlign: 'center', fontSize: 'clamp(32px,6vw,80px)', fontWeight: 900 }}>
-              {Math.ceil(timeLeft)}
-            </div>
-          )}
-          <div className="choices" style={{ maxWidth: 1100, margin: '24px auto' }}>
-            {currentQ.choices.map((c, ci) => (
-              <div
-                key={ci}
-                className={`choice-btn ${isReveal && ci === currentQ.answer ? 'correct' : ''}`}
-                style={{ fontSize: 'clamp(18px,2.6vw,34px)', cursor: 'default' }}
-              >
-                <span>{c}</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ textAlign: 'center', opacity: 0.8, fontWeight: 700 }}>
-            {Object.keys(answers).length} / {players.length} ont répondu
-          </div>
-        </>
-      )}
-
-      {(room.phase === 'interlude' || room.phase === 'scores') && (
-        <div className="final-title" style={{ fontSize: 'clamp(30px,5vw,64px)' }}>
-          {room.phase === 'scores' ? '🏆 Classement final' : '⏸️ Interlude'}
-        </div>
-      )}
-
-      <div className="final-list" style={{ maxWidth: 900, margin: '32px auto 0' }}>
-        {sorted.map((p, i) => (
-          <div key={p.id} className="final-row" style={{ fontSize: 'clamp(18px,2.6vw,32px)' }}>
-            <span className="fr-medal">{i + 1}.</span>
-            <span className="fr-avatar inline-flex items-center justify-center">
-              <AvatarDisplay player={p} size={36} />
+    <div className="tvs-root">
+      <div className="tvs-stage">
+        {/* ── Haut : jeu / code / manche / compteur ── */}
+        <header className="tvs-header">
+          <div className="tvs-header-game">
+            <span className="tvs-header-emoji" aria-hidden="true">{g.emoji}</span>
+            <span className="tvs-header-titles">
+              <span className="tvs-header-name">{g.name}</span>
+              {(room.title || room.categoryName) && (
+                <span className="tvs-header-sub">{room.title || room.categoryName}</span>
+              )}
             </span>
-            <div className="fr-info">
-              <div className="fr-name">{p.name}</div>
-            </div>
-            <span className="fr-pts">{room.scores?.[p.id] || 0} pts</span>
           </div>
-        ))}
+          <div className="tvs-header-code" aria-label={`Code de la salle : ${roomCode}`}>
+            <span className="tvs-header-code-label">Code</span>
+            <span className="tvs-header-code-value">{roomCode}</span>
+          </div>
+          <div className="tvs-header-round">
+            <span className="tvs-header-round-label">{roundLabel}</span>
+            <span
+              className={`tvs-timer${timerUrgent ? ' is-urgent' : ''}${timerFrozen && phase === 'music' ? ' is-frozen' : ''}`}
+              role="timer"
+              aria-label={phase === 'music' ? `Temps restant : ${timerValue}` : roundLabel}
+            >
+              {timerFrozen && phase === 'music' ? '⏸️ ' : ''}{timerValue}
+              {phase === 'music' && !syncPending && room.musicStartedAt ? <span className="tvs-timer-unit">s</span> : null}
+            </span>
+          </div>
+        </header>
+        <div className="tvs-progress" aria-hidden="true">
+          <div className={`tvs-progress-fill${timerUrgent ? ' is-urgent' : ''}`} style={{ width: `${barPct}%` }} />
+        </div>
+
+        <div className="tvs-main">
+          {/* ── Centre : la scène ── */}
+          <section className="tvs-scene">
+            {room.pausedAt && phase !== 'lobby' && (
+              <div className="tvs-paused" role="status">⏸️ Pause — l'hôte s'est déconnecté, la partie reprendra à son retour</div>
+            )}
+
+            {phase === 'lobby' && (
+              <div className="tvs-lobby">
+                <div className="tvs-lobby-qr">
+                  <InviteQr roomCode={roomCode} size={260} />
+                  <div className="tvs-lobby-code">{roomCode}</div>
+                  {pairingContent ? <div className="tvs-pairing">{pairingContent}</div> : null}
+                </div>
+                <div className="tvs-lobby-side">
+                  <h1 className="tvs-lobby-title">
+                    En attente des joueurs… <span className="tvs-lobby-count">({players.length})</span>
+                  </h1>
+                  <div className="tvs-lobby-settings">
+                    <span className="tvs-pill">{room.jokersEnabled === false ? '🚫 Jokers désactivés' : '🃏 Jokers autorisés'}</span>
+                    {room.categoryName && <span className="tvs-pill">🗂️ {room.categoryName}</span>}
+                    {isOriginal ? (
+                      <span className="tvs-pill">⏱️ Numéros toutes les {originalDrawIntervalSec(room)} s</span>
+                    ) : totalRounds > 0 ? (
+                      <span className="tvs-pill">🎯 {totalRounds} manche{totalRounds > 1 ? 's' : ''} · {maxTime} s par manche</span>
+                    ) : null}
+                  </div>
+                  <div className={`tvs-lobby-players${players.length > 10 ? ' is-dense' : ''}`}>
+                    {players.length === 0 && <span className="tvs-lobby-empty">Personne pour le moment — à vous de scanner ! 📱</span>}
+                    {players.map((p) => (
+                      <span key={p.id} className="tvs-lobby-chip">
+                        <TvAvatar player={p} className="tvs-avatar--chip" />
+                        <span className="tvs-lobby-chip-name">
+                          <span>{p.id === room.hostId ? '👑 ' : ''}{p.name}</span>
+                          <PlayerTitle player={p} />
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="tvs-lobby-rules">
+                    <GameRules gameType={room.gameType} large />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(phase === 'music' || phase === 'reveal') && isOriginal && (
+              <div className="tvs-original">
+                <div className="tvs-stage-steps" aria-label={`Étape ${originalStage} sur 3 : ${originalStageLabel(originalStage)}`}>
+                  {[1, 2, 3].map((s) => (
+                    <span
+                      key={s}
+                      className={`tvs-stage-step${s < originalStage || (stageStop && stageStop.completedStages.includes(s)) ? ' is-done' : s === originalStage ? ' is-current' : ''}`}
+                    >
+                      {s === 1 ? '🎱' : s === 2 ? '🎱🎱' : '🏆'} {originalStageLabel(s)}
+                    </span>
+                  ))}
+                  <span className="tvs-pill tvs-original-speed">⏱️ {originalDrawIntervalSec(room)} s / numéro</span>
+                </div>
+                <div className="tvs-original-center">
+                  <div
+                    className={`tvs-ball${stageStop ? ' is-stop' : ''}`}
+                    key={currentNumber ?? 'none'}
+                    role="status"
+                    aria-live="polite"
+                    aria-label={currentNumber != null ? `Numéro tiré : ${currentNumber}` : 'En attente du premier numéro'}
+                  >
+                    <span className="tvs-ball-label">Numéro tiré</span>
+                    <span className="tvs-ball-number">{currentNumber ?? '…'}</span>
+                  </div>
+                  <div className="tvs-original-side">
+                    <div className="tvs-recent" aria-label={`Derniers numéros avant celui-ci : ${previousNumbers.join(', ') || 'aucun'}`}>
+                      <span className="tvs-recent-label">Derniers</span>
+                      <span className="tvs-recent-row">
+                        {Array.from({ length: 4 - previousNumbers.length }).map((_, i) => (
+                          <span key={`empty-${i}`} className="tvs-recent-ball is-empty" aria-hidden="true">·</span>
+                        ))}
+                        {previousNumbers.map((n, i, arr) => (
+                          <span key={`${n}-${drawn.length - (arr.length - i)}`} className={`tvs-recent-ball age-${arr.length - 1 - i}`} aria-hidden="true">{n}</span>
+                        ))}
+                      </span>
+                    </div>
+                    <div className="tvs-original-state" role="status">
+                      {stageStop
+                        ? `⏸️ ${originalStageLabel(originalStage)} ! ${[...stageWinnerIds].map((id) => room.players?.[id]?.name).filter(Boolean).join(', ')} — l'hôte relance quand tout le monde est prêt`
+                        : room.bingo?.autoPaused
+                          ? '⏸️ Défilement en pause'
+                          : `▶️ Numéros automatiques · ${drawn.length} tiré${drawn.length > 1 ? 's' : ''}`}
+                    </div>
+                    {announceBlock}
+                    {suspenseBlock}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(phase === 'music' || phase === 'reveal') && !isOriginal && (
+              <div className="tvs-round">
+                {isReveal && currentQ ? (
+                  <div className="tvs-reveal-head">
+                    <div className="tvs-reveal-label">{isBingo ? '🎱 C’était…' : '✨ La bonne réponse'}</div>
+                    <h1 className="tvs-reveal-title">
+                      {isBingo
+                        ? `${currentQ.title}${currentQ.choices[currentQ.answer] ? ` — ${currentQ.choices[currentQ.answer]}` : ''}`
+                        : currentQ.title}
+                    </h1>
+                  </div>
+                ) : (
+                  <h1 className="tvs-prompt">
+                    {isBingo
+                      ? '🎱 Écoute bien… tape ta case !'
+                      : isBlind
+                        ? '🎵 Écoute bien… à toi de trouver !'
+                        : currentQ?.title || '🎯 À vous de jouer !'}
+                  </h1>
+                )}
+
+                {phase === 'music' && musicVisual}
+                {phase === 'music' && syncPending && <div className="tvs-sync">🎵 Le son démarre chez l'hôte, préparez-vous…</div>}
+
+                {isBingo ? (
+                  <>
+                    {announceBlock}
+                    {suspenseBlock}
+                    <div className="tvs-played-big" role="status">
+                      {phase === 'music'
+                        ? `${playedCount}/${players.length} ont tenté leur chance`
+                        : `${Object.values(bingoAttempts).filter((a) => a.correct === true).length} case${Object.values(bingoAttempts).filter((a) => a.correct === true).length > 1 ? 's' : ''} juste${Object.values(bingoAttempts).filter((a) => a.correct === true).length > 1 ? 's' : ''} sur ${Object.keys(bingoAttempts).length} tentative${Object.keys(bingoAttempts).length > 1 ? 's' : ''}`}
+                    </div>
+                  </>
+                ) : (
+                  choicesBlock
+                )}
+              </div>
+            )}
+
+            {phase === 'interlude' && (
+              <div className="tvs-interlude">
+                <div className="tvs-interlude-emoji" aria-hidden="true">{room.interludeComment?.emoji || '🎯'}</div>
+                <h1 className="tvs-interlude-comment">{room.interludeComment?.comment || 'Xav prépare son commentaire… 🎤'}</h1>
+                {announceBlock}
+                {sorted[0] && (
+                  <div className="tvs-interlude-leader">
+                    <TvAvatar player={sorted[0]} className="tvs-avatar--leader" />
+                    <span>
+                      En tête : <strong>{sorted[0].name}</strong> · {room.scores?.[sorted[0].id] || 0} pts
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {phase === 'scores' && (
+              <div className="tvs-final">
+                <h1 className="tvs-final-title">🏆 Classement final</h1>
+                {sorted.length > 0 ? (
+                  <div className="tvs-podium">
+                    {[sorted[1], sorted[0], sorted[2]].map((p, col) =>
+                      p ? (
+                        <div key={p.id} className={`tvs-pod tvs-pod--${col === 1 ? 1 : col === 0 ? 2 : 3}`}>
+                          <TvAvatar player={p} className="tvs-avatar--pod" />
+                          <div className="tvs-pod-name">{col === 1 ? '👑 ' : ''}{p.name}</div>
+                          <PlayerTitle player={p} />
+                          <div className="tvs-pod-pts">{room.scores?.[p.id] || 0} pts</div>
+                          <div className="tvs-pod-block" aria-hidden="true">{MEDALS[col === 1 ? 0 : col === 0 ? 1 : 2]}</div>
+                        </div>
+                      ) : (
+                        <div key={`empty-${col}`} className="tvs-pod tvs-pod--empty" aria-hidden="true" />
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <div className="tvs-final-empty">Aucun joueur dans cette partie.</div>
+                )}
+                <div className="tvs-final-comment">
+                  {room.finalComments?.globalComment || '💬 Xav analyse votre soirée… 🤖'}
+                </div>
+              </div>
+            )}
+
+            {waiting ? (
+              <div className="tvs-waiting" role="status" aria-live="polite">
+                {waiting === true ? (
+                  <>
+                    <div className="tvs-waiting-emoji" aria-hidden="true">📺</div>
+                    <div className="tvs-waiting-text">En attente de la partie…</div>
+                    <div className="tvs-waiting-sub">Salle {roomCode}</div>
+                  </>
+                ) : (
+                  waiting
+                )}
+              </div>
+            ) : null}
+          </section>
+
+          {/* ── Droite : classement en direct ── */}
+          <aside className={`tvs-rail${density}`} aria-label="Classement en direct">
+            <div className="tvs-rail-title">
+              <span>🏆 Classement</span>
+              <span className="tvs-rail-count">{players.length} joueur{players.length > 1 ? 's' : ''}</span>
+            </div>
+            <div className="tvs-rail-rows">
+              {sorted.length === 0 && <div className="tvs-rail-empty">En attente de joueurs…</div>}
+              {sorted.map((p, i) => {
+                const st = playerStatus(p);
+                return (
+                  <div
+                    key={p.id}
+                    className={`tvs-rank${i === 0 && phase !== 'lobby' ? ' is-leader' : ''}${st.result === 'correct' ? ' is-correct' : st.result === 'wrong' ? ' is-wrong' : ''}`}
+                  >
+                    <span className="tvs-rank-pos" aria-label={`Position ${i + 1}`}>{MEDALS[i] || `${i + 1}.`}</span>
+                    <TvAvatar player={p} />
+                    <span className="tvs-rank-info">
+                      <span className="tvs-rank-name">
+                        {p.name}
+                        {p.jokerUsed ? <span className="tvs-rank-joker" title="Joker utilisé"> 🃏</span> : null}
+                      </span>
+                      <PlayerTitle player={p} />
+                      {st.label && <span className={`tvs-rank-status${st.played ? ' has-played' : ''}`}>{st.label}</span>}
+                    </span>
+                    <span className="tvs-rank-score">
+                      {room.scores?.[p.id] || 0}
+                      <span className="tvs-rank-unit"> pts</span>
+                      {st.gain > 0 && <span className="tvs-rank-gain">+{st.gain}</span>}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        </div>
+
+        {/* ── Bas : infos ── */}
+        <footer className="tvs-footer">
+          <span className="tvs-footer-status" role="status">{footerStatus}</span>
+          <span className="tvs-footer-listen">{listenContent || null}</span>
+          <span className="tvs-footer-brand">
+            📺 Piza-House · {players.length} joueur{players.length > 1 ? 's' : ''}
+            {phase === 'music' && !isOriginal ? ` · ${playedCount}/${players.length} ont joué` : ''}
+          </span>
+        </footer>
       </div>
     </div>
   );
