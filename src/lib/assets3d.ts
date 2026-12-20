@@ -11,6 +11,10 @@ import stampCrown from '../assets/images/3d/stamp-crown.webp';
 import stampLotto from '../assets/images/3d/stamp-lotto.webp';
 import stampClover from '../assets/images/3d/stamp-clover.webp';
 import stampLightning from '../assets/images/3d/stamp-lightning.webp';
+import stampNoelTree from '../assets/images/3d/stamp-noel-tree.webp';
+import stampNoelGift from '../assets/images/3d/stamp-noel-gift.webp';
+import stampNoelSnowflake from '../assets/images/3d/stamp-noel-snowflake.webp';
+import stampNoelHat from '../assets/images/3d/stamp-noel-hat.webp';
 
 import jokerHint from '../assets/images/3d/joker-hint.webp';
 import jokerTime from '../assets/images/3d/joker-time.webp';
@@ -23,6 +27,8 @@ import frameGold from '../assets/images/3d/frame-gold.webp';
 import framePizza from '../assets/images/3d/frame-pizza.webp';
 import frameFlames from '../assets/images/3d/frame-flames.webp';
 import frameRainbow from '../assets/images/3d/frame-rainbow.webp';
+import frameNoelGarland from '../assets/images/3d/frame-noel-garland.webp';
+import frameNoelSnow from '../assets/images/3d/frame-noel-snow.webp';
 
 import avatarUnicornDj from '../assets/images/3d/avatar-unicorn-dj.webp';
 import avatarOwlHost from '../assets/images/3d/avatar-owl-host.webp';
@@ -30,6 +36,12 @@ import avatarFrogSinger from '../assets/images/3d/avatar-frog-singer.webp';
 import avatarDiscoBear from '../assets/images/3d/avatar-disco-bear.webp';
 import avatarLottoPenguin from '../assets/images/3d/avatar-lotto-penguin.webp';
 import avatarPizzaMascot from '../assets/images/3d/avatar-pizza-mascot.webp';
+import avatarNoelChat from '../assets/images/3d/avatar-noel-chat.webp';
+import avatarNoelPingouin from '../assets/images/3d/avatar-noel-pingouin.webp';
+import avatarNoelLutin from '../assets/images/3d/avatar-noel-lutin.webp';
+import avatarNoelBonhomme from '../assets/images/3d/avatar-noel-bonhomme.webp';
+import avatarNoelRenne from '../assets/images/3d/avatar-noel-renne.webp';
+import avatarNoelPizza from '../assets/images/3d/avatar-noel-pizza.webp';
 
 import categoryTubes from '../assets/images/3d/category-tubes.webp';
 import category80s from '../assets/images/3d/category-80s.webp';
@@ -37,6 +49,7 @@ import category90s from '../assets/images/3d/category-90s.webp';
 import category2000s from '../assets/images/3d/category-2000s.webp';
 import categoryFrench from '../assets/images/3d/category-french.webp';
 import categoryFilms from '../assets/images/3d/category-films.webp';
+import categoryNoel from '../assets/images/3d/category-noel.webp';
 
 import gameBlindtest from '../assets/images/3d/game-blindtest.webp';
 import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
@@ -67,6 +80,7 @@ import iconBadge from '../assets/images/3d/icon-badge.webp';
 import iconRandom from '../assets/images/3d/icon-random.webp';
 import victoryStars from '../assets/images/3d/victory-stars.webp';
 import victoryNeon from '../assets/images/3d/victory-neon.webp';
+import victoryNoel from '../assets/images/3d/victory-noel.webp';
 
 /** Visuels 3D des tuiles de jeux de l'accueil. */
 export const GAME_IMAGES: Record<string, string> = {
@@ -86,6 +100,10 @@ export const STAMP_IMAGES: Record<string, string> = {
   stamp_lotto: stampLotto,
   stamp_clover: stampClover,
   stamp_lightning: stampLightning,
+  stamp_noel_tree: stampNoelTree,
+  stamp_noel_gift: stampNoelGift,
+  stamp_noel_snowflake: stampNoelSnowflake,
+  stamp_noel_hat: stampNoelHat,
 };
 
 /** Tampon par défaut, lui aussi plein case. */
@@ -105,6 +123,8 @@ export const FRAME_IMAGES: Record<string, string> = {
   frame_pizza: framePizza,
   frame_flames: frameFlames,
   frame_rainbow: frameRainbow,
+  frame_noel_garland: frameNoelGarland,
+  frame_noel_snow: frameNoelSnow,
 };
 
 export const NEW_AVATAR_IMAGES = {
@@ -114,6 +134,12 @@ export const NEW_AVATAR_IMAGES = {
   avatar_disco_bear: avatarDiscoBear,
   avatar_lotto_penguin: avatarLottoPenguin,
   avatar_pizza_mascot: avatarPizzaMascot,
+  avatar_noel_chat: avatarNoelChat,
+  avatar_noel_pingouin: avatarNoelPingouin,
+  avatar_noel_lutin: avatarNoelLutin,
+  avatar_noel_bonhomme: avatarNoelBonhomme,
+  avatar_noel_renne: avatarNoelRenne,
+  avatar_noel_pizza: avatarNoelPizza,
 } as const;
 
 /** Éléments 3D transparents des effets de victoire (confettis). */
@@ -121,6 +147,7 @@ export const VICTORY_IMAGES: Record<string, string> = {
   victory_pizza: victoryPizza,
   victory_stars: victoryStars,
   victory_neon: victoryNeon,
+  victory_noel: victoryNoel,
 };
 
 /** Image 3D d'une catégorie, retrouvée par slug, id ou nom. */
@@ -135,6 +162,7 @@ export function categoryImage(category: { id?: string; name?: string; slug?: str
   if (/annees-2000|annees 2000/.test(text)) return category2000s;
   if (/chanson-francaise|chanson francaise/.test(text)) return categoryFrench;
   if (/films-disney|films, disney|generiques/.test(text)) return categoryFilms;
+  if (/noel/.test(text)) return categoryNoel;
   return null;
 }
 

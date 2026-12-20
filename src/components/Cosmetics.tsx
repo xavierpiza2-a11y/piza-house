@@ -23,6 +23,9 @@ export const TITLE_LABELS: Record<string, string> = {
   title_golden_ear: '👂 Oreille d’or',
   title_loto_terror: '😱 Terreur du Loto',
   title_piza_legend: '🍕 Légende Piza-House',
+  title_noel_king: '👑 Roi de Noël',
+  title_noel_queen: '❄️ Reine des neiges',
+  title_noel_sleigh: '🛷 Terreur du traîneau',
 };
 
 export const STAMP_ICONS: Record<string, string> = {
@@ -34,12 +37,17 @@ export const STAMP_ICONS: Record<string, string> = {
   stamp_lotto: '🎱',
   stamp_clover: '🍀',
   stamp_lightning: '⚡',
+  stamp_noel_tree: '🎄',
+  stamp_noel_gift: '🎁',
+  stamp_noel_snowflake: '❄️',
+  stamp_noel_hat: '🎅',
 };
 
 export const VICTORY_ICONS: Record<string, string> = {
   victory_pizza: '🍕',
   victory_stars: '⭐',
   victory_neon: '🎆',
+  victory_noel: '🎁',
 };
 
 export const JOKER_FALLBACK: Record<

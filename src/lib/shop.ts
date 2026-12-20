@@ -29,12 +29,18 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'frame_pizza', kind: 'frame', name: 'Cadre pizza', desc: 'Une croûte dorée et du fromage fondu.', price: 350, icon: '🍕' },
   { id: 'frame_flames', kind: 'frame', name: 'Cadre flammes', desc: 'Des flammes pour les séries qui brûlent.', price: 450, icon: '🔥' },
   { id: 'frame_rainbow', kind: 'frame', name: 'Cadre arc-en-ciel animé', desc: 'Un arc-en-ciel animé qui tourne autour de ton avatar.', price: 600, icon: '🌈' },
+  // Collection Noël 🎄
+  { id: 'frame_noel_garland', kind: 'frame', name: 'Cadre guirlande de Noël', desc: 'Une guirlande lumineuse de Noël autour de ton avatar.', price: 450, icon: '🎄' },
+  { id: 'frame_noel_snow', kind: 'frame', name: 'Cadre neige de Noël', desc: 'Un anneau de neige et de flocons autour de ton avatar.', price: 600, icon: '❄️' },
   // Titres
   { id: 'title_blind_king', kind: 'title', name: 'Roi du Blind Test', desc: 'Le titre des oreilles les plus rapides.', price: 200, icon: '🎧' },
   { id: 'title_bingo_queen', kind: 'title', name: 'Reine du Bingo', desc: 'Le titre de celles qui tamponnent juste.', price: 300, icon: '👸' },
   { id: 'title_golden_ear', kind: 'title', name: "Oreille d'Or", desc: 'Une oreille en or, rien que ça.', price: 400, icon: '👂' },
   { id: 'title_loto_terror', kind: 'title', name: 'Terreur du Loto', desc: 'Les numéros tremblent quand tu arrives.', price: 550, icon: '🎱' },
   { id: 'title_piza_legend', kind: 'title', name: 'Légende Piza', desc: 'Le titre ultime de la maison Piza.', price: 800, icon: '🏆' },
+  { id: 'title_noel_king', kind: 'title', name: 'Roi de Noël', desc: 'Le roi incontesté des fêtes de fin d’année.', price: 300, icon: '👑' },
+  { id: 'title_noel_queen', kind: 'title', name: 'Reine des neiges', desc: 'La reine des neiges et des soirées d’hiver.', price: 400, icon: '❄️' },
+  { id: 'title_noel_sleigh', kind: 'title', name: 'Terreur du traîneau', desc: 'Même les rennes tremblent quand tu arrives.', price: 550, icon: '🛷' },
   // Tampons bingo
   { id: 'stamp_pizza', kind: 'stamp', name: 'Tampon pizza', desc: 'Tamponne tes cases avec une part de pizza.', price: 100, icon: '🍕' },
   { id: 'stamp_star', kind: 'stamp', name: 'Tampon étoile', desc: 'Une étoile brillante sur chaque case juste.', price: 175, icon: '⭐' },
@@ -44,10 +50,15 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'stamp_lotto', kind: 'stamp', name: 'Tampon boule de loto', desc: 'La boule de loto géante qui couvre toute la case.', price: 250, icon: '🎱' },
   { id: 'stamp_clover', kind: 'stamp', name: 'Tampon trèfle', desc: 'Un trèfle porte-bonheur plein case.', price: 300, icon: '🍀' },
   { id: 'stamp_lightning', kind: 'stamp', name: 'Tampon éclair', desc: 'Un éclair néon qui foudroie la case.', price: 350, icon: '⚡' },
+  { id: 'stamp_noel_tree', kind: 'stamp', name: 'Tampon sapin de Noël', desc: 'Un sapin de Noël plein case sur chaque case juste.', price: 250, icon: '🎄' },
+  { id: 'stamp_noel_gift', kind: 'stamp', name: 'Tampon cadeau', desc: 'Un cadeau de Noël plein case, à déballer en gagnant.', price: 300, icon: '🎁' },
+  { id: 'stamp_noel_snowflake', kind: 'stamp', name: 'Tampon flocon', desc: 'Un flocon de neige plein case qui couvre la case.', price: 350, icon: '❄️' },
+  { id: 'stamp_noel_hat', kind: 'stamp', name: 'Tampon bonnet de Noël', desc: 'Le bonnet du père Noël plein case sur tes cases justes.', price: 400, icon: '🎅' },
   // Effets de victoire
   { id: 'victory_pizza', kind: 'victory', name: 'Confettis pizza', desc: 'Une pluie de confettis pizza quand tu gagnes.', price: 300, icon: '🍕' },
   { id: 'victory_stars', kind: 'victory', name: "Pluie d'étoiles", desc: "Une pluie d'étoiles pour célébrer ta victoire.", price: 500, icon: '🌟' },
   { id: 'victory_neon', kind: 'victory', name: "Feu d'artifice néon", desc: "Un feu d'artifice néon digne d'une grande finale.", price: 700, icon: '🎆' },
+  { id: 'victory_noel', kind: 'victory', name: 'Neige et cadeaux de Noël', desc: 'Une pluie de neige et de cadeaux quand tu gagnes.', price: 700, icon: '🎁' },
 ];
 
 export const SHOP_JOKERS: ShopJoker[] = [

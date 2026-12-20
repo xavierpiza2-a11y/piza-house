@@ -2,28 +2,38 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'fs';
 import path from 'path';
 import { SHOP_COSMETICS } from '../src/lib/shop';
-import { categoryImage, GAME_IMAGES, ICON_IMAGES } from '../src/lib/assets3d';
+import { categoryImage, FRAME_IMAGES, GAME_IMAGES, ICON_IMAGES, NEW_AVATAR_IMAGES, STAMP_IMAGES, VICTORY_IMAGES } from '../src/lib/assets3d';
 
 const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('58 images optimisées présentes, poids mobile raisonnable', () => {
+  test('72 images optimisées présentes (58 + 14 Noël), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(58);
+    expect(files).toHaveLength(72);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    expect(total).toBeLessThan(1_900_000);
+    expect(total).toBeLessThan(2_400_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(90_000);
     }
     const byPrefix = (prefix: string) => files.filter((f) => f.startsWith(prefix)).length;
-    expect(byPrefix('stamp-')).toBe(8);
+    expect(byPrefix('stamp-')).toBe(12);
     expect(byPrefix('joker-')).toBe(5);
-    expect(byPrefix('frame-')).toBe(5);
-    expect(byPrefix('avatar-')).toBe(6);
-    expect(byPrefix('category-')).toBe(6);
-    expect(byPrefix('victory-')).toBe(3);
+    expect(byPrefix('frame-')).toBe(7);
+    expect(byPrefix('avatar-')).toBe(12);
+    expect(byPrefix('category-')).toBe(7);
+    expect(byPrefix('victory-')).toBe(4);
+    for (const file of [
+      'avatar-noel-chat.webp', 'avatar-noel-pingouin.webp', 'avatar-noel-lutin.webp',
+      'avatar-noel-bonhomme.webp', 'avatar-noel-renne.webp', 'avatar-noel-pizza.webp',
+      'frame-noel-garland.webp', 'frame-noel-snow.webp',
+      'stamp-noel-tree.webp', 'stamp-noel-gift.webp',
+      'stamp-noel-snowflake.webp', 'stamp-noel-hat.webp',
+      'victory-noel.webp', 'category-noel.webp',
+    ]) {
+      expect(files).toContain(file);
+    }
     expect(byPrefix('game-')).toBe(5);
     expect(byPrefix('icon-')).toBe(20);
   });
@@ -33,7 +43,7 @@ describe('images 3D Piza-House', () => {
     expect(prices.stamp_lotto).toBe(250);
     expect(prices.stamp_clover).toBe(300);
     expect(prices.stamp_lightning).toBe(350);
-    expect(SHOP_COSMETICS.filter((c) => c.kind === 'stamp')).toHaveLength(8);
+    expect(SHOP_COSMETICS.filter((c) => c.kind === 'stamp')).toHaveLength(12);
   });
 
   test('nouveaux avatars série soirée, prix client et serveur alignés', () => {
@@ -113,12 +123,30 @@ describe('images 3D Piza-House', () => {
       "Années 2000 à aujourd'hui",
       'Chanson française',
       'Films, Disney et génériques',
+      'Noël',
     ]) {
       expect(categoryImage({ name })).toBeTruthy();
     }
+    expect(categoryImage({ id: 'blindtest:noel' })).toBeTruthy();
+    expect(categoryImage({ slug: 'noel' })).toBeTruthy();
     const setup = read('src/components/screens/SetupScreen.tsx');
     expect(setup).toContain('category-img');
     expect(setup).not.toContain('playlistCount} playlist');
+  });
+
+  test('collection Noël : images mappées par id boutique', () => {
+    for (const id of [
+      'avatar_noel_chat', 'avatar_noel_pingouin', 'avatar_noel_lutin',
+      'avatar_noel_bonhomme', 'avatar_noel_renne', 'avatar_noel_pizza',
+    ]) {
+      expect(NEW_AVATAR_IMAGES[id as keyof typeof NEW_AVATAR_IMAGES]).toBeTruthy();
+    }
+    expect(FRAME_IMAGES.frame_noel_garland).toBeTruthy();
+    expect(FRAME_IMAGES.frame_noel_snow).toBeTruthy();
+    for (const id of ['stamp_noel_tree', 'stamp_noel_gift', 'stamp_noel_snowflake', 'stamp_noel_hat']) {
+      expect(STAMP_IMAGES[id]).toBeTruthy();
+    }
+    expect(VICTORY_IMAGES.victory_noel).toBeTruthy();
   });
 });
 

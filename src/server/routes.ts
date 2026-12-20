@@ -140,6 +140,13 @@ const AVATAR_PRICES: Record<string, number> = {
   avatar_disco_bear: 600,
   avatar_pizza_mascot: 750,
   avatar_unicorn_dj: 900,
+  // Collection Noël 🎄
+  avatar_noel_chat: 350,
+  avatar_noel_pingouin: 400,
+  avatar_noel_lutin: 500,
+  avatar_noel_bonhomme: 600,
+  avatar_noel_renne: 750,
+  avatar_noel_pizza: 900,
 };
 
 function cleanCount(value: unknown, max = 10_000_000): number {

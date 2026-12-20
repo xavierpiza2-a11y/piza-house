@@ -1,7 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
-import { defaultCategories, migratePackCategories } from '../lib/categories';
+import {
+  DEFAULT_CATEGORY_SLUGS,
+  defaultCategories,
+  ensureDefaultCategories,
+  migratePackCategories,
+} from '../lib/categories';
 
 const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
@@ -97,7 +102,11 @@ export async function initDatabase(): Promise<void> {
     await atomicWriteJson(CONFIG_FILE, DEFAULT_CONFIG);
   }
   if (!fs.existsSync(CATEGORIES_FILE)) {
-    await atomicWriteJson(CATEGORIES_FILE, { categories: defaultCategories(), lastDrawn: {} });
+    await atomicWriteJson(CATEGORIES_FILE, {
+      categories: defaultCategories(),
+      lastDrawn: {},
+      seededDefaults: [...DEFAULT_CATEGORY_SLUGS],
+    });
   }
   if (!fs.existsSync(TV_FILE)) {
     await atomicWriteJson(TV_FILE, { pairings: {}, sessions: {}, hostPresence: {} });
@@ -267,20 +276,45 @@ export async function incrementStats(games = 0, answers = 0): Promise<void> {
 export { DATA_DIR, UPLOADS_DIR };
 
 
-// Catégories de playlists (admin) + dernier tirage par jeu/catégorie
+// Catégories de playlists (admin) + dernier tirage par jeu/catégorie.
+// seededDefaults : slugs par défaut déjà semés (voir ensureDefaultCategories) —
+// les nouvelles collections (Noël) s'ajoutent une fois aux bases existantes,
+// une suppression admin ultérieure est respectée.
 export interface PlaylistCategoryState {
   categories: PlaylistCategory[];
   lastDrawn: Record<string, string>;
+  seededDefaults: string[];
+}
+
+function normalizeCategoryState(raw: any): { state: PlaylistCategoryState; changed: boolean } {
+  if (!raw || !Array.isArray(raw.categories) || !raw.categories.length) {
+    return {
+      state: {
+        categories: defaultCategories(),
+        lastDrawn: {},
+        seededDefaults: [...DEFAULT_CATEGORY_SLUGS],
+      },
+      changed: true,
+    };
+  }
+  const ensured = ensureDefaultCategories(raw.categories, raw.seededDefaults);
+  return {
+    state: {
+      categories: ensured.categories,
+      lastDrawn: raw.lastDrawn || {},
+      seededDefaults: ensured.seededDefaults,
+    },
+    changed: ensured.changed,
+  };
 }
 
 export async function getPlaylistCategoryState(): Promise<PlaylistCategoryState> {
-  const raw = await readJsonFile<any>(CATEGORIES_FILE, null);
-  if (!raw || !Array.isArray(raw.categories) || !raw.categories.length) {
-    const state = { categories: defaultCategories(), lastDrawn: {} };
-    await atomicWriteJson(CATEGORIES_FILE, state);
+  return withFileLock(CATEGORIES_FILE, async () => {
+    const raw = await readJsonFile<any>(CATEGORIES_FILE, null);
+    const { state, changed } = normalizeCategoryState(raw);
+    if (changed) await writeJsonUnlocked(CATEGORIES_FILE, state);
     return state;
-  }
-  return { categories: raw.categories, lastDrawn: raw.lastDrawn || {} };
+  });
 }
 
 export async function savePlaylistCategoryState(state: PlaylistCategoryState): Promise<PlaylistCategoryState> {
@@ -291,11 +325,10 @@ export async function savePlaylistCategoryState(state: PlaylistCategoryState): P
 export async function mutatePlaylistCategoryState<R>(fn: (state: PlaylistCategoryState) => R | null): Promise<R | null> {
   return withFileLock(CATEGORIES_FILE, async () => {
     const raw = await readJsonFile<any>(CATEGORIES_FILE, null);
-    const state: PlaylistCategoryState = raw && Array.isArray(raw.categories) && raw.categories.length
-      ? { categories: raw.categories, lastDrawn: raw.lastDrawn || {} }
-      : { categories: defaultCategories(), lastDrawn: {} };
+    const { state, changed } = normalizeCategoryState(raw);
     const result = fn(state);
-    if (result !== null) await writeJsonUnlocked(CATEGORIES_FILE, state);
+    // Écrire aussi quand seul le semis Noël a changé, même si fn refuse.
+    if (result !== null || changed) await writeJsonUnlocked(CATEGORIES_FILE, state);
     return result;
   });
 }

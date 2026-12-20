@@ -227,6 +227,55 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
     image: NEW_AVATAR_IMAGES.avatar_unicorn_dj,
     svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#701a75"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
   },
+  // Collection Noël 🎄
+  avatar_noel_chat: {
+    id: 'avatar_noel_chat',
+    name: 'Chat de Noël 🐱',
+    price: 350,
+    desc: 'Le chat de la maison, bonnet de Noël et air malicieux.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_chat,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#14532d"/><circle cx="50" cy="55" r="30" fill="#fca5a5"/></svg>`,
+  },
+  avatar_noel_pingouin: {
+    id: 'avatar_noel_pingouin',
+    name: 'Pingouin de Noël 🐧',
+    price: 400,
+    desc: 'Pingouin emmitouflé, prêt pour la soirée de Noël.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_pingouin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#0c4a6e"/><circle cx="50" cy="55" r="30" fill="#e2e8f0"/></svg>`,
+  },
+  avatar_noel_lutin: {
+    id: 'avatar_noel_lutin',
+    name: 'Lutin de Noël 🧝',
+    price: 500,
+    desc: 'Le lutin farceur qui prépare les cadeaux en musique.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_lutin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#166534"/><circle cx="50" cy="55" r="30" fill="#fde68a"/></svg>`,
+  },
+  avatar_noel_bonhomme: {
+    id: 'avatar_noel_bonhomme',
+    name: 'Bonhomme de neige ⛄',
+    price: 600,
+    desc: 'Bonhomme de neige souriant, écharpe et carotte au vent.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_bonhomme,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#155e75"/><circle cx="50" cy="55" r="30" fill="#f8fafc"/></svg>`,
+  },
+  avatar_noel_renne: {
+    id: 'avatar_noel_renne',
+    name: 'Renne de Noël 🦌',
+    price: 750,
+    desc: 'Le renne au nez lumineux qui guide le traîneau.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_renne,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#7f1d1d"/><circle cx="50" cy="55" r="30" fill="#d6a05a"/></svg>`,
+  },
+  avatar_noel_pizza: {
+    id: 'avatar_noel_pizza',
+    name: 'Pizza de Noël 🍕',
+    price: 900,
+    desc: 'La part de pizza des fêtes, guirlande et boules de Noël.',
+    image: NEW_AVATAR_IMAGES.avatar_noel_pizza,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#78350f"/><polygon points="50,22 18,82 82,82" fill="#f59e0b"/></svg>`,
+  },
 };
 
 export const BADGES: Badge[] = [
@@ -283,7 +332,8 @@ export function genCode(): string {
 }
 
 export function randAvatar(): string {
-  const keys = Object.keys(DESIGN_AVATARS);
+  // Avatar invité tiré au hasard, hors collection Noël (boutique).
+  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_'));
   return keys[Math.floor(Math.random() * keys.length)] || 'avatar_rockstar';
 }
 

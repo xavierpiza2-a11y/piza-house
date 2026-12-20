@@ -3258,6 +3258,18 @@ textarea.inp {
 @keyframes frameRainbow {
   to { filter: hue-rotate(360deg); }
 }
+/* Collection Noël : repli anneau CSS centré si l'image 3D ne charge pas
+   (avec l'image, .has-frame-img centre avatar et cadre, voir plus bas) */
+.avatar-frame.frame-noel_garland {
+  box-shadow: 0 0 0 2.5px #16a34a, 0 0 0 4px #b91c1c, 0 0 14px 3px rgba(250, 204, 21, .55);
+}
+.avatar-frame.frame-noel_snow {
+  box-shadow: 0 0 0 2.5px #e0f2fe, 0 0 0 4px #38bdf8, 0 0 14px 3px rgba(186, 230, 253, .7);
+}
+/* Victoire Noël : neige et cadeaux qui tombent en douceur */
+.victory-noel .victory-piece {
+  filter: drop-shadow(0 2px 5px rgba(186, 230, 253, .65));
+}
 /* Les conteneurs d'avatar ne doivent pas rogner l'anneau */
 .p-avatar { overflow: visible; }
 .rank-avatar, .fr-avatar, .pod-avatar { overflow: visible; }

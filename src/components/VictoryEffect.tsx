@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { VICTORY_ICONS, victoryImage } from './Cosmetics';
 
 interface VictoryEffectProps {
-  /** Id de l'effet équipé par le vainqueur (victory_pizza/stars/neon). */
+  /** Id de l'effet équipé par le vainqueur (victory_pizza/stars/neon/noel). */
   effectId?: string | null;
   winnerName?: string;
 }
 
 // Effet de victoire du vainqueur sur l'écran des scores finaux :
-// pluie de mini pizzas 3D, pluie d'étoiles 3D ou feu d'artifice néon 3D.
+// pluie de mini pizzas 3D, pluie d'étoiles 3D, feu d'artifice néon 3D
+// ou neige et cadeaux de Noël (image 3D alternée avec flocons/cadeaux).
 // Repli emoji si l'image 3D ne charge pas.
 // Overlay purement décoratif : pointer-events none, ne masque pas les
 // scores, s'efface tout seul, et respecte prefers-reduced-motion.
@@ -36,10 +37,15 @@ export const VictoryEffect: React.FC<VictoryEffectProps> = ({ effectId, winnerNa
   const pieces = useMemo(() => {
     if (!effectId) return [];
     const icon = VICTORY_ICONS[effectId] || '🎉';
-    const count = effectId === 'victory_neon' ? 14 : 26;
+    const count = effectId === 'victory_neon' ? 14 : effectId === 'victory_noel' ? 32 : 26;
     return Array.from({ length: count }, (_, i) => ({
       id: i,
-      icon: effectId === 'victory_neon' ? ['🎆', '✨', '💜', '💙'][i % 4] : icon,
+      icon:
+        effectId === 'victory_neon'
+          ? ['🎆', '✨', '💜', '💙'][i % 4]
+          : effectId === 'victory_noel'
+            ? ['❄️', '🎁', '🎄', '⭐'][i % 4]
+            : icon,
       left: (i * 37 + 11) % 100,
       top: (i * 23 + 7) % 55,
       size: 18 + ((i * 13) % 22),
@@ -92,7 +98,7 @@ export const VictoryEffect: React.FC<VictoryEffectProps> = ({ effectId, winnerNa
                 }
           }
         >
-          {img ? (
+          {img && !(kind === 'noel' && p.id % 2 === 1) ? (
             <img src={img} alt="" aria-hidden="true" draggable={false}
               className="victory-piece-img"
               style={{

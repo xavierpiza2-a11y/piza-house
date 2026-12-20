@@ -88,6 +88,7 @@ fs.writeFileSync(
     }),
     // Compte hérité sans aucun champ boutique : migration douce attendue
     u_autre: baseUser('u_autre', { stars: 30 }),
+    u_noel: baseUser('u_noel', { stars: 5000 }),
     u_trois: baseUser('u_trois', {
       stars: 500,
       unlockedCosmetics: ['stamp_star'],
@@ -113,6 +114,7 @@ const tokenFor = (uid: string) =>
 const joueurToken = tokenFor('u_joueur');
 const autreToken = tokenFor('u_autre');
 const troisToken = tokenFor('u_trois');
+const noelToken = tokenFor('u_noel');
 
 afterAll(() => server.close());
 
@@ -240,7 +242,7 @@ const useJoker = (code: string, token: string | undefined, playerId: string, jok
 
 describe('catalogue boutique', () => {
   test('cosmétiques et prix du contrat', () => {
-    expect(SHOP_COSMETICS).toHaveLength(21);
+    expect(SHOP_COSMETICS).toHaveLength(31);
     const prices = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.price]));
     expect(prices).toEqual({
       frame_neon: 150, frame_gold: 250, frame_pizza: 350, frame_flames: 450, frame_rainbow: 600,
@@ -249,7 +251,15 @@ describe('catalogue boutique', () => {
       stamp_pizza: 100, stamp_star: 175, stamp_micro: 250, stamp_cat: 325, stamp_crown: 400,
       stamp_lotto: 250, stamp_clover: 300, stamp_lightning: 350,
       victory_pizza: 300, victory_stars: 500, victory_neon: 700,
+      frame_noel_garland: 450, frame_noel_snow: 600,
+      title_noel_king: 300, title_noel_queen: 400, title_noel_sleigh: 550,
+      stamp_noel_tree: 250, stamp_noel_gift: 300, stamp_noel_snowflake: 350, stamp_noel_hat: 400,
+      victory_noel: 700,
     });
+    const names = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.name]));
+    expect(names.title_noel_king).toBe('Roi de Noël');
+    expect(names.title_noel_queen).toBe('Reine des neiges');
+    expect(names.title_noel_sleigh).toBe('Terreur du traîneau');
     for (const kind of ['frame', 'title', 'stamp', 'victory']) {
       expect(SHOP_COSMETICS.some((c) => c.kind === kind)).toBe(true);
     }
@@ -273,6 +283,14 @@ describe('catalogue boutique', () => {
     expect(cleanEquippedCosmetics({ frame: 'title_blind_king', title: 'title_blind_king' }, ['frame_neon']))
       .toEqual({});
     expect(cleanEquippedCosmetics({ frame: 'frame_neon' }, ['frame_neon'])).toEqual({ frame: 'frame_neon' });
+    // Collection Noël : possédée du bon type conservée, sinon retirée
+    expect(cleanUnlockedCosmetics(['stamp_noel_tree', 'victory_noel', 'stamp_noel_tree']))
+      .toEqual(['stamp_noel_tree', 'victory_noel']);
+    expect(cleanEquippedCosmetics(
+      { frame: 'frame_noel_snow', stamp: 'stamp_noel_hat', title: 'title_noel_queen', victory: 'victory_noel' },
+      ['frame_noel_snow', 'stamp_noel_hat', 'title_noel_queen', 'victory_noel']
+    )).toEqual({ frame: 'frame_noel_snow', stamp: 'stamp_noel_hat', title: 'title_noel_queen', victory: 'victory_noel' });
+    expect(cleanEquippedCosmetics({ frame: 'frame_noel_garland' }, [])).toEqual({});
     expect(cleanJokerInventory(undefined)).toEqual({ hint: 0, time: 0, second: 0, shield: 0, double: 0 });
     expect(cleanJokerInventory({ hint: 2.9, time: -3, double: 'x' }))
       .toEqual({ hint: 2, time: 0, second: 0, shield: 0, double: 0 });
@@ -374,6 +392,49 @@ describe('profil et achats', () => {
     expect(avatarData.profile.avatar).toBe('avatar_frog_singer');
     expect(avatarData.profile.unlockedAvatars).toContain('avatar_frog_singer');
     expect(avatarData.profile.stars).toBe(360);
+  });
+
+  test('collection Noël : achats, équipement, aucun double achat, invité refusé', async () => {
+    const avatar = await request('POST', '/api/users/u_noel/buy-avatar', noelToken, { avatarId: 'avatar_noel_chat' });
+    expect(avatar.status).toBe(200);
+    const avatarData = await avatar.json();
+    expect(avatarData.purchased).toBe(true);
+    expect(avatarData.profile.avatar).toBe('avatar_noel_chat');
+    expect(avatarData.profile.unlockedAvatars).toContain('avatar_noel_chat');
+    expect(avatarData.profile.stars).toBe(4650);
+    // Re-achat avatar déjà possédé : équipé, aucun débit
+    const avatarAgain = await request('POST', '/api/users/u_noel/buy-avatar', noelToken, { avatarId: 'avatar_noel_chat' });
+    expect(avatarAgain.status).toBe(200);
+    const againData = await avatarAgain.json();
+    expect(againData.purchased).toBe(false);
+    expect(againData.profile.stars).toBe(4650);
+    expect(againData.profile.unlockedAvatars.filter((a: string) => a === 'avatar_noel_chat')).toHaveLength(1);
+
+    for (const [itemId, price] of [
+      ['frame_noel_garland', 450], ['stamp_noel_tree', 250],
+      ['title_noel_king', 300], ['victory_noel', 700],
+    ] as const) {
+      const before = storedUser('u_noel').stars;
+      const res = await request('POST', '/api/users/u_noel/buy-cosmetic', noelToken, { itemId });
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.profile.stars).toBe(before - price);
+      expect(data.profile.unlockedCosmetics).toContain(itemId);
+      // Achat = équipé immédiatement sur son emplacement
+      const kind = itemId.split('_')[0];
+      expect(data.profile.equippedCosmetics[kind]).toBe(itemId);
+      // Double achat cosmétique refusé, aucun débit
+      const dup = await request('POST', '/api/users/u_noel/buy-cosmetic', noelToken, { itemId });
+      expect(dup.status).toBe(409);
+      expect(storedUser('u_noel').stars).toBe(before - price);
+    }
+    // Invité (sans compte) : ni avatar ni cosmétique Noël, défaut conservé
+    expect((await request('POST', '/api/users/u_noel/buy-avatar', undefined, { avatarId: 'avatar_noel_renne' })).status).toBe(401);
+    expect((await request('POST', '/api/users/u_noel/buy-cosmetic', undefined, { itemId: 'stamp_noel_gift' })).status).toBe(401);
+    // Équipement d'un Noël non possédé refusé
+    expect((await request('POST', '/api/users/u_noel/equip-cosmetic', noelToken, {
+      kind: 'stamp', itemId: 'stamp_noel_gift',
+    })).status).toBe(403);
   });
 
   test('classement : cosmétiques équipés, ni inventaire ni étoiles', async () => {

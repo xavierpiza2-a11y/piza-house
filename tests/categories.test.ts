@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
-import { categoryCounts, defaultCategories, migratePackCategories, pickRandomPlaylist, PLAYLIST_SIZES } from '../src/lib/categories';
+import { categoryCounts, DEFAULT_CATEGORY_DEFS, DEFAULT_CATEGORY_SLUGS, defaultCategories, ensureDefaultCategories, migratePackCategories, pickRandomPlaylist, PLAYLIST_SIZES } from '../src/lib/categories';
 import { SavedGame } from '../src/types';
 
 function pack(id: string, gameType: SavedGame['gameType'], categoryId?: string, title = id): SavedGame {
@@ -8,12 +8,20 @@ function pack(id: string, gameType: SavedGame['gameType'], categoryId?: string, 
 }
 
 describe('catégories de playlists', () => {
-  test('6 catégories par jeu musical, 24 au total', () => {
+  test('7 catégories par jeu musical, 28 au total, Noël en dernier', () => {
     const cats = defaultCategories(1);
-    expect(cats).toHaveLength(24);
+    expect(cats).toHaveLength(28);
     for (const game of ['blindtest','bingo_classique','bingo_express','bingo_defi']) {
-      expect(cats.filter((c) => c.gameType === game)).toHaveLength(6);
+      const list = cats.filter((c) => c.gameType === game);
+      expect(list).toHaveLength(7);
+      // Les 6 catégories historiques inchangées, dans le même ordre
+      expect(list.slice(0, 6).map((c) => c.id)).toEqual([
+        `${game}:tubes-ultra-connus`, `${game}:annees-80`, `${game}:annees-90`,
+        `${game}:annees-2000`, `${game}:chanson-francaise`, `${game}:films-disney-generiques`,
+      ]);
+      expect(list[6]).toMatchObject({ id: `${game}:noel`, name: 'Noël', emoji: '🎄', sortOrder: 6 });
     }
+    expect(DEFAULT_CATEGORY_DEFS[6]).toEqual({ slug: 'noel', name: 'Noël', emoji: '🎄' });
     expect(PLAYLIST_SIZES).toEqual({ blindtest: 20, bingo_classique: 40, bingo_express: 25, bingo_defi: 40 });
   });
 
@@ -45,6 +53,52 @@ describe('catégories de playlists', () => {
     expect(setup).not.toContain('playlist${cat.playlistCount');
     expect(setup).not.toContain('`${cat.playlistCount} playlist');
     expect(setup).toContain('<span className="category-name">{cat.name}</span>');
+  });
+
+  test('base existante : Noël semé une fois, existant et suppressions respectés', () => {
+    // Base d'avant Noël (24 catégories, pas de marqueur) + une perso,
+    // une historique supprimée par l'admin (bingo_defi:annees-90)
+    const legacy = defaultCategories(1)
+      .filter((c) => !c.id.endsWith(':noel') && c.id !== 'bingo_defi:annees-90');
+    legacy.push({ id: 'blindtest:cat-perso', gameType: 'blindtest', name: 'Perso', emoji: '🎵', sortOrder: 6, createdAt: 1, updatedAt: 1 });
+    const renamed = legacy.map((c) => c.id === 'blindtest:annees-80' ? { ...c, name: 'Mes années 80' } : c);
+    const first = ensureDefaultCategories(renamed, undefined, 2);
+    expect(first.changed).toBe(true);
+    expect(first.seededDefaults).toEqual(DEFAULT_CATEGORY_SLUGS);
+    const noels = first.categories.filter((c) => c.id.endsWith(':noel'));
+    expect(noels.map((c) => c.id).sort()).toEqual([
+      'bingo_classique:noel', 'bingo_defi:noel', 'bingo_express:noel', 'blindtest:noel',
+    ]);
+    for (const c of noels) expect(c).toMatchObject({ name: 'Noël', emoji: '🎄' });
+    // Rien d'autre touché : perso, renommée, supprimée historique
+    expect(first.categories.find((c) => c.id === 'blindtest:cat-perso')?.name).toBe('Perso');
+    expect(first.categories.find((c) => c.id === 'blindtest:annees-80')?.name).toBe('Mes années 80');
+    expect(first.categories.some((c) => c.id === 'bingo_defi:annees-90')).toBe(false);
+    // Noël après les catégories du jeu (perso comprise)
+    expect(noels.find((c) => c.gameType === 'blindtest')?.sortOrder).toBe(7);
+    // Idempotent, et suppression admin de Noël ensuite respectée
+    const second = ensureDefaultCategories(first.categories, first.seededDefaults, 3);
+    expect(second.changed).toBe(false);
+    expect(second.categories).toHaveLength(first.categories.length);
+    const afterDelete = ensureDefaultCategories(
+      first.categories.filter((c) => c.id !== 'blindtest:noel'),
+      first.seededDefaults,
+      4
+    );
+    expect(afterDelete.changed).toBe(false);
+    expect(afterDelete.categories.some((c) => c.id === 'blindtest:noel')).toBe(false);
+  });
+
+  test('pack Noël sans catégorie rangé dans Noël, catégorie valide conservée', () => {
+    const cats = defaultCategories(1);
+    const migrated = migratePackCategories([
+      pack('n1','blindtest',undefined,'Noël — 20 manches'),
+      pack('n2','bingo_express',undefined,'Christmas Party'),
+      pack('n3','blindtest','blindtest:tubes-ultra-connus','Noël déjà rangée ailleurs'),
+    ], cats);
+    expect(migrated.map((p) => p.categoryId)).toEqual([
+      'blindtest:noel','bingo_express:noel','blindtest:tubes-ultra-connus',
+    ]);
   });
 
   test('compteurs par catégorie', () => {
