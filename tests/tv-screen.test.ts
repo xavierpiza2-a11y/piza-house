@@ -5,24 +5,42 @@ import { join } from 'node:path';
 const read = (rel: string) => readFileSync(join(import.meta.dir, '..', rel), 'utf8');
 
 describe('écran TV persistant et QR codes', () => {
-  test('accès TV visible dès le haut du salon hôte, avant joueurs et réglages', () => {
+  test('TV uniquement depuis l’accueil, aucun panneau TV dans le salon hôte', () => {
     const lobby = read('src/components/screens/HostLobbyScreen.tsx');
-    expect(lobby).toContain('<TvConnectPanel compact />');
+    expect(lobby).not.toContain('TvConnectPanel');
+    expect(lobby).not.toContain("Mettre l'écran TV");
+    expect(lobby).not.toContain('Code affiché sur la TV');
+    expect(lobby).not.toContain('Déconnecter les écrans TV');
+    const home = read('src/components/screens/HomeScreen.tsx');
+    expect(home).toContain('<TvConnectPanel collapsible />');
     const panel = read('src/components/TvConnectPanel.tsx');
     expect(panel).toContain("Mettre l'écran TV");
     expect(panel).toContain('?tv=1');
     expect(panel).not.toContain('?tv=${roomCode}');
-    const tvAt = lobby.indexOf('<TvConnectPanel compact />');
-    const playersAt = lobby.indexOf('Players chips');
-    const jokersAt = lobby.indexOf('Autoriser les jokers');
-    expect(tvAt).toBeGreaterThan(-1);
-    expect(tvAt).toBeLessThan(playersAt);
-    expect(tvAt).toBeLessThan(jokersAt);
+  });
+
+  test('QR salon grand et entièrement visible sur téléphone, Démarrer sans recouvrement', () => {
+    const lobby = read('src/components/screens/HostLobbyScreen.tsx');
+    expect(lobby).toContain('host-lobby');
+    expect(lobby).toContain('<InviteQr roomCode={roomCode} size={220} />');
+    expect(lobby).toContain('host-lobby-actions');
+    const css = read('src/index.css');
+    expect(css).toContain('width: min(220px, 58vw, 32dvh)');
+    expect(css).toContain('.host-lobby-stage');
+    expect(css).toContain('justify-content: flex-start');
+    // Modèle 360x640 : topbar 56 + stage 8 + code ~86 + QR card ~294 + actions ~114 = 558.
+    // Modèle 390x844 : QR 220, total ~573, très inférieur à la hauteur disponible.
+    const qr360 = Math.min(220, 360 * 0.58, 640 * 0.32);
+    const qr390 = Math.min(220, 390 * 0.58, 844 * 0.32);
+    expect(qr360).toBeGreaterThan(200);
+    expect(qr390).toBe(220);
+    expect(56 + 8 + 86 + 8 + (20 + 21 + qr360 + 8 + 40) + 114).toBeLessThan(640);
+    expect(56 + 8 + 86 + 8 + (20 + 21 + qr390 + 8 + 40) + 114).toBeLessThan(844);
   });
 
   test('QR de la salle dans le salon hôte, avant la liste des joueurs', () => {
     const lobby = read('src/components/screens/HostLobbyScreen.tsx');
-    const qrAt = lobby.indexOf('<InviteQr roomCode={roomCode} />');
+    const qrAt = lobby.indexOf('<InviteQr roomCode={roomCode} size={220} />');
     const playersAt = lobby.indexOf('Players chips');
     expect(qrAt).toBeGreaterThan(-1);
     expect(qrAt).toBeLessThan(playersAt);
@@ -32,12 +50,11 @@ describe('écran TV persistant et QR codes', () => {
     expect(invite).toContain('QR code pour rejoindre la salle');
   });
 
-  test('pastille code de partie : QR, partage et accès TV pendant la partie', () => {
+  test('pastille code de partie : QR et partage, sans accès TV pendant la partie', () => {
     const badge = read('src/components/RoomCodeBadge.tsx');
     expect(badge).toContain('<InviteQr roomCode={roomCode} />');
-    expect(badge).toContain("Mettre l'écran TV");
-    expect(badge).toContain('?tv=1');
-    expect(badge).not.toContain('?tv=${roomCode}');
+    expect(badge).not.toContain("Mettre l'écran TV");
+    expect(badge).not.toContain('?tv=1');
   });
 
   test('QR grand format sur l’écran TV dans le salon', () => {

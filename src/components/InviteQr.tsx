@@ -38,8 +38,8 @@ export const InviteQr: React.FC<{ roomCode: string; size?: number }> = ({ roomCo
   };
 
   return (
-    <div className="card dark" style={{ textAlign: 'center' }}>
-      <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70 mb-2">
+    <div className="card dark invite-qr-card" style={{ textAlign: 'center' }}>
+      <div className="invite-qr-title text-[11px] font-extrabold uppercase tracking-wider text-white/70 mb-2">
         📱 Scanne pour rejoindre, sans compte
       </div>
       {dataUrl && (
@@ -48,13 +48,14 @@ export const InviteQr: React.FC<{ roomCode: string; size?: number }> = ({ roomCo
           alt={`QR code pour rejoindre la salle ${roomCode}`}
           width={size}
           height={size}
-          style={{ borderRadius: 16, background: '#fff', padding: 6, margin: '0 auto' }}
+          className="invite-qr-img"
+          style={{ borderRadius: 16, background: '#fff', padding: 8, margin: '0 auto' }}
         />
       )}
       {!dataUrl && (
         <div className="text-xs font-bold text-white/80 break-all">{link}</div>
       )}
-      <div className="flex gap-2 mt-3">
+      <div className="invite-qr-actions flex gap-2 mt-3">
         <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={copy}>
           {copied ? '✅ Lien copié' : '🔗 Copier le lien'}
         </button>

@@ -10,7 +10,6 @@ import { JokerBar, useMyJoker } from '../JokerBar';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
-import { TvConnectPanel } from '../TvConnectPanel';
 
 interface HostLobbyScreenProps {
   room: Room;
@@ -55,7 +54,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   const n = players.length;
 
   return (
-    <div className="game-screen active">
+    <div className="game-screen active host-lobby">
       {/* Topbar */}
       <div className="g-topbar">
         <div className="text-[26px]">{g.emoji}</div>
@@ -67,7 +66,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
       </div>
 
       {/* Stage */}
-      <div className="g-stage bingo-stage">
+      <div className="g-stage bingo-stage host-lobby-stage">
         <div className="w-full max-w-[440px]">
           {/* Code box */}
           <div className="code-box">
@@ -79,9 +78,8 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           ) : null}
           </div>
 
-          <TvConnectPanel compact />
 
-          <InviteQr roomCode={roomCode} />
+          <InviteQr roomCode={roomCode} size={220} />
 
           {/* Players chips */}
           <div className="card dark">
@@ -189,7 +187,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
       </div>
 
       {/* Actions */}
-      <div className="p-4 pb-[calc(24px+env(safe-area-inset-bottom))] shrink-0 max-w-[440px] w-full mx-auto">
+      <div className="host-lobby-actions shrink-0 max-w-[440px] w-full mx-auto">
         <button
           type="button"
           className="btn btn-primary"

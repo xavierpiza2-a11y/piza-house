@@ -48,11 +48,13 @@ describe('bloc écran TV accueil réduit et dépliant', () => {
     expect(panel).toContain('claimTvPairing({ pairingId: result.tvPairId, code: result.pairCode })');
   });
 
-  test('le salon hôte garde le panneau compact déplié', () => {
+  test('le salon hôte ne contient plus aucun accès TV', () => {
     const lobby = read('../src/components/screens/HostLobbyScreen.tsx');
-    expect(lobby).toContain('<TvConnectPanel compact />');
-    const panel = read('../src/components/TvConnectPanel.tsx');
-    expect(panel).toContain('collapsible = false');
+    expect(lobby).not.toContain('TvConnectPanel');
+    expect(lobby).not.toContain("Mettre l'écran TV");
+    const badge = read('../src/components/RoomCodeBadge.tsx');
+    expect(badge).not.toContain("Mettre l'écran TV");
+    expect(badge).toContain('<InviteQr roomCode={roomCode} />');
   });
 
   test("état serveur : non appairé, en cours, puis connecté", () => {

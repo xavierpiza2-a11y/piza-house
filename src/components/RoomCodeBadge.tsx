@@ -28,15 +28,6 @@ export const RoomCodeBadge: React.FC<{ roomCode: string }> = ({ roomCode }) => {
               Un joueur déconnecté peut revenir en scannant ce QR code depuis l’application, ou avec le lien d’invitation.
             </p>
             <InviteQr roomCode={roomCode} />
-            <a
-              className="tv-open-btn"
-              href={`${window.location.pathname}?tv=1`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <span className="tv-open-btn-title">📺 Mettre l'écran TV</span>
-              <span className="tv-open-btn-sub">Une seule fois : il suivra automatiquement toutes tes parties</span>
-            </a>
             <button type="button" className="btn btn-secondary w-full" onClick={() => setOpen(false)}>
               Fermer
             </button>

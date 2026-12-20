@@ -96,7 +96,7 @@ import {
   stampReconnectSession,
   type RoomLookup,
 } from './lib/reconnect';
-import { RoomCodeBadge } from './components/RoomCodeBadge';
+import { GameSessionBar } from './components/GameSessionBar';
 import {
   clearGuestName,
   normalizeGuestIdentity,
@@ -737,10 +737,36 @@ export const App: React.FC = () => {
     await dbSet(`rooms/${roomCode}/phase`, 'reveal');
   };
 
-  // Bingo : l'hôte peut terminer avant la fin du pool (carton plein, heure tardive…)
+  // L'hôte peut arrêter la partie en cours, tous jeux : passage aux
+  // scores finaux, joueurs informés par la diffusion de la salle et
+  // récompenses calculées comme une fin anticipée existante.
   const handleHostEnd = async () => {
     if (!roomCode) return;
     await dbSet(`rooms/${roomCode}/phase`, 'scores');
+  };
+
+  const handleStopGame = async () => {
+    if (!roomCode || !isMJ) return;
+    if (!confirm('Arrêter la partie maintenant ? Tout le monde verra les scores finaux.')) return;
+    await handleHostEnd();
+  };
+
+  // Joueur non hôte, salon ou partie : sortie locale uniquement, la
+  // salle continue pour les autres, son score reste dedans et la
+  // reprise mémorisée est effacée pour ne pas le ramener de force.
+  const handleLeaveGame = () => {
+    if (isMJ) return;
+    const inLobby = room?.phase === 'lobby';
+    if (!confirm(inLobby
+      ? 'Quitter la salle ? Elle continuera pour les autres joueurs.'
+      : 'Quitter la partie ? Elle continuera pour les autres joueurs.')) return;
+    forgetSession();
+    setRoomCode(null);
+    setRoom(null);
+    setIsMJ(false);
+    setPlayer(null);
+    setScreen('home');
+    setCurrentTab('home');
   };
 
   // Bingo Original : pause / reprise du défilement automatique
@@ -1190,6 +1216,9 @@ export const App: React.FC = () => {
 
   // Background selection: Menu screens vs. Specific in-game launched
   const isGameLaunched = screen === 'game' && !!room && ['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase);
+  const isPlayerLobby = screen === 'game' && !!room && room.phase === 'lobby' && !isMJ;
+  const showGameSessionBar = !tvMode && screen === 'game' && !!room && !!roomCode && (isGameLaunched || isPlayerLobby);
+  const canActInGameSession = !!room && (['music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
 
   let currentBgImage = bgMenuPizahouseImg;
   if (isGameLaunched && room) {
@@ -1215,7 +1244,19 @@ export const App: React.FC = () => {
 
       <Confetti trigger={confettiTrigger} />
 
-      {renderCurrentScreen()}
+      {showGameSessionBar ? (
+        <div className="game-shell">
+          <GameSessionBar
+            roomCode={roomCode!}
+            isHost={isMJ}
+            canAct={canActInGameSession}
+            leaveLabel={room?.phase === 'lobby' ? 'Quitter la salle' : 'Quitter la partie'}
+            onStopGame={handleStopGame}
+            onLeaveGame={handleLeaveGame}
+          />
+          {renderCurrentScreen()}
+        </div>
+      ) : renderCurrentScreen()}
 
       {/* Audio des jeux musicaux chez l'hôte et sur l'écran TV séparé :
           lecteur persistant préchargé dès le lobby. Chez l'hôte, le
@@ -1230,8 +1271,6 @@ export const App: React.FC = () => {
       {screen === 'game' && room && roomCode && room.gameType === 'bingo_original' && isMJ && !tvMode && (
         <OriginalNumberVoice room={room} roomCode={roomCode} />
       )}
-
-      {screen === 'game' && roomCode && !tvMode && <RoomCodeBadge roomCode={roomCode} />}
 
       <BottomNav
         currentTab={currentTab}
