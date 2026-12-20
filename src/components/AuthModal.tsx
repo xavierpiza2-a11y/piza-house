@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { AuthApiError, AuthIntent, checkEmailAccount, loginWithEmail } from '../lib/api';
-import { DESIGN_AVATARS } from '../lib/constants';
 import { UserProfile } from '../types';
 
 interface AuthModalProps {
@@ -21,7 +20,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [avatar, setAvatar] = useState('avatar_rockstar');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -83,7 +81,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         cleanEmail,
         password,
         step === 'register' ? name.trim() : undefined,
-        step === 'register' ? avatar : undefined,
+        step === 'register' ? 'avatar_rockstar' : undefined,
         step
       );
       onSuccess(user);
@@ -117,7 +115,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       : step === 'login'
         ? 'Ce compte existe déjà. Entre ton mot de passe pour te connecter.'
         : step === 'register'
-          ? 'Cette adresse est nouvelle. Choisis ton prénom, ton avatar et un mot de passe simple : il protégera ton compte, tes étoiles et tes badges.'
+          ? 'Cette adresse est nouvelle. Choisis ton prénom et un mot de passe simple : il protégera ton compte, tes étoiles et tes badges.'
           : 'Ce compte existe déjà, mais il n’a pas encore de mot de passe. Choisis-en un simple pour le protéger : ta progression, tes étoiles et tes badges sont conservés.';
 
   return (
@@ -218,37 +216,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
                 autoComplete={step === 'login' ? 'current-password' : 'new-password'}
               />
             </div>
-
-            {step === 'register' && (
-              <div>
-                <label className="text-[11px] font-bold text-white/80 uppercase tracking-wider block mb-1">
-                  Choisis ton avatar 3D
-                </label>
-                <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                  {Object.values(DESIGN_AVATARS).map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      className={`flex flex-col items-center p-1 rounded-xl border transition-all ${
-                        avatar === a.id
-                          ? 'border-[#ffd700] bg-yellow-400/20 shadow-md scale-105'
-                          : 'border-white/10 bg-white/5 hover:border-white/30'
-                      }`}
-                      onClick={() => setAvatar(a.id)}
-                    >
-                      {a.image ? (
-                        <img src={a.image} alt={a.name} className="w-9 h-9 rounded-full object-cover" />
-                      ) : (
-                        <div dangerouslySetInnerHTML={{ __html: a.svg(32) }} />
-                      )}
-                      <span className="text-[9px] text-white/90 truncate max-w-full mt-0.5">
-                        {a.name.split(' ')[0]}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <div className="pt-2">
               <button

@@ -352,7 +352,7 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     if (!rateLimit(`login:${clientIp(req)}`, 10, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
     }
-    const { email, password, name, avatar, intent } = req.body || {};
+    const { email, password, name, intent } = req.body || {};
     const cleanEmail = cleanAuthEmail(email);
     if (!cleanEmail) {
       return res.status(400).json({
@@ -450,7 +450,9 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
           email: cleanEmail,
           name: cleanName || cleanEmail.split('@')[0].slice(0, 40),
           photoURL: '',
-          avatar: typeof avatar === 'string' && avatar in AVATAR_PRICES ? avatar : 'avatar_rockstar',
+          // Avatar Cat par défaut : aucun choix à la création, même si
+          // un client envoie un autre avatar.
+          avatar: 'avatar_rockstar',
           isAdmin,
           xp: 0,
           stars: 50,
@@ -466,11 +468,10 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     }
 
     // Une simple connexion ne doit jamais écraser le prénom ou l'avatar
-    // du compte avec des valeurs venues du client. Ils ne sont pris en
-    // compte qu'à la création (ou dans l'ancien parcours sans intention).
+    // du compte avec des valeurs venues du client. L'avatar n'est jamais
+    // pris depuis la création : Cat par défaut, changement ensuite au profil.
     if (authIntent !== 'login' && authIntent !== 'setup') {
       if (cleanName) user.name = cleanName;
-      if (typeof avatar === 'string' && avatar in AVATAR_PRICES) user.avatar = avatar;
     }
     user.email = cleanEmail;
     user.isAdmin = isAdmin;

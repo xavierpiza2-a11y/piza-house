@@ -120,12 +120,14 @@ describe('parcours auth deux étapes côté serveur', () => {
       email: 'nouvelle@exemple.com',
       password: 'pizza-maison',
       name: 'Sophie',
-      avatar: 'avatar_rockstar',
+      avatar: 'avatar_dragon',
       intent: 'register',
     });
     expect(created.status).toBe(200);
     const data = await created.json();
     expect(data.user.name).toBe('Sophie');
+    expect(data.user.avatar).toBe('avatar_rockstar');
+    expect(data.user.unlockedAvatars).toEqual(['avatar_rockstar']);
     expect(data.user.stars).toBe(50);
     expect(data.token).toBeTruthy();
     expect(data.user.passwordHash).toBeUndefined();

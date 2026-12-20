@@ -42,6 +42,9 @@ describe('parcours unique se connecter ou s’inscrire', () => {
     expect(modal).toContain('Bon retour !');
     expect(modal).toContain('Créer mon compte');
     expect(modal).toContain('Protéger mon compte');
+    expect(modal).not.toContain('Choisis ton avatar');
+    expect(modal).not.toContain('DESIGN_AVATARS');
+    expect(modal).toContain("'avatar_rockstar'");
     expect(modal).not.toContain('isRegister');
     expect(modal).not.toContain('Nouveau joueur ?');
     expect(modal).not.toContain('Déjà un compte ?');
@@ -107,6 +110,7 @@ describe('client auth deux étapes', () => {
       const body = JSON.parse(init.body);
       expect(body.intent).toBe('register');
       expect(body.name).toBe('Sophie');
+      expect(body.avatar).toBe('avatar_rockstar');
       return {
         status: 409,
         ok: false,
