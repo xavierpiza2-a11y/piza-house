@@ -494,6 +494,11 @@ export interface AdminGameHistoryEntry {
   createdAt: number;
   finishedAt: number;
   rounds: number;
+  finishReason?: 'natural' | 'host_stopped';
+  completed?: boolean;
+  progress?: number;
+  total?: number;
+  unit?: 'rounds' | 'numbers';
   players: AdminHistoryPlayer[];
   winner?: string;
 }
@@ -509,6 +514,19 @@ export function historyEntryFromRoom(code: string, room: any, finishedAt = Date.
       guest: !!player.guest,
     }))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'fr'));
+  const total = Array.isArray(room.questions) ? room.questions.length : 0;
+  const marked = room.finish && ['natural', 'host_stopped'].includes(room.finish.reason)
+    ? room.finish : null;
+  const originalCarton = room.gameType === 'bingo_original'
+    && Object.values(room.bingo?.milestones || {}).some((m: any) => !!m?.carton);
+  const completed = marked ? !!marked.completed
+    : room.gameType === 'bingo_original' ? originalCarton
+    : total > 0 && Number(room.currentQ || 0) >= total - 1;
+  const progress = marked
+    ? Math.min(total, Math.max(0, Math.floor(Number(marked.progress) || 0)))
+    : room.gameType === 'bingo_original'
+      ? Math.min(total, room.bingo?.drawnNumbers?.length || 0)
+      : completed ? total : Math.min(total, Math.max(0, Number(room.currentQ || 0) + 1));
   return {
     id: `${code.toUpperCase()}:${room.createdAt || 0}:${room.rematchCount || 0}`,
     code: code.toUpperCase(),
@@ -520,8 +538,14 @@ export function historyEntryFromRoom(code: string, room: any, finishedAt = Date.
     playlistTitle: room.playlistTitle,
     createdAt: Number(room.createdAt || finishedAt),
     finishedAt,
-    rounds: Array.isArray(room.questions) ? room.questions.length : 0,
+    rounds: total,
+    finishReason: marked?.reason || (completed ? 'natural' : 'host_stopped'),
+    completed,
+    progress,
+    total,
+    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
     players,
-    winner: players[0]?.name,
+    // Victoire comptabilisée seulement en fin complète à 3 joueurs ou plus.
+    winner: completed && players.length >= 3 ? players[0]?.name : undefined,
   };
 }

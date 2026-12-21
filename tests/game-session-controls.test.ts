@@ -10,7 +10,7 @@ const css = read('src/index.css');
 describe('arrêt et sortie de partie', () => {
   test('hôte : bouton clair, confirmation, scores finaux pour tout le monde', () => {
     expect(bar).toContain('⏹ Arrêter la partie');
-    expect(app).toContain("confirm('Arrêter la partie maintenant ? Tout le monde verra les scores finaux.')");
+    expect(app).toContain('la partie ne sera pas comptabilisée dans les badges de parties, victoires et événements');
     expect(app).toContain('await handleHostEnd();');
     expect(app).toContain("dbSet(`rooms/${roomCode}/phase`, 'scores')");
   });

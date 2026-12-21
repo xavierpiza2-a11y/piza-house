@@ -835,6 +835,9 @@ describe('joker bouclier', () => {
       3: { uu_joueur: { choice: 3, points: 100, time: 10, ts: 4 } },
     };
     room.scores = { uu_joueur: 300 };
+    room.players.p2 = { id: 'p2', name: 'Deux', guest: true };
+    room.players.p3 = { id: 'p3', name: 'Trois', guest: true };
+    room.finish = { reason: 'natural', completed: true, progress: 6, total: 6, unit: 'rounds', finishedAt: 1 };
     room.shopInternal = { players: { uu_joueur: { uid: 'u_joueur', shieldProtectedRound: 2 } } };
     writeRoom('SHLD3', room);
     const res = await request('POST', '/api/rooms/SHLD3/award', joueurToken, {});
@@ -875,7 +878,10 @@ describe('joker double et Bingo Original', () => {
     const room = blindRoom({ phase: 'scores', currentQ: 1, musicStartedAt: null });
     room.players = {
       uu_joueur: player('u_joueur', { jokerUsed: 'double', jokerState: { doubleArmed: true } }),
+      p2: { id: 'p2', name: 'Deux', guest: true },
+      p3: { id: 'p3', name: 'Trois', guest: true },
     };
+    room.finish = { reason: 'natural', completed: true, progress: 6, total: 6, unit: 'rounds', finishedAt: 1 };
     room.answers = {
       0: { uu_joueur: { choice: 2, points: 100, time: 10, ts: 1 } },
       1: { uu_joueur: { choice: 0, points: 100, time: 10, ts: 2 } },

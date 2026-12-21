@@ -799,8 +799,15 @@ export const App: React.FC = () => {
   };
 
   const handleStopGame = async () => {
-    if (!roomCode || !isMJ) return;
-    if (!confirm('Arrêter la partie maintenant ? Tout le monde verra les scores finaux.')) return;
+    if (!roomCode || !isMJ || !room) return;
+    const complete = room.gameType === 'bingo_original'
+      ? Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
+      : (room.phase === 'reveal' || room.phase === 'interlude')
+        && room.currentQ + 1 >= room.questions.length;
+    const message = complete
+      ? 'Terminer la partie maintenant ? Tout le monde verra les scores finaux.'
+      : 'Arrêter la partie maintenant ? Tout le monde verra les scores, mais la partie ne sera pas comptabilisée dans les badges de parties, victoires et événements. Les réponses et actions déjà réussies compteront.';
+    if (!confirm(message)) return;
     await handleHostEnd();
   };
 

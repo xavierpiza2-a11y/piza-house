@@ -420,14 +420,15 @@ describe('historique et exports', () => {
   test('partie terminée importée avec scores et vainqueur', async () => {
     const entry = historyEntryFromRoom('FIN01', JSON.parse(fs.readFileSync(path.join(dataDir, 'rooms.json'), 'utf-8')).FIN01);
     // Renommage admin propagé à la salle existante (cohérence profil).
-    expect(entry?.winner).toBe('Léa Martin');
+    expect(entry?.winner).toBeUndefined(); // fin complète à 2 joueurs : pas de victoire comptabilisée
+    expect(entry?.completed).toBe(true);
     expect((await req('GET', '/api/admin/history', leaToken)).status).toBe(403);
     const res = await req('GET', '/api/admin/history', adminToken);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.history).toHaveLength(1);
     expect(body.history[0]).toMatchObject({
-      code: 'FIN01', gameType: 'blindtest', categoryName: 'Noël', winner: 'Léa Martin',
+      code: 'FIN01', gameType: 'blindtest', categoryName: 'Noël', completed: true,
     });
     expect(body.history[0].players).toEqual([
       expect.objectContaining({ name: 'Léa Martin', score: 900 }),

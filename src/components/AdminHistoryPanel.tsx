@@ -124,6 +124,13 @@ export const AdminHistoryPanel: React.FC = () => {
                       {entry.playlistTitle ? ` · ${entry.playlistTitle}` : ''}
                       {` · ${entry.players.length} joueur(s)`}
                     </span>
+                    <span className="block text-xs text-white/70 mt-0.5">
+                      {entry.completed
+                        ? 'Partie terminée et comptabilisée'
+                        : entry.finishReason === 'host_stopped'
+                          ? `Arrêtée par l’hôte à ${entry.progress ?? 0}/${entry.total ?? entry.rounds} ${entry.unit === 'numbers' ? 'numéro(s)' : 'manche(s)'} · non comptabilisée`
+                          : `Terminée sans fin complète à ${entry.progress ?? 0}/${entry.total ?? entry.rounds} ${entry.unit === 'numbers' ? 'numéro(s)' : 'manche(s)'} · non comptabilisée`}
+                    </span>
                     {entry.winner && (
                       <span className="block text-sm text-[#ffd700] mt-0.5">
                         Vainqueur : {entry.winner}
@@ -142,7 +149,7 @@ export const AdminHistoryPanel: React.FC = () => {
                       </div>
                     ))}
                     <div className="text-xs text-white/60 mt-2">
-                      {entry.rounds} manche(s) · commencée le {new Date(entry.createdAt).toLocaleString('fr-FR')}
+                      {entry.progress ?? entry.rounds}/{entry.total ?? entry.rounds} {entry.unit === 'numbers' ? 'numéro(s) tiré(s)' : 'manche(s) jouée(s)'} · commencée le {new Date(entry.createdAt).toLocaleString('fr-FR')}
                     </div>
                   </div>
                 )}

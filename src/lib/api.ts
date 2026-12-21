@@ -1549,6 +1549,11 @@ export interface AdminHistoryEntryClient {
   createdAt: number;
   finishedAt: number;
   rounds: number;
+  finishReason?: 'natural' | 'host_stopped';
+  completed?: boolean;
+  progress?: number;
+  total?: number;
+  unit?: 'rounds' | 'numbers';
   winner?: string;
   players: { id: string; uid?: string; name: string; score: number; guest?: boolean }[];
 }

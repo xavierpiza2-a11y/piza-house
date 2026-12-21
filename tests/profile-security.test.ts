@@ -256,14 +256,14 @@ describe('Attribution de fin de partie côté serveur', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.awarded).toBe(true);
-    expect(data.earned).toBe(92);
-    expect(data.earnedStars).toBe(33);
-    expect(data.profile.xp).toBe(102);
-    expect(data.profile.stars).toBe(333);
-    expect(data.profile.stats).toEqual(expect.objectContaining({ games: 2, correct: 6, answered: 9, best: 900, wins: 1, podiums: 1, gamesByType: { blindtest: 1 }, winsByType: { blindtest: 1 } }));
-    expect(data.profile.badges).toContain('victory_1');
+    expect(data.earned).toBe(42); // fin complète à 2 joueurs : aucun bonus de classement
+    expect(data.earnedStars).toBe(3);
+    expect(data.profile.xp).toBe(52);
+    expect(data.profile.stars).toBe(303);
+    expect(data.profile.stats).toEqual(expect.objectContaining({ games: 2, correct: 6, answered: 9, best: 900, wins: 0, podiums: 0, gamesByType: { blindtest: 1 } }));
+    expect(data.profile.badges).not.toContain('victory_1');
     expect(data.profile.badges).not.toContain('score_800');
-    expect(data.newBadges).toContain('victory_1');
+    expect(data.newBadges).not.toContain('victory_1');
   });
 
   test('second appel idempotent : aucune double attribution', async () => {
@@ -272,8 +272,8 @@ describe('Attribution de fin de partie côté serveur', () => {
     const data = await res.json();
     expect(data.awarded).toBe(false);
     expect(data.earned).toBe(0);
-    expect(data.profile.xp).toBe(102);
-    expect(data.profile.stars).toBe(333);
+    expect(data.profile.xp).toBe(52);
+    expect(data.profile.stars).toBe(303);
   });
 });
 
@@ -285,7 +285,7 @@ describe('Achat avatar côté serveur', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.purchased).toBe(true);
-    expect(data.profile.stars).toBe(133);
+    expect(data.profile.stars).toBe(103);
     expect(data.profile.unlockedAvatars).toContain('avatar_lion');
     expect(data.profile.avatar).toBe('avatar_lion');
   });
@@ -296,7 +296,7 @@ describe('Achat avatar côté serveur', () => {
     });
     expect(res.status).toBe(400);
     const me = await (await request('GET', '/api/auth/me', userToken)).json();
-    expect(me.user.stars).toBe(133);
+    expect(me.user.stars).toBe(103);
     expect(me.user.unlockedAvatars).not.toContain('avatar_dragon');
   });
 });

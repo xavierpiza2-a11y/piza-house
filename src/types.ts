@@ -165,6 +165,15 @@ export interface BingoState {
   revealAt?: number | null;
 }
 
+export interface RoomFinish {
+  reason: 'natural' | 'host_stopped';
+  completed: boolean;
+  progress: number;
+  total: number;
+  unit: 'rounds' | 'numbers';
+  finishedAt: number;
+}
+
 export interface Room {
   title: string;
   gameType: GameType;
@@ -252,6 +261,9 @@ export interface Room {
   // Interne serveur : clés de commentaires banque déjà servies (anti-répétition)
   usedCommentKeys?: string[];
   tvUsed?: boolean;
+  // Raison de fin calculée côté serveur : seule une fin complète
+  // compte comme partie jouée dans les statistiques et badges.
+  finish?: RoomFinish;
   progressionCelebrations?: Record<string, {
     playerId: string; level: number; levelName: string;
     newBadges: string[]; rewards: string[]; ts: number;

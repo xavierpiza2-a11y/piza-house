@@ -1,4 +1,4 @@
-import { GameType, isBingoType, JokerId, Room } from '../types';
+import { GameType, isBingoType, JokerId, Room, RoomFinish } from '../types';
 import { cleanEquippedCosmetics, cleanJokersUsed, MAX_JOKERS_PER_GAME } from '../lib/shop';
 import { audioSyncPending, effectiveMusicStartedAt } from '../lib/audioSync';
 import {
@@ -91,6 +91,97 @@ function revealedUpTo(room: Room): number {
   if (room.phase === 'reveal') return room.currentQ;
   if (room.phase === 'interlude') return room.interludeRound ?? room.currentQ;
   return room.currentQ - 1; // lobby / music : manches passées uniquement
+}
+
+// ── Raison de fin et partie comptabilisée ──
+// Le serveur seul marque la fin. Une partie ne compte dans les
+// statistiques de parties/victoires/événements que si elle va à sa
+// vraie fin : toutes les manches révélées pour Blind Test et bingos
+// musicaux, carton plein pour le Bingo Original. Un arrêt hôte avant,
+// même à la dernière manche en cours, conserve les actions réelles
+// mais ne compte pas comme partie jouée.
+export function roomProgress(room: Room, phase: Room['phase'] = room.phase): number {
+  const total = Array.isArray(room.questions) ? room.questions.length : 0;
+  if (room.gameType === 'bingo_original') {
+    return Math.min(total, room.bingo?.drawnNumbers?.length || 0);
+  }
+  if (isBingoType(room.gameType) && room.bingoInternal?.revealedRounds?.length) {
+    return Math.min(total, new Set(room.bingoInternal.revealedRounds).size);
+  }
+  if (phase === 'reveal') return Math.min(total, room.currentQ + 1);
+  if (phase === 'interlude') return Math.min(total, (room.interludeRound ?? room.currentQ) + 1);
+  if (phase === 'scores') return Math.min(total, room.currentQ + 1);
+  return Math.min(total, Math.max(0, room.currentQ));
+}
+
+function hasOriginalCarton(room: Room): boolean {
+  return Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
+    || (!!room.bingo?.stageStop && room.bingo.stageStop.nextStage === null
+      && room.bingo.stageStop.completedStages.includes(3));
+}
+
+export function cleanRoomFinish(room: Room): RoomFinish | undefined {
+  const f = room.finish as RoomFinish | undefined;
+  const total = Array.isArray(room.questions) ? room.questions.length : 0;
+  if (!f || !['natural', 'host_stopped'].includes(f.reason)) return undefined;
+  return {
+    reason: f.reason,
+    completed: !!f.completed,
+    progress: Math.min(total, Math.max(0, Math.floor(Number(f.progress) || 0))),
+    total,
+    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
+    finishedAt: Number(f.finishedAt) || Date.now(),
+  };
+}
+
+/** Fin effective, y compris salles héritées sans marqueur. */
+export function roomFinish(room: Room): RoomFinish | null {
+  if (room.phase !== 'scores') return null;
+  const marked = cleanRoomFinish(room);
+  if (marked) return marked;
+  const total = Array.isArray(room.questions) ? room.questions.length : 0;
+  if (room.gameType === 'bingo_original') {
+    const carton = hasOriginalCarton(room);
+    return {
+      reason: carton ? 'natural' : 'host_stopped',
+      completed: carton,
+      progress: roomProgress(room),
+      total,
+      unit: 'numbers',
+      finishedAt: Date.now(),
+    };
+  }
+  const completed = total > 0 && room.currentQ >= total - 1;
+  return {
+    reason: completed ? 'natural' : 'host_stopped',
+    completed,
+    progress: completed ? total : roomProgress(room),
+    total,
+    unit: 'rounds',
+    finishedAt: Date.now(),
+  };
+}
+
+export function markRoomFinished(
+  room: Room,
+  reason: RoomFinish['reason'],
+  options: { completed?: boolean; progress?: number; now?: number } = {}
+): RoomFinish {
+  const total = Array.isArray(room.questions) ? room.questions.length : 0;
+  const completed = options.completed ?? (
+    room.gameType === 'bingo_original'
+      ? hasOriginalCarton(room)
+      : total > 0 && roomProgress(room, 'reveal') >= total
+  );
+  room.finish = {
+    reason: completed ? 'natural' : reason,
+    completed,
+    progress: Math.min(total, Math.max(0, Math.floor(options.progress ?? roomProgress(room)))),
+    total,
+    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
+    finishedAt: options.now ?? Date.now(),
+  };
+  return room.finish;
 }
 
 // Copie de la salle sans les bonnes réponses des manches non révélées,
@@ -748,7 +839,7 @@ function stampOriginalCell(
     const nextStage = maxNew >= 3 ? null : maxNew + 1;
     room.bingo.stageStop = { round: room.currentQ, completedStages, winners, nextStage };
     room.bingo.originalStage = nextStage ?? 3;
-    if (!nextStage) room.phase = 'scores'; // carton plein : fin de partie
+    if (!nextStage) { room.phase = 'scores'; markRoomFinished(room, 'natural', { completed: true, now }); } // carton plein : fin de partie
   }
   return { ok: true, stamped: true, points, speedBonus, firstBonus: firstBonusTotal };
 }
@@ -1059,8 +1150,10 @@ export function advanceOriginalAuto(
 
   const isLast = room.currentQ + 1 >= room.questions.length;
   if (isLast) {
-    // 75 numéros épuisés sans carton plein : scores finaux.
+    // 75 numéros épuisés sans carton plein : scores finaux, mais pas
+    // de partie comptabilisée (seul le carton plein compte).
     room.phase = 'scores';
+    markRoomFinished(room, 'natural', { completed: false, progress: room.questions.length, now });
     room.bingo.revealAt = null;
     return true;
   }

@@ -66,7 +66,11 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
   },
 };
 
+const COUNTED_GAME_LINE =
+  'Badges : une partie compte seulement si elle va jusqu’à sa vraie fin (carton plein au Bingo Original). Victoires et podiums comptent à partir de 3 joueurs. Si l’hôte arrête avant, les réponses et actions réussies comptent, mais pas la partie.';
+
 export function gameRulesFor(gameType?: string): GameRules | null {
   if (!gameType) return null;
-  return GAME_RULES[gameType as GameType] || null;
+  const rules = GAME_RULES[gameType as GameType];
+  return rules ? { ...rules, lines: [...rules.lines, COUNTED_GAME_LINE] } : null;
 }

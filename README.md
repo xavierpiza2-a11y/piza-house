@@ -102,6 +102,8 @@ Le module **« Nous contacter »**, accessible depuis l'accueil, le profil et le
 
 La progression d'un compte comprend 30 niveaux, du niveau 1 « Recrue » au niveau 30 « Légende de la maison ». Les grands jalons donnent une récompense unique côté serveur : étoiles au niveau 5, cadre et titre exclusifs au niveau 10, joker au niveau 15, effet de victoire exclusif au niveau 20, puis titre et cadre doré au niveau 30. Une migration ne fait jamais perdre un niveau, un badge ou une récompense déjà acquis.
 
+Une partie compte dans les statistiques et badges de parties seulement si elle va jusqu'à sa vraie fin : toutes les manches pour le Blind Test et les bingos musicaux, carton plein pour le Bingo Original. Si l'hôte arrête avant, les réponses, séries, rapidité, quines et autres actions réellement réussies comptent, mais pas la partie, la victoire, le podium, l'hébergement, la TV, la revanche ni l'événement, et le joker Étoiles doublées n'est pas consommé. Victoires, podiums et bonus de classement comptent seulement à partir de 3 joueurs ; une partie complète à 1 ou 2 joueurs reste comptabilisée sans victoire ni podium. L'historique admin indique la raison de fin et l'avancement réel.
+
 Les succès sont organisés en huit familles — Parcours, Oreille musicale, Rapidité, Victoires, Bingo, Soirée et famille, Collection et Événements — avec paliers, raretés, progression chiffrée et médaillons 3D. Jusqu'à trois badges favoris peuvent être épinglés sur le profil et le classement. Les anciens succès restent conservés, et les statistiques par jeu alimentent les badges propres au Blind Test, aux quatre bingos, à l'écran TV et aux événements saisonniers.
 
 ## Boutique, cosmétiques et jokers

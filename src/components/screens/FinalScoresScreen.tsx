@@ -58,6 +58,11 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
           </div>
         )}
         <p className="text-white/70 text-xs font-bold mb-4">{room.title}</p>
+        {room.finish && !room.finish.completed && (
+          <div className="bingo-stage-stop" role="status" style={{ marginBottom: 12 }}>
+            Partie arrêtée à {room.finish.progress}/{room.finish.total} {room.finish.unit === 'numbers' ? 'numéro(s)' : 'manche(s)'} : réponses et actions réussies comptent, mais cette partie ne compte pas dans les badges de parties, victoires et événements.
+          </div>
+        )}
 
         {progressionToast && (
           <div id="xpToast" className="progression-toast" role="status">

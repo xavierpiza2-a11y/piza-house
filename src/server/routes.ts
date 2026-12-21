@@ -125,12 +125,15 @@ import {
   computePoints,
   ensureBingoGrid,
   initBingoState,
+  markRoomFinished,
   markShieldProtection,
   pendingTimeExtensionUntil,
   privateJokerState,
   publishInterludeComment,
   recordBingoTap,
   resetRoomShopState,
+  roomFinish,
+  roomProgress,
   roundDeadline,
   setOriginalAutoPaused,
   setOriginalDrawIntervalSec,
@@ -1634,6 +1637,13 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     else delete room.originalDrawIntervalSec;
     delete room.shopInternal;
     delete room.rewardsApplied;
+    delete room.finish;
+    room.phase = 'lobby';
+    room.currentQ = 0;
+    room.answers = {};
+    room.scores = {};
+    room.rematchCount = 0;
+    room.packRecorded = false;
     {
       const profile = await authProfileSnapshot(req);
       const cleaned: Record<string, Player> = {};
@@ -1839,6 +1849,12 @@ async function applyDeferredTransition(code: string): Promise<void> {
       applyBingoReveal(r, deferred.fromQ);
     }
     r.phase = deferred.phase;
+    if (deferred.phase === 'scores') {
+      markRoomFinished(r, 'host_stopped', {
+        completed: false,
+        progress: Math.min(r.questions.length, deferred.fromQ + 1),
+      });
+    }
     if (deferred.phase === 'interlude') r.interludeRound = deferred.interludeRound ?? deferred.fromQ;
     if (deferred.phase === 'music') {
       r.currentQ = Math.min(Math.max(0, deferred.currentQ), Math.max(0, r.questions.length - 1));
@@ -1921,6 +1937,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     const updated = await updateRoom(code, (room) => {
       const prevPhase = room.phase;
       const prevQ = room.currentQ;
+      const prevInterludeRound = room.interludeRound;
       if (typeof body.title === 'string') room.title = body.title.slice(0, 80);
       // hostPlays passe uniquement par /host-plays (salon + joueurs synchronisés).
       // Bingo Original : pause / reprise manuelle du défilement automatique
@@ -2003,13 +2020,48 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         // Bingo Original : tirage du numéro de cette manche (serveur)
         advanceBingoDraw(room);
       }
+      // Raison de fin calculée par le serveur, jamais acceptée du client.
+      if ((prevPhase === 'scores' && room.phase === 'lobby')
+        || (prevPhase === 'lobby' && room.phase === 'music')) {
+        delete room.finish;
+      }
+      if (room.phase === 'scores' && prevPhase !== 'scores') {
+        const total = room.questions.length;
+        if (room.gameType === 'bingo_original') {
+          const progress = roomProgress(room);
+          const carton = Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
+            || (!!room.bingo?.stageStop && room.bingo.stageStop.nextStage === null
+              && room.bingo.stageStop.completedStages.includes(3));
+          if (carton) {
+            markRoomFinished(room, 'natural', { completed: true, progress });
+          } else if (progress >= total && body.phase !== 'scores') {
+            markRoomFinished(room, 'natural', { completed: false, progress: total });
+          } else {
+            markRoomFinished(room, 'host_stopped', { completed: false, progress });
+          }
+        } else {
+          const reached = prevPhase === 'lobby' ? 0 : prevPhase === 'interlude'
+            ? (prevInterludeRound ?? prevQ) + 1
+            : prevQ + 1;
+          const completed = total > 0
+            && (prevPhase === 'reveal' || prevPhase === 'interlude')
+            && reached >= total;
+          markRoomFinished(room, completed ? 'natural' : 'host_stopped', {
+            completed,
+            progress: completed ? total : Math.min(total, Math.max(0, reached)),
+          });
+        }
+      } else if (room.phase === 'scores' && !room.finish) {
+        const legacy = roomFinish(room);
+        if (legacy) room.finish = legacy;
+      }
       return room;
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', updated);
     if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
     // Pack rejoué terminé : meilleur score + compteur dans son dossier
-    if (updated.phase === 'scores' && updated.packId && !updated.packRecorded) {
+    if (updated.phase === 'scores' && roomFinish(updated)?.completed && updated.packId && !updated.packRecorded) {
       const pack = (await getAllSavedGames())[updated.packId];
       if (pack) {
         const entries = Object.entries(updated.scores || {});
@@ -2484,6 +2536,9 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
     const sorted = [...playersList].sort(
       (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0)
     );
+    const finish = roomFinish(room);
+    const completed = !!finish?.completed;
+    const countedRanking = completed && playersList.length >= 3;
     let earned = 0;
     let correct = 0;
     let answered = 0;
@@ -2523,18 +2578,18 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       }
     }
     const rank = sorted.findIndex((p) => p.id === myId);
-    if (rank === 0) earned += 50;
-    else if (rank === 1) earned += 30;
-    else if (rank === 2) earned += 20;
+    if (countedRanking && rank === 0) earned += 50;
+    else if (countedRanking && rank === 1) earned += 30;
+    else if (countedRanking && rank === 2) earned += 20;
 
     let baseStars = fastCount * 3;
     if (maxStreak >= 10) baseStars += 40;
     else if (maxStreak >= 5) baseStars += 20;
     else if (maxStreak >= 3) baseStars += 8;
-    if (rank === 0) baseStars += 30;
-    else if (rank === 1) baseStars += 20;
-    else if (rank === 2) baseStars += 10;
-    else baseStars += 5;
+    if (countedRanking && rank === 0) baseStars += 30;
+    else if (countedRanking && rank === 1) baseStars += 20;
+    else if (countedRanking && rank === 2) baseStars += 10;
+    else if (countedRanking) baseStars += 5;
 
     const currentEvent = await activeEvent();
     // Attribution atomique : marqueur anti-double, étoiles (doublées si
@@ -2544,7 +2599,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
     const outcome = await mutateUser<{
       awarded: boolean; earned: number; earnedStars: number; doubleApplied: boolean;
       newBadges: string[]; rewards: string[]; level: number; levelName: string;
-      previousLevel: number; profile: UserProfile;
+      previousLevel: number; profile: UserProfile; completed: boolean; finish: typeof finish;
     }>(uid, (stored) => {
       const user = sanitizeStoredUser(stored as StoredUser);
       const progression = cleanProgression(user.progression, user.xp || 0, user.stars || 0);
@@ -2555,31 +2610,31 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         return { result: {
           awarded: false, earned: 0, earnedStars: 0, doubleApplied: false,
           newBadges: [], rewards: [], level: lv.level, levelName: lv.name,
-          previousLevel, profile: publicUser(user),
+          previousLevel, profile: publicUser(user), completed, finish,
         } };
       }
       const migrationRewards = [...(user.progressionRewardsJustGranted || [])];
       const inventory = cleanJokerInventory(user.jokers);
-      const doubleApplied = doubleArmed && inventory.double > 0;
+      const doubleApplied = completed && doubleArmed && inventory.double > 0;
       if (doubleApplied) inventory.double -= 1;
       const earnedStars = doubleApplied ? baseStars * 2 : baseStars;
 
       const stats = cleanStats(user.stats);
       const gameType = room.gameType;
-      stats.games += 1;
+      if (completed) stats.games += 1;
       stats.correct += correct;
       stats.answered += answered;
       stats.best = Math.max(stats.best, room.scores?.[myId] || 0);
       stats.gamesByType = stats.gamesByType || {};
-      if (STAT_GAME_TYPES.includes(gameType)) stats.gamesByType[gameType] = (stats.gamesByType[gameType] || 0) + 1;
-      if (rank === 0) {
+      if (completed && STAT_GAME_TYPES.includes(gameType)) stats.gamesByType[gameType] = (stats.gamesByType[gameType] || 0) + 1;
+      if (countedRanking && rank === 0) {
         stats.wins = (stats.wins || 0) + 1;
         stats.winsByType = stats.winsByType || {};
         if (STAT_GAME_TYPES.includes(gameType)) stats.winsByType[gameType] = (stats.winsByType[gameType] || 0) + 1;
         if (gameType === 'bingo_original') stats.originalWins = (stats.originalWins || 0) + 1;
       }
-      if (rank >= 0 && rank <= 2) stats.podiums = (stats.podiums || 0) + 1;
-      if (answered >= 3 && correct === answered) stats.perfectGames = (stats.perfectGames || 0) + 1;
+      if (countedRanking && rank >= 0 && rank <= 2) stats.podiums = (stats.podiums || 0) + 1;
+      if (completed && answered >= Math.ceil(nQ / 2) && answered > 0 && correct === answered) stats.perfectGames = (stats.perfectGames || 0) + 1;
       stats.bestStreak = Math.max(stats.bestStreak || 0, maxStreak);
       stats.fastAnswers = (stats.fastAnswers || 0) + fastCount;
       if (fastestTime > 0 && fastestTime < 2) stats.fastUnder2 = (stats.fastUnder2 || 0) + 1;
@@ -2598,18 +2653,18 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       if (Object.values(room.bingo?.challenges || {}).some((c) => c.playerId === myId)) {
         stats.challengeWins = (stats.challengeWins || 0) + 1;
       }
-      if (room.hostId === myId) stats.hostedGames = (stats.hostedGames || 0) + 1;
-      if (room.tvUsed) stats.tvGames = (stats.tvGames || 0) + 1;
-      if ((room.rematchCount || 0) > 0) stats.rematches = (stats.rematches || 0) + 1;
-      if (playersList.length >= 4) stats.bigGames = (stats.bigGames || 0) + 1;
+      if (completed && room.hostId === myId) stats.hostedGames = (stats.hostedGames || 0) + 1;
+      if (completed && room.tvUsed) stats.tvGames = (stats.tvGames || 0) + 1;
+      if (completed && (room.rematchCount || 0) > 0) stats.rematches = (stats.rematches || 0) + 1;
+      if (completed && playersList.length >= 4) stats.bigGames = (stats.bigGames || 0) + 1;
       const parisHour = Number(new Intl.DateTimeFormat('fr-FR', {
         hour: 'numeric', hour12: false, timeZone: 'Europe/Paris',
       }).format(new Date()));
-      if (parisHour >= 22 || parisHour < 6) stats.nightGames = (stats.nightGames || 0) + 1;
-      if (parisHour >= 6 && parisHour < 9) stats.earlyGames = (stats.earlyGames || 0) + 1;
-      if (currentEvent) {
+      if (completed && (parisHour >= 22 || parisHour < 6)) stats.nightGames = (stats.nightGames || 0) + 1;
+      if (completed && parisHour >= 6 && parisHour < 9) stats.earlyGames = (stats.earlyGames || 0) + 1;
+      if (completed && currentEvent) {
         stats.eventGames = (stats.eventGames || 0) + 1;
-        if (rank === 0) stats.eventWins = (stats.eventWins || 0) + 1;
+        if (countedRanking && rank === 0) stats.eventWins = (stats.eventWins || 0) + 1;
         if (currentEvent.theme === 'noel' && new Date().getFullYear() <= 2027) {
           stats.noel2026Games = (stats.noel2026Games || 0) + 1;
         }
@@ -2618,7 +2673,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       const successfulJokers = usedJokers.filter((id) =>
         id === 'double' ? doubleApplied
         : id === 'shield' ? protectedRound >= 0
-        : correct > 0 || rank <= 2
+        : correct > 0 || (countedRanking && rank <= 2)
       ).length;
       if (successfulJokers > 0) {
         stats.jokersSuccessful = (stats.jokersSuccessful || 0) + successfulJokers;
@@ -2640,7 +2695,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         next: user as UserProfile,
         result: {
           awarded: true, earned, earnedStars, doubleApplied, newBadges, rewards,
-          level: lv.level, levelName: lv.name, previousLevel, profile: publicUser(user),
+          level: lv.level, levelName: lv.name, previousLevel, profile: publicUser(user), completed, finish,
         },
       };
     });
@@ -2649,10 +2704,12 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
     const marked = await updateRoom(code, (r) => {
       if (!r.rewardsApplied) r.rewardsApplied = {};
       r.rewardsApplied[uid] = true;
-      const internal = r.shopInternal?.players?.[myId];
-      if (internal) internal.doubleArmed = false;
-      const player = r.players?.[myId];
-      if (player?.jokerState) player.jokerState = { ...player.jokerState, doubleArmed: false };
+      if (outcome.doubleApplied) {
+        const internal = r.shopInternal?.players?.[myId];
+        if (internal) internal.doubleArmed = false;
+        const player = r.players?.[myId];
+        if (player?.jokerState) player.jokerState = { ...player.jokerState, doubleArmed: false };
+      }
       if (outcome.awarded && (outcome.newBadges.length || outcome.level > outcome.previousLevel || outcome.rewards.length)) {
         r.progressionCelebrations = r.progressionCelebrations || {};
         r.progressionCelebrations[myId] = {
@@ -2758,6 +2815,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.interludeComment = null;
       room.finalComments = null;
       room.rematchCount = (room.rematchCount || 0) + 1;
+      delete room.finish;
       // Nouvelle partie : jokers et marqueurs de récompenses remis à zéro
       // (un double armé non consommé dans la partie précédente le reste
       // en inventaire, il n'est consommé qu'à l'attribution).
