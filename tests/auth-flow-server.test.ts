@@ -187,7 +187,9 @@ describe('parcours auth deux étapes côté serveur', () => {
     expect(data.user.avatar).toBe('avatar_lion');
     expect(data.user.xp).toBe(123);
     expect(data.user.stars).toBe(456);
-    expect(data.user.badges).toEqual(['first_game']);
+    expect(data.user.badges).toEqual(expect.arrayContaining(['first_game']));
+    expect(data.user.badges).not.toContain('avatar_vip'); // seuil durci : 2 avatars achetés
+    expect(data.user.badges).not.toContain('stars_earned_300'); // seuil durci à 600
 
     const check = await request('POST', '/api/auth/check-email', { email: legacyEmail });
     expect(await check.json()).toEqual({ exists: true, needsPasswordSetup: false });

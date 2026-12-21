@@ -495,7 +495,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               <div className="text-white/70 text-center py-5">Aucun joueur ne correspond à ces critères.</div>
             )}
             {visibleProfiles.map((p) => {
-              const lv = levelFor(p.xp);
+              const lv = levelFor(p.xp, p.progression?.levelFloor);
               return (
                 <div key={p.uid} className="a-item">
                   <div className="rank-avatar"><AvatarDisplay player={p} size={40} /></div>

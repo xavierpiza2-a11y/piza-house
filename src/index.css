@@ -5080,3 +5080,36 @@ textarea.inp {
   flex-shrink: 0; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px;
   background: #1c1203; color: #fde68a; font-weight: 1000; cursor: pointer;
 }
+
+/* Badges en familles : médaillons 3D, paliers, progression, favoris */
+.badge-medallion{position:relative;display:inline-flex;flex:0 0 auto;border-radius:999px;padding:3px;background:linear-gradient(145deg,#8a5a2b,#d99a4e,#6f421d);box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 0 0 2px rgba(255,255,255,.18)}
+.badge-medallion.tier-argent{background:linear-gradient(145deg,#64748b,#e2e8f0,#475569)}
+.badge-medallion.tier-or{background:linear-gradient(145deg,#92400e,#facc15,#b45309)}
+.badge-medallion.tier-diamant{background:linear-gradient(145deg,#0e7490,#a5f3fc,#7c3aed)}
+.badge-medallion img{width:100%;height:100%;object-fit:cover;border-radius:999px;display:block}
+.badge-medallion.is-locked img{filter:grayscale(1) brightness(.45) contrast(1.05)}
+.badge-medallion.is-unlocked{filter:drop-shadow(0 0 10px rgba(250,204,21,.35))}
+.badge-lock{position:absolute;right:-2px;bottom:-2px;font-size:15px;background:rgba(8,10,24,.88);border-radius:999px;padding:2px}
+.badge-family{margin:18px 0}
+.badge-family-title{font-weight:900;color:#fff;margin:0 0 10px;font-size:16px}
+.badge-rarity{font-size:10px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#facc15}
+.badge-progress{display:block;height:7px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0 4px;width:100%}
+.badge-progress>span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#22d3ee,#a855f7,#facc15);transition:width .35s ease}
+.badge-progress-label,.badge-date{font-size:11px;font-weight:800;color:rgba(255,255,255,.78)}
+.badge-fav-hint{font-size:12px;color:rgba(255,255,255,.75);font-weight:700;margin:-8px 0 4px}
+.badge-fav-btn{margin-top:8px;border:1px solid rgba(250,204,21,.45);background:rgba(250,204,21,.1);color:#fde68a;border-radius:999px;padding:5px 10px;font-weight:900;font-size:11px}
+.badge-fav-btn.is-fav{background:rgba(250,204,21,.28);color:#fff7cc}
+.next-badge-card{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin:12px 0;padding:12px;border-radius:20px;border:1px solid rgba(250,204,21,.35);background:rgba(13,15,35,.58);color:#fff;backdrop-filter:blur(6px)}
+.next-badge-card strong,.next-badge-card small{display:block}
+.next-badge-card small{color:rgba(255,255,255,.78);font-weight:700;margin:3px 0 7px}
+.rank-favorite-badges{display:flex;gap:5px;margin-top:5px}
+.progression-toast{display:grid;gap:8px;margin:12px 0}
+.badge-unlock{display:flex;align-items:center;gap:12px;text-align:left;animation:badgeUnlock .55s cubic-bezier(.2,1.4,.4,1) both}
+.badge-unlock small{display:block;opacity:.82;font-weight:700}
+@keyframes badgeUnlock{from{transform:scale(.86);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.badge-unlock{animation:none}.badge-progress>span{transition:none}}
+.tvs-progression-celebration{display:grid;gap:10px;justify-items:center;margin:16px auto;padding:16px 22px;border-radius:24px;background:rgba(13,15,35,.68);border:1px solid rgba(250,204,21,.45);color:#fff;font-size:clamp(18px,2.4vw,30px)}
+.tvs-celebration-badges{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
+.tvs-celebration-badge{display:inline-flex;align-items:center;gap:9px;font-weight:900}
+.avatar-frame.frame-level10{box-shadow:0 0 0 3px #facc15,0 0 22px rgba(168,85,247,.8)}
+.avatar-frame.frame-level30{box-shadow:0 0 0 4px #f59e0b,0 0 30px rgba(250,204,21,.95)}

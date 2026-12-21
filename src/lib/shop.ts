@@ -12,6 +12,7 @@ export interface ShopCosmetic {
   desc: string;
   price: number;
   icon: string;
+  exclusive?: boolean;
 }
 
 export interface ShopJoker {
@@ -59,6 +60,12 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'victory_stars', kind: 'victory', name: "Pluie d'étoiles", desc: "Une pluie d'étoiles pour célébrer ta victoire.", price: 500, icon: '🌟' },
   { id: 'victory_neon', kind: 'victory', name: "Feu d'artifice néon", desc: "Un feu d'artifice néon digne d'une grande finale.", price: 700, icon: '🎆' },
   { id: 'victory_noel', kind: 'victory', name: 'Neige et cadeaux de Noël', desc: 'Une pluie de neige et de cadeaux quand tu gagnes.', price: 700, icon: '🎁' },
+  // Récompenses de niveaux : jamais achetables, attribuées par le serveur.
+  { id: 'frame_level10', kind: 'frame', name: 'Cadre As de la soirée', desc: 'Cadre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
+  { id: 'title_level10', kind: 'title', name: 'As de la soirée', desc: 'Titre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
+  { id: 'victory_level20', kind: 'victory', name: 'Légende néon', desc: 'Effet de victoire exclusif du niveau 20.', price: 0, icon: '💎', exclusive: true },
+  { id: 'frame_level30', kind: 'frame', name: 'Cadre doré de la maison', desc: 'Cadre doré exclusif du niveau 30.', price: 0, icon: '🏆', exclusive: true },
+  { id: 'title_level30', kind: 'title', name: 'Légende de la maison', desc: 'Titre exclusif du niveau 30.', price: 0, icon: '🏆', exclusive: true },
 ];
 
 export const SHOP_JOKERS: ShopJoker[] = [
@@ -95,6 +102,20 @@ export interface JokerState {
 
 export const COSMETIC_KINDS: CosmeticKind[] = ['frame', 'title', 'stamp', 'victory'];
 export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double'];
+export const MAX_JOKERS_PER_GAME = 3;
+
+// Types de jokers déjà utilisés dans une partie : liste nettoyée,
+// sans doublon, avec repli sur l'ancien champ unique jokerUsed pour
+// les salles créées avant la règle des 3 types différents.
+export function cleanJokersUsed(value: unknown, legacy?: unknown): JokerId[] {
+  const out: JokerId[] = [];
+  const push = (id: unknown) => {
+    if (isJokerId(id) && !out.includes(id) && out.length < MAX_JOKERS_PER_GAME) out.push(id);
+  };
+  if (Array.isArray(value)) value.forEach(push);
+  push(legacy);
+  return out;
+}
 
 export function isCosmeticKind(value: unknown): value is CosmeticKind {
   return typeof value === 'string' && (COSMETIC_KINDS as string[]).includes(value);

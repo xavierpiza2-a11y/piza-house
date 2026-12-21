@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Player, Room, isBingoType } from '../../types';
 import { GAMES, MEDALS, getAnswerTime, ts } from '../../lib/constants';
+import { BADGE_BY_ID } from '../../lib/progression';
+import { BadgeMedallion } from '../BadgeMedallion';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { missingOne, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
@@ -476,6 +478,21 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                 ) : (
                   <div className="tvs-final-empty">Aucun joueur dans cette partie.</div>
                 )}
+                {sorted[0] && room.progressionCelebrations?.[sorted[0].id] && (
+                  <div className="tvs-progression-celebration" role="status">
+                    <strong>🎉 {sorted[0].name} · Niveau {room.progressionCelebrations[sorted[0].id].level} {room.progressionCelebrations[sorted[0].id].levelName}</strong>
+                    <span className="tvs-celebration-badges">
+                      {room.progressionCelebrations[sorted[0].id].newBadges.map((id) => BADGE_BY_ID[id] ? (
+                        <span key={id} className="tvs-celebration-badge">
+                          <BadgeMedallion def={BADGE_BY_ID[id]} unlocked size={54} /> {BADGE_BY_ID[id].name}
+                        </span>
+                      ) : null)}
+                    </span>
+                    {room.progressionCelebrations[sorted[0].id].rewards.map((reward) => (
+                      <span key={reward}>🎁 {reward}</span>
+                    ))}
+                  </div>
+                )}
                 <div className="tvs-final-comment">
                   {room.finalComments?.globalComment || '💬 Xav analyse votre soirée… 🤖'}
                 </div>
@@ -517,7 +534,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                     <span className="tvs-rank-info">
                       <span className="tvs-rank-name">
                         {p.name}
-                        {p.jokerUsed ? <span className="tvs-rank-joker" title="Joker utilisé"> 🃏</span> : null}
+                        {(p.jokersUsed?.length || (p.jokerUsed ? 1 : 0)) ? <span className="tvs-rank-joker" title="Jokers utilisés"> 🃏×{p.jokersUsed?.length || 1}</span> : null}
                       </span>
                       <PlayerTitle player={p} />
                       {st.label && <span className={`tvs-rank-status${st.played ? ' has-played' : ''}`}>{st.label}</span>}

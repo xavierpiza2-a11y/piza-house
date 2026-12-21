@@ -240,7 +240,7 @@ const useJoker = (code: string, token: string | undefined, playerId: string, jok
 
 describe('catalogue boutique', () => {
   test('cosmétiques et prix du contrat', () => {
-    expect(SHOP_COSMETICS).toHaveLength(31);
+    expect(SHOP_COSMETICS).toHaveLength(36);
     const prices = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.price]));
     expect(prices).toEqual({
       frame_neon: 150, frame_gold: 250, frame_pizza: 350, frame_flames: 450, frame_rainbow: 600,
@@ -253,6 +253,8 @@ describe('catalogue boutique', () => {
       title_noel_king: 300, title_noel_queen: 400, title_noel_sleigh: 550,
       stamp_noel_tree: 250, stamp_noel_gift: 300, stamp_noel_snowflake: 350, stamp_noel_hat: 400,
       victory_noel: 700,
+      frame_level10: 0, title_level10: 0, victory_level20: 0,
+      frame_level30: 0, title_level30: 0,
     });
     const names = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.name]));
     expect(names.title_noel_king).toBe('Roi de Noël');
@@ -326,7 +328,7 @@ describe('profil et achats', () => {
     expect(data.profile.stars).toBe(750);
     expect(data.profile.unlockedCosmetics).toContain('frame_gold');
     expect(data.profile.equippedCosmetics.frame).toBe('frame_gold');
-    expect(data.profile.badges).toContain('shopaholic');
+    expect(data.profile.badges).not.toContain('shopaholic'); // seuil durci : 3 achats
   });
 
   test('double achat, solde insuffisant, inconnu, autre compte, invité : refus', async () => {
@@ -558,7 +560,7 @@ describe('réglage hôte des jokers', () => {
 });
 
 describe('joker indice', () => {
-  test('élimine une mauvaise réponse, privé, consommé, un seul par partie', async () => {
+  test('élimine une mauvaise réponse, privé, consommé, types différents autorisés', async () => {
     writeRoom('HINT1', blindRoom());
     const before = storedUser('u_joueur').jokers.hint;
     const res = await useJoker('HINT1', joueurToken, 'uu_joueur', 'hint');
@@ -584,14 +586,24 @@ describe('joker indice', () => {
     expect(state.hintEliminated).toBe(data.hintEliminated);
     expect(state.jokers.hint).toBe(before - 1);
 
-    // Un seul joker par partie, double clic refusé
-    expect((await useJoker('HINT1', joueurToken, 'uu_joueur', 'time')).status).toBe(409);
-    expect((await useJoker('HINT1', joueurToken, 'uu_joueur', 'hint')).status).toBe(409);
+    // Un deuxième type différent est autorisé, le même type est refusé
+    // sans nouvelle consommation de stock.
+    const timeBefore = storedUser('u_joueur').jokers.time;
+    const second = await useJoker('HINT1', joueurToken, 'uu_joueur', 'time');
+    expect(second.status).toBe(200);
+    expect((await second.json()).jokersUsed).toEqual(['hint', 'time']);
+    expect(storedUser('u_joueur').jokers.time).toBe(timeBefore - 1);
+    const hintBeforeRetry = storedUser('u_joueur').jokers.hint;
+    const retry = await useJoker('HINT1', joueurToken, 'uu_joueur', 'hint');
+    expect(retry.status).toBe(409);
+    expect((await retry.json()).error).toContain('déjà été utilisé');
+    expect(storedUser('u_joueur').jokers.hint).toBe(hintBeforeRetry);
 
     // Rejoin : le joker utilisé reste utilisé
     await request('POST', '/api/rooms/HINT1/join', joueurToken, { id: 'uu_joueur', name: 'Joueur', avatar: 'a' });
     const afterRejoin = await (await request('GET', '/api/rooms/HINT1')).json();
-    expect(afterRejoin.players.uu_joueur.jokerUsed).toBe('hint');
+    expect(afterRejoin.players.uu_joueur.jokersUsed).toEqual(['hint', 'time']);
+    expect(afterRejoin.players.uu_joueur.jokerUsed).toBe('time');
   });
 
   test('invité et usurpation refusés', async () => {
@@ -831,7 +843,8 @@ describe('joker bouclier', () => {
     expect(data.awarded).toBe(true);
     // 1er = 30 étoiles + série de 3 préservée = 8
     expect(data.earnedStars).toBe(38);
-    expect(data.profile.badges).toContain('streak_3');
+    expect(data.profile.stats.bestStreak).toBeGreaterThanOrEqual(3);
+    expect(data.profile.badges).not.toContain('streak_3');
     expect(data.profile.badges).not.toContain('perfect_game');
   });
 });
@@ -854,7 +867,7 @@ describe('joker double et Bingo Original', () => {
     )).json();
     expect(state.doubleArmed).toBe(true);
     expect(state.jokerUsed).toBe('double');
-    // Compte comme le joker de la partie
+    // Étoiles doublées une seule fois : même type refusé ensuite
     expect((await useJoker('ORIG1', joueurToken, 'uu_joueur', 'double')).status).toBe(409);
   });
 
@@ -933,9 +946,60 @@ describe('joker double et Bingo Original', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.phase).toBe('lobby');
+    expect(data.players.uu_joueur.jokersUsed).toEqual([]);
     expect(data.players.uu_joueur.jokerUsed).toBeNull();
     expect(data.players.uu_joueur.jokerState).toBeUndefined();
     expect(readRoom('RMCH1').shopInternal).toEqual({ players: {} });
     expect(readRoom('RMCH1').rewardsApplied).toEqual({});
+  });
+});
+
+
+describe('maximum 3 jokers de types différents', () => {
+  test('3 types cumulables, même type et 4e refusés sans consommer', async () => {
+    const usersFile = path.join(dataDir, 'users.json');
+    const users = JSON.parse(fs.readFileSync(usersFile, 'utf-8'));
+    users.u_joueur.jokers = { hint: 3, time: 3, second: 3, shield: 3, double: 3 };
+    fs.writeFileSync(usersFile, JSON.stringify(users));
+    writeRoom('MAX3', blindRoom());
+
+    for (const jokerId of ['hint', 'time', 'shield']) {
+      const res = await useJoker('MAX3', joueurToken, 'uu_joueur', jokerId);
+      expect(res.status).toBe(200);
+    }
+    const state = await (await request(
+      'GET', '/api/rooms/MAX3/my-joker-state?playerId=uu_joueur', joueurToken
+    )).json();
+    expect(state.jokersUsed).toEqual(['hint', 'time', 'shield']);
+    expect(state.jokersRemaining).toBe(0);
+    // Effets cumulés : indice, extension temps et bouclier coexistent.
+    expect(state.hintEliminated).toBeGreaterThanOrEqual(0);
+    expect(state.timeBonusUntil).toBeGreaterThan(Date.now());
+    expect(readRoom('MAX3').shopInternal.players.uu_joueur.shieldArmed).toBe(true);
+    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3 });
+
+    const fourth = await useJoker('MAX3', joueurToken, 'uu_joueur', 'double');
+    expect(fourth.status).toBe(409);
+    expect((await fourth.json()).error).toContain('Maximum 3 jokers');
+    const same = await useJoker('MAX3', joueurToken, 'uu_joueur', 'hint');
+    expect(same.status).toBe(409);
+    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3 });
+
+    // Reconnexion : les 3 types restent utilisés.
+    await request('POST', '/api/rooms/MAX3/join', joueurToken, { id: 'uu_joueur', name: 'Joueur', avatar: 'a' });
+    const room = await (await request('GET', '/api/rooms/MAX3')).json();
+    expect(room.players.uu_joueur.jokersUsed).toEqual(['hint', 'time', 'shield']);
+  });
+
+  test('double clic simultané même type : une seule consommation', async () => {
+    writeRoom('MAX3B', blindRoom());
+    const before = storedUser('u_joueur').jokers.hint;
+    const [a, b] = await Promise.all([
+      useJoker('MAX3B', joueurToken, 'uu_joueur', 'hint'),
+      useJoker('MAX3B', joueurToken, 'uu_joueur', 'hint'),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    expect(storedUser('u_joueur').jokers.hint).toBe(before - 1);
+    expect(readRoom('MAX3B').players.uu_joueur.jokersUsed).toEqual(['hint']);
   });
 });

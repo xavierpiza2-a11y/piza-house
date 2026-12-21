@@ -13,6 +13,7 @@ import {
   avatarXavRobotImg,
 } from '../assets/images';
 import { NEW_AVATAR_IMAGES } from './assets3d';
+import { BADGE_DEFINITIONS, LEGACY_BADGES, LEVEL_TITLES_30, levelForXp30 } from './progression';
 
 export const ANSWER_TIME = 15;
 export const CIRC = 2 * Math.PI * 22;
@@ -37,56 +38,10 @@ export const GAMES: Record<GameType, GameDefinition> = {
   reflex: { id: 'reflex', name: 'Réflexe Éclair', emoji: '⚡', hostPlays: true, timer: 9, tag: '⚡ ARCADE' },
 };
 
-export const LEVEL_TITLES = [
-  { lvl: 1, name: 'Recrue', icon: '🐣' },
-  { lvl: 2, name: 'Débutant', icon: '🎵' },
-  { lvl: 3, name: 'Amateur', icon: '🎧' },
-  { lvl: 4, name: 'Challenger', icon: '🎮' },
-  { lvl: 5, name: 'Mélomane', icon: '🎶' },
-  { lvl: 6, name: 'Initié', icon: '⭐' },
-  { lvl: 7, name: 'Régulier', icon: '🎯' },
-  { lvl: 8, name: 'Connaisseur', icon: '📻' },
-  { lvl: 9, name: 'Virtuose', icon: '🎻' },
-  { lvl: 10, name: 'As du Blind Test', icon: '🎤' },
-  { lvl: 12, name: 'Mélomane Averti', icon: '🎷' },
-  { lvl: 15, name: 'Maître des Salles', icon: '👑' },
-  { lvl: 18, name: 'Génie de la Pop', icon: '⚡' },
-  { lvl: 20, name: 'Légende Piza-House', icon: '💎' },
-  { lvl: 25, name: 'Phenom Musical', icon: '🔥' },
-  { lvl: 30, name: 'Empereur du Quiz', icon: '🌟' },
-  { lvl: 35, name: 'Oracle des Tubes', icon: '🔮' },
-  { lvl: 40, name: 'Dieu du Rythme', icon: '🔱' },
-  { lvl: 45, name: 'Titan de la Musique', icon: '🌌' },
-  { lvl: 50, name: 'Xav Suprême', icon: '🏆✨' },
-];
+export const LEVEL_TITLES = LEVEL_TITLES_30;
 
-export function levelFor(xp: number): LevelInfo {
-  const safeXp = Math.max(0, xp || 0);
-  let lvl = 1;
-  while (lvl < 50) {
-    const nextXp = Math.floor(120 * Math.pow(lvl, 1.65));
-    if (safeXp >= nextXp) lvl++;
-    else break;
-  }
-  const curMin = lvl === 1 ? 0 : Math.floor(120 * Math.pow(lvl - 1, 1.65));
-  const nextMin = Math.floor(120 * Math.pow(lvl, 1.65));
-  const progress = lvl >= 50 ? 1 : Math.min(1, Math.max(0, (safeXp - curMin) / (nextMin - curMin)));
-
-  let titleObj = LEVEL_TITLES[0];
-  for (let i = 0; i < LEVEL_TITLES.length; i++) {
-    if (lvl >= LEVEL_TITLES[i].lvl) titleObj = LEVEL_TITLES[i];
-  }
-
-  return {
-    level: lvl,
-    name: titleObj.name,
-    icon: titleObj.icon,
-    curMin,
-    nextMin,
-    progress,
-    isMax: lvl >= 50,
-    xp: safeXp,
-  };
+export function levelFor(xp: number, levelFloor = 1): LevelInfo {
+  return levelForXp30(xp, levelFloor);
 }
 
 export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
@@ -278,31 +233,10 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
   },
 };
 
-export const BADGES: Badge[] = [
-  { id: 'first_game', icon: '🎵', name: 'Première Note', desc: 'Participer à sa 1ère partie.' },
-  { id: 'perfect_game', icon: '💯', name: 'Sans Faute !', desc: '100% de bonnes réponses dans 1 partie.' },
-  { id: 'night_owl', icon: '🌙', name: 'Joueur Nocturne', desc: 'Partie jouée entre 22h et 6h.' },
-  { id: 'early_bird', icon: '🌅', name: 'Lève-Tôt', desc: 'Partie jouée entre 6h et 9h.' },
-  { id: 'streak_3', icon: '🔥', name: 'Série de 3', desc: '3 bonnes réponses consécutives.' },
-  { id: 'streak_5', icon: '👑', name: 'Roi de la Série', desc: '5 bonnes réponses consécutives.' },
-  { id: 'streak_10', icon: '🚀', name: 'Inarrêtable', desc: '10 bonnes réponses consécutives.' },
-  { id: 'fast_draw', icon: '⚡', name: 'Éclair de Génie', desc: 'Réponse correcte en < 2s.' },
-  { id: 'speed_demon', icon: '⏱️', name: 'Doigts de Fée', desc: '3 réponses en < 3s dans 1 partie.' },
-  { id: 'victory_1', icon: '🏆', name: 'Premier Champion', desc: 'Terminer 1er de la partie.' },
-  { id: 'podium_3', icon: '🥉', name: 'Sur le Podium', desc: 'Finir dans le Top 3.' },
-  { id: 'veteran_10', icon: '🎮', name: 'Mélomane Accro', desc: 'Jouer au moins 10 parties.' },
-  { id: 'veteran_50', icon: '🛡️', name: 'Vétéran Piza', desc: 'Jouer au moins 50 parties.' },
-  { id: 'star_collector_50', icon: '⭐', name: 'Petite Étoile', desc: 'Cumuler 50 étoiles.' },
-  { id: 'star_collector_300', icon: '🌌', name: 'Constellation', desc: 'Cumuler 300 étoiles.' },
-  { id: 'shopaholic', icon: '🛒', name: 'Fashion Victim', desc: 'Acheter un article en boutique.' },
-  { id: 'avatar_vip', icon: '🎭', name: 'Look VIP', desc: 'Posséder un avatar stylisé.' },
-  { id: 'level_10', icon: '🎖️', name: 'Niveau 10', desc: 'Atteindre le Niveau 10.' },
-  { id: 'level_25', icon: '💎', name: 'Légende Vivante', desc: 'Atteindre le Niveau 25.' },
-  { id: 'correct_50', icon: '👂', name: 'Fine Oreille', desc: 'Cumuler 50 bonnes réponses.' },
-  { id: 'correct_200', icon: '📚', name: 'Encyclopédie', desc: 'Cumuler 200 bonnes réponses.' },
-  { id: 'score_800', icon: '🎯', name: 'Expert des Points', desc: 'Atteindre au moins 800 points dans 1 partie.' },
-  { id: 'score_950', icon: '👑', name: 'Maître Pur', desc: 'Atteindre au moins 950 points dans 1 partie.' },
-];
+export const BADGES: Badge[] = BADGE_DEFINITIONS.map((b) => ({
+  id: b.id, icon: b.icon, name: b.name, desc: b.desc,
+}));
+export { LEGACY_BADGES };
 
 export function getAnswerTime(gameType?: GameType): number {
   if (gameType && GAMES[gameType]?.timer) {

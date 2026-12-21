@@ -10,6 +10,8 @@ import { GAME_IMAGES, gameImageForEvent, isNoelThemeActive, logoBannerImageForEv
 import { Icon3D } from '../Icon3D';
 import { TvConnectPanel } from '../TvConnectPanel';
 import type { AppEvent } from '../../lib/events';
+import { nextBadge, profileMetrics } from '../../lib/progression';
+import { BadgeMedallion } from '../BadgeMedallion';
 
 type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
 const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
@@ -82,7 +84,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const isConnected = !!profile;
-  const lvlInfo = profile ? levelFor(profile.xp) : null;
+  const lvlInfo = profile ? levelFor(profile.xp, profile.progression?.levelFloor) : null;
+  const upcomingBadge = profile ? nextBadge(profileMetrics(profile), profile.badges || []) : null;
 
   return (
     <div className="wrap">
@@ -154,6 +157,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
+      {upcomingBadge && (
+        <button type="button" className="next-badge-card" onClick={onOpenProfile}>
+          <BadgeMedallion def={upcomingBadge.def} unlocked={false} size={52} />
+          <span>
+            <strong>Prochain badge : {upcomingBadge.def.name}</strong>
+            <small>{upcomingBadge.value} / {upcomingBadge.target} · {upcomingBadge.def.desc}</small>
+            <span className="badge-progress"><span style={{ width: `${Math.round(upcomingBadge.ratio * 100)}%` }} /></span>
+          </span>
+        </button>
+      )}
       {/* Nos jeux : une seule grille, les cinq jeux une seule fois */}
       <div className="sect-title">Nos jeux</div>
       <div className="game-buttons-grid">

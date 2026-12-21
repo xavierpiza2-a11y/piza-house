@@ -64,7 +64,7 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
             </div>
           )}
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">
-            {jokersEnabled ? '🃏 Jokers autorisés (1 par joueur connecté)' : '🚫 Jokers désactivés pour cette partie'}
+            {jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
           </div>
           <JokerBar joker={joker} />
 

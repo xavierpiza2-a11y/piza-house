@@ -115,7 +115,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   };
 
   const cosmetics = normalizeCatalog(SHOP_COSMETICS).filter(
-    (c) => noelVisible || !isNoelCosmeticId(itemId(c)) || unlockedCosmetics.includes(itemId(c))
+    (c) => (!c.exclusive || unlockedCosmetics.includes(itemId(c))) && (noelVisible || !isNoelCosmeticId(itemId(c)) || unlockedCosmetics.includes(itemId(c)))
   );
   const jokerItems = normalizeCatalog(SHOP_JOKERS);
   const jokerById = new Map(jokerItems.map((j) => [itemId(j), j]));
@@ -346,8 +346,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
       {tab === 'jokers' && (
         <>
           <div className="shop-rules" role="note">
-            🃏 <strong>Les règles :</strong> un seul joker par partie, consommé quand tu
-            l’utilises. L’hôte peut désactiver les jokers pour sa salle avant le départ.
+            🃏 <strong>Les règles :</strong> jusqu’à 3 jokers par partie, de types différents, consommés quand tu
+            les utilises. L’hôte peut désactiver les jokers pour sa salle avant le départ.
             Compte connecté requis pour les utiliser en partie.
           </div>
           <div className="shop-grid">

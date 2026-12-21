@@ -70,7 +70,7 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
 
   if (!isOpen || !player) return null;
 
-  const lvl = levelFor(editData.xp);
+  const lvl = levelFor(editData.xp, player.progression?.levelFloor);
 
   const addXp = (amount: number) => {
     setEditData((prev) => ({ ...prev, xp: Math.max(0, (prev.xp || 0) + amount) }));

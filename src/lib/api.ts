@@ -770,6 +770,10 @@ export async function awardRoomRewards(code: string): Promise<{
   earned: number;
   earnedStars: number;
   newBadges: string[];
+  rewards?: string[];
+  level?: number;
+  levelName?: string;
+  previousLevel?: number;
   profile: UserProfile;
 } | null> {
   try {
@@ -987,6 +991,8 @@ export async function buyJoker(uid: string, jokerId: JokerId): Promise<UserProfi
 export interface UseJokerResponse {
   ok: boolean;
   jokerId: JokerId;
+  jokersUsed?: JokerId[];
+  jokersRemaining?: number;
   hintEliminated?: number;
   timeBonusUntil?: number;
   profile?: UserProfile;
@@ -995,7 +1001,7 @@ export interface UseJokerResponse {
   error?: string;
 }
 
-// Utiliser son joker unique de la partie. hintEliminated n'est renvoyé
+// Utiliser un joker (max 3 types différents par partie). hintEliminated n'est renvoyé
 // qu'à ce joueur, jamais diffusé dans la salle.
 export async function useJoker(
   code: string,
@@ -1020,6 +1026,8 @@ export interface MyJokerState {
   ok: boolean;
   playerId: string;
   jokerUsed: JokerId | null;
+  jokersUsed: JokerId[];
+  jokersRemaining: number;
   jokerState: JokerState;
   hintEliminated?: number;
   timeBonusUntil?: number;
@@ -1631,3 +1639,13 @@ export const renameAdminUser = (uid: string, name: string, confirmName: string) 
     name,
     confirmName,
   });
+
+export async function setFavoriteBadges(uid: string, favoriteBadges: string[]): Promise<UserProfile | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/users/${encodeURIComponent(uid)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ favoriteBadges }),
+    });
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}

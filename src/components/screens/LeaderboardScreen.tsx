@@ -5,6 +5,8 @@ import { levelFor, MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { Icon3D } from '../Icon3D';
+import { BADGE_BY_ID } from '../../lib/progression';
+import { BadgeMedallion } from '../BadgeMedallion';
 
 interface LeaderboardScreenProps {
   currentUid?: string;
@@ -76,7 +78,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
       ) : (
         <div>
           {list.map((u, i) => {
-            const lv = levelFor(u.xp || 0);
+            const lv = levelFor(u.xp || 0, u.progression?.levelFloor);
             const isMe = u.uid === currentUid;
             return (
               <div key={u.uid} className={`rank-row ${isMe ? 'me' : ''}`}>
@@ -88,8 +90,15 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                   <div className="rank-name">{u.name}</div>
                   <PlayerTitle player={u} />
                   <div className="rank-lvl">
-                    {lv.icon} {lv.name}
+                    {lv.icon} {lv.name} · Niv. {lv.level}
                   </div>
+                  {(u.progression?.favoriteBadges || []).length > 0 && (
+                    <div className="rank-favorite-badges" aria-label="Badges favoris">
+                      {(u.progression?.favoriteBadges || []).map((id) => BADGE_BY_ID[id] ? (
+                        <BadgeMedallion key={id} def={BADGE_BY_ID[id]} unlocked size={30} />
+                      ) : null)}
+                    </div>
+                  )}
                 </div>
                 <div className="rank-xp">{u.xp} XP</div>
               </div>

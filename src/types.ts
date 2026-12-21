@@ -1,3 +1,4 @@
+import type { ProgressionState } from './lib/progression';
 import type {
   EquippedCosmetics,
   JokerId,
@@ -5,6 +6,7 @@ import type {
   JokerState,
 } from './lib/shop';
 
+export type { ProgressionState };
 export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerState } from './lib/shop';
 
 export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original';
@@ -70,10 +72,14 @@ export interface Player {
   // instantané des cosmétiques équipés au moment de rejoindre / équiper.
   uid?: string;
   cosmetics?: EquippedCosmetics;
-  // Joker unique de la partie (public) et son état public minimal.
+  // Jokers utilisés dans la partie : jusqu'à 3 types différents
+  // (public). jokerUsed reste le dernier type utilisé, pour compatibilité.
   // hintEliminated n'y figure jamais dans la salle diffusée.
+  jokersUsed?: JokerId[];
   jokerUsed?: JokerId | null;
   jokerState?: JokerState;
+  favoriteBadges?: string[];
+  level?: number;
 }
 
 export interface Answer {
@@ -245,6 +251,11 @@ export interface Room {
   };
   // Interne serveur : clés de commentaires banque déjà servies (anti-répétition)
   usedCommentKeys?: string[];
+  tvUsed?: boolean;
+  progressionCelebrations?: Record<string, {
+    playerId: string; level: number; levelName: string;
+    newBadges: string[]; rewards: string[]; ts: number;
+  }>;
   sfxTrigger?: {
     sound: string;
     ts: number;
@@ -257,6 +268,18 @@ export interface UserStats {
   correct: number;
   answered: number;
   best: number;
+  gamesByType?: Record<string, number>;
+  winsByType?: Record<string, number>;
+  cartonByType?: Record<string, number>;
+  wins?: number; podiums?: number; perfectGames?: number;
+  bestStreak?: number; fastAnswers?: number; fastUnder2?: number; bestFastInGame?: number;
+  quines?: number; doubles?: number; cartons?: number; firstBonuses?: number;
+  challengeWins?: number; originalWins?: number;
+  hostedGames?: number; tvGames?: number; rematches?: number; bigGames?: number;
+  nightGames?: number; earlyGames?: number;
+  eventGames?: number; eventWins?: number; noel2026Games?: number;
+  purchases?: number; avatarPurchases?: number; cosmeticPurchases?: number;
+  jokerPurchases?: number; seasonalPurchases?: number; jokersSuccessful?: number;
 }
 
 export interface UserProfile {
@@ -271,6 +294,7 @@ export interface UserProfile {
   unlockedAvatars?: string[];
   badges?: string[];
   stats?: UserStats;
+  progression?: ProgressionState;
   // Boutique : possédés / équipés / inventaire de jokers.
   // Jamais modifiables via la mise à jour de profil : achats et
   // équipement passent par les endpoints dédiés, prix serveur.

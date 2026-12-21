@@ -66,7 +66,7 @@ export const FriendsScreen: React.FC = () => {
       ) : (
         <div className="final-list">
           {friends.map((f, i) => {
-            const lvl = levelFor(f.xp || 0);
+            const lvl = levelFor(f.xp || 0, f.progression?.levelFloor);
             return (
               <div key={f.uid} className="final-row">
                 <span className="fr-medal">{i + 1}.</span>

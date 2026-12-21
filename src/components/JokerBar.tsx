@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Player, Room, UserProfile, isBingoType } from '../types';
 import { getMyJokerState, useJoker as apiUseJoker } from '../lib/api';
-import { SHOP_JOKERS } from '../lib/shop';
+import { MAX_JOKERS_PER_GAME, SHOP_JOKERS, cleanJokersUsed } from '../lib/shop';
 import {
   JOKER_FALLBACK,
   JOKER_ORDER,
@@ -15,7 +15,7 @@ import {
 } from './Cosmetics';
 
 // ── Jokers en partie ────────────────────────────────────────────────
-// Règles affichées : compte connecté uniquement, 1 joker par partie,
+// Règles affichées : compte connecté uniquement, max 3 jokers de types différents par partie,
 // l'hôte peut désactiver les jokers pour la salle. L'état privé
 // (réponse éliminée par l'indice…) est récupéré via getMyJokerState
 // à l'entrée et à chaque changement de manche/phase, pour la reprise
@@ -34,6 +34,8 @@ export interface JokerContext {
 
 interface PrivateJokerState {
   jokerUsed?: string | null;
+  jokersUsed?: string[];
+  jokersRemaining?: number;
   hintEliminated?: number | null;
   hintRound?: number | null;
   timeBonusUntil?: number | null;
@@ -50,6 +52,8 @@ function parsePrivateState(res: any): { state: PrivateJokerState; jokers?: any }
   return {
     state: {
       jokerUsed: res.jokerUsed ?? s.jokerUsed ?? null,
+      jokersUsed: cleanJokersUsed(res.jokersUsed ?? s.jokersUsed, res.jokerUsed ?? s.jokerUsed),
+      jokersRemaining: res.jokersRemaining ?? s.jokersRemaining,
       hintEliminated: res.hintEliminated ?? s.hintEliminated ?? null,
       hintRound: s.hintRound ?? res.hintRound ?? null,
       timeBonusUntil: res.timeBonusUntil ?? s.timeBonusUntil ?? null,
@@ -95,7 +99,7 @@ export function useMyJoker(opts: {
   const connected = !!profile && !!me && !me.guest;
 
   const [priv, setPriv] = useState<PrivateJokerState>({});
-  const [localUsed, setLocalUsed] = useState<string | null>(null);
+  const [localUsed, setLocalUsed] = useState<string[]>([]);
   const [localInventory, setLocalInventory] = useState<any>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string>('');
@@ -105,8 +109,12 @@ export function useMyJoker(opts: {
 
   const inventory = localInventory ?? (profile as any)?.jokers;
   const publicState: PrivateJokerState = me?.jokerState || {};
-  const jokerUsed: string | null =
-    localUsed || priv.jokerUsed || me?.jokerUsed || null;
+  const jokersUsed: string[] = cleanJokersUsed(
+    [...localUsed, ...(priv.jokersUsed || []), ...((me?.jokersUsed as string[]) || [])],
+    priv.jokerUsed || me?.jokerUsed
+  );
+  const jokerUsed: string | null = jokersUsed[jokersUsed.length - 1] || null;
+  const jokersRemaining = Math.max(0, MAX_JOKERS_PER_GAME - jokersUsed.length);
 
   const timeBonusUntil = priv.timeBonusUntil ?? publicState.timeBonusUntil ?? null;
   const bonusLeft = timeBonusUntil ? Math.max(0, (timeBonusUntil - now) / 1000) : 0;
@@ -157,10 +165,10 @@ export function useMyJoker(opts: {
   // Backend : bouclier armé = jokerState public vide ; shieldRound
   // n'apparaît qu'à la révélation de la manche protégée.
   const shieldActive =
-    jokerUsed === 'shield' && (!!priv.shieldArmed || shieldRound == null);
-  const shieldProtectedRound = jokerUsed === 'shield' ? shieldRound : null;
+    jokersUsed.includes('shield') && (!!priv.shieldArmed || shieldRound == null);
+  const shieldProtectedRound = jokersUsed.includes('shield') ? shieldRound : null;
   const doubleArmed =
-    jokerUsed === 'double' && !!(priv.doubleArmed || publicState.doubleArmed || localUsed === 'double');
+    jokersUsed.includes('double') && !!(priv.doubleArmed || publicState.doubleArmed || localUsed.includes('double'));
 
   const isBlind = room.gameType === 'blindtest';
   const isMusicalBingo = isBingoType(room.gameType) && room.gameType !== 'bingo_original';
@@ -169,7 +177,8 @@ export function useMyJoker(opts: {
   const timeOk = !context.expired || bonusLeft > 0;
 
   const usable = (id: string): boolean => {
-    if (!connected || !jokersEnabled || jokerUsed || busy) return false;
+    if (!connected || !jokersEnabled || busy) return false;
+    if (jokersUsed.includes(id) || jokersUsed.length >= MAX_JOKERS_PER_GAME) return false;
     if (inventoryCount(inventory, id) <= 0) return false;
     switch (id) {
       case 'hint':
@@ -200,7 +209,7 @@ export function useMyJoker(opts: {
   const visible = connected;
 
   const doUse = async (id: string) => {
-    if (busy || jokerUsed) return;
+    if (busy || jokersUsed.includes(id) || jokersUsed.length >= MAX_JOKERS_PER_GAME) return;
     setBusy(id);
     setError('');
     try {
@@ -212,12 +221,13 @@ export function useMyJoker(opts: {
         );
         return;
       }
-      setLocalUsed(id);
+      setLocalUsed((prev) => cleanJokersUsed([...prev, ...((res.jokersUsed as string[]) || []), id]));
       const parsed = parsePrivateState(res);
       setPriv((prev) => ({
         ...prev,
         ...parsed.state,
         jokerUsed: id,
+        jokersUsed: cleanJokersUsed([...(prev.jokersUsed || []), ...((res.jokersUsed as string[]) || []), id]),
         hintEliminated:
           res.hintEliminated ?? parsed.state.hintEliminated ?? prev.hintEliminated,
         hintRound: id === 'hint' ? room.currentQ : parsed.state.hintRound ?? prev.hintRound,
@@ -252,6 +262,8 @@ export function useMyJoker(opts: {
     connected,
     inventory,
     jokerUsed,
+    jokersUsed,
+    jokersRemaining,
     usableIds,
     busy,
     error,
@@ -275,36 +287,33 @@ export type JokerController = ReturnType<typeof useMyJoker>;
 
 export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
   if (!joker.visible) return null;
-  const usedMeta = joker.jokerUsed ? joker.meta[joker.jokerUsed] : null;
-
+  const activeEffects = [
+    joker.doubleArmed ? '✨ Étoiles doublées' : null,
+    joker.bonusLeft > 0 ? `⏱️ Temps bonus ${Math.ceil(joker.bonusLeft)} s` : null,
+    joker.secondAvailable && !joker.secondConsumed ? '🔁 Seconde chance prête' : null,
+    joker.shieldActive ? '🛡️ Bouclier actif' : null,
+  ].filter(Boolean) as string[];
+  const usedNames = joker.jokersUsed.map((id) => joker.meta[id]?.name || id);
   const status = joker.error
     ? `⚠️ ${joker.error}`
     : !joker.jokersEnabled
       ? '🚫 Jokers désactivés par l’hôte'
       : joker.busy
         ? '⏳ Joker en cours…'
-        : usedMeta
-          ? joker.jokerUsed === 'double' && joker.doubleArmed
-            ? '✨ Étoiles de fin de partie doublées'
-            : joker.jokerUsed === 'time' && joker.bonusLeft > 0
-              ? `⏱️ Temps bonus : encore ${Math.ceil(joker.bonusLeft)} s pour toi`
-              : joker.jokerUsed === 'second' && joker.secondAvailable && !joker.secondConsumed
-                ? '🔁 Tu peux changer ton tampon une fois'
-                : joker.shieldActive
-                  ? '🛡️ Bouclier actif : ta série est protégée'
-                  : `${usedMeta.emoji} Joker utilisé : ${usedMeta.name}`
-          : null;
+        : joker.jokersUsed.length
+          ? `🃏 ${joker.jokersUsed.length}/3 jokers utilisés (${usedNames.join(', ')}) · ${joker.jokersRemaining} restant${joker.jokersRemaining > 1 ? 's' : ''}${activeEffects.length ? ` — ${activeEffects.join(' · ')}` : ''}`
+          : '🃏 Jusqu’à 3 jokers, types différents';
 
   return (
     <section
       className={`joker-pills-wrap ${joker.jokersEnabled ? '' : 'jokers-off'}`}
-      aria-label="Tes jokers, un par partie, un tap pour activer"
+      aria-label="Tes jokers, maximum 3 types différents par partie, un tap pour activer"
     >
       <div className="joker-pills" role="group" aria-label="Pastilles jokers">
         {JOKER_ORDER.map((id) => {
           const meta = joker.meta[id];
           const qty = inventoryCount(joker.inventory, id);
-          const isUsed = joker.jokerUsed === id;
+          const isUsed = joker.jokersUsed.includes(id);
           const isUsable = joker.usableIds.includes(id);
           const img = jokerImage(id);
           const state = isUsed

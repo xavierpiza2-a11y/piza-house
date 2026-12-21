@@ -8,10 +8,10 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('85 images optimisées présentes (58 + 14 Noël + logos/pastilles/fonds événement + bandeaux), poids mobile raisonnable', () => {
+  test('93 images optimisées présentes (85 + 8 médaillons badges), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(85);
+    expect(files).toHaveLength(93);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
     expect(total).toBeLessThan(3_600_000);
     for (const f of files) {

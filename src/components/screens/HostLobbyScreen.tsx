@@ -153,7 +153,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
               <div className="jokers-setting-title">🃏 Autoriser les jokers</div>
               <div className="jokers-setting-sub">
                 {jokersEnabled
-                  ? 'Jokers autorisés : 1 par joueur connecté dans la partie.'
+                  ? 'Jokers autorisés : jusqu’à 3 par joueur connecté, types différents.'
                   : 'Jokers désactivés pour cette partie.'}
               </div>
             </div>

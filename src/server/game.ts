@@ -1,5 +1,5 @@
 import { GameType, isBingoType, JokerId, Room } from '../types';
-import { cleanEquippedCosmetics } from '../lib/shop';
+import { cleanEquippedCosmetics, cleanJokersUsed, MAX_JOKERS_PER_GAME } from '../lib/shop';
 import { audioSyncPending, effectiveMusicStartedAt } from '../lib/audioSync';
 import {
   BINGO_FIRST_BONUS,
@@ -130,6 +130,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
             {
               ...player,
               cosmetics: cleanEquippedCosmetics(player.cosmetics),
+              jokersUsed: cleanJokersUsed(player.jokersUsed, player.jokerUsed),
               ...(player.jokerUsed !== undefined ? { jokerUsed: player.jokerUsed } : {}),
               ...(Object.keys(publicState).length ? { jokerState: publicState } : { jokerState: undefined }),
             },
@@ -189,14 +190,14 @@ export function sanitizeRoomForClient<T>(input: T): T {
 }
 
 // ── Jokers boutique ──
-// Un seul joker par joueur et par partie, tous types confondus (le
-// double armé compte comme utilisé). L'authentification et l'inventaire
+// Jusqu'à 3 jokers par joueur et par partie, de types différents
+// (le double armé compte comme utilisé, une seule fois). L'authentification et l'inventaire
 // sont vérifiés par la route ; ici on valide le jeu, la phase et l'état
 // de la manche, puis on applique l'effet. L'état privé (indice éliminé,
 // bouclier) vit dans shopInternal, jamais diffusé aux autres joueurs.
 
 export type JokerActivationResult =
-  | { ok: true; jokerId: JokerId; hintEliminated?: number; timeBonusUntil?: number }
+  | { ok: true; jokerId: JokerId; jokersUsed: JokerId[]; jokersRemaining: number; hintEliminated?: number; timeBonusUntil?: number }
   | { error: string; status: number };
 
 function shopPlayer(room: Room, playerId: string) {
@@ -209,6 +210,7 @@ export function resetRoomShopState(room: Room): void {
   room.shopInternal = { players: {} };
   room.rewardsApplied = {};
   for (const player of Object.values(room.players || {})) {
+    player.jokersUsed = [];
     player.jokerUsed = null;
     player.jokerState = undefined;
   }
@@ -267,8 +269,12 @@ export function activateJoker(
   }
   const player = room.players?.[playerId];
   if (!player) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
-  if (player.jokerUsed) {
-    return { error: 'Un seul joker par partie : tu as déjà utilisé le tien.', status: 409 };
+  const alreadyUsed = cleanJokersUsed(player.jokersUsed, player.jokerUsed);
+  if (alreadyUsed.includes(jokerId)) {
+    return { error: 'Ce type de joker a déjà été utilisé dans cette partie : choisis-en un autre.', status: 409 };
+  }
+  if (alreadyUsed.length >= MAX_JOKERS_PER_GAME) {
+    return { error: 'Maximum 3 jokers par partie : tu as déjà utilisé tes 3 jokers.', status: 409 };
   }
   if (room.phase === 'scores') return { error: 'La partie est terminée.', status: 409 };
   if (room.gameType === 'bingo_original' && jokerId !== 'double') {
@@ -302,7 +308,7 @@ export function activateJoker(
       const internal = shopPlayer(room, playerId);
       internal.hintRound = room.currentQ;
       internal.hintEliminated = hintEliminated;
-      player.jokerState = { hintRound: room.currentQ };
+      player.jokerState = { ...(player.jokerState || {}), hintRound: room.currentQ };
       break;
     }
     case 'time': {
@@ -316,7 +322,7 @@ export function activateJoker(
       if (!inMusicBeforeDeadline()) return { error: 'Temps écoulé pour cette manche.', status: 409 };
       timeBonusUntil = deadline + TIME_JOKER_BONUS_SEC * 1000;
       shopPlayer(room, playerId);
-      player.jokerState = { timeRound: room.currentQ, timeBonusUntil };
+      player.jokerState = { ...(player.jokerState || {}), timeRound: room.currentQ, timeBonusUntil };
       break;
     }
     case 'second': {
@@ -330,7 +336,7 @@ export function activateJoker(
       const internal = shopPlayer(room, playerId);
       internal.secondArmedRound = room.currentQ;
       internal.secondConsumedRound = undefined;
-      player.jokerState = { secondRound: room.currentQ };
+      player.jokerState = { ...(player.jokerState || {}), secondRound: room.currentQ };
       break;
     }
     case 'shield': {
@@ -347,20 +353,28 @@ export function activateJoker(
           : room.phase === 'music' && !hasPlayedCurrentRound(room, playerId)
             ? room.currentQ
             : room.currentQ + 1;
-      player.jokerState = {};
+      player.jokerState = { ...(player.jokerState || {}) };
       break;
     }
     case 'double': {
       const internal = shopPlayer(room, playerId);
       internal.doubleArmed = true;
-      player.jokerState = { doubleArmed: true };
+      player.jokerState = { ...(player.jokerState || {}), doubleArmed: true };
       break;
     }
   }
 
+  player.jokersUsed = [...alreadyUsed, jokerId];
   player.jokerUsed = jokerId;
   if (claimId) shopPlayer(room, playerId).claimId = claimId;
-  return { ok: true, jokerId, hintEliminated, timeBonusUntil };
+  return {
+    ok: true,
+    jokerId,
+    jokersUsed: player.jokersUsed,
+    jokersRemaining: MAX_JOKERS_PER_GAME - player.jokersUsed.length,
+    hintEliminated,
+    timeBonusUntil,
+  };
 }
 
 // Bouclier : la première mauvaise réponse / tentative incorrecte après
@@ -393,8 +407,11 @@ export function privateJokerState(room: Room, playerId: string) {
     internal?.hintRound === room.currentQ && room.phase === 'music'
       ? internal.hintEliminated
       : undefined;
+  const jokersUsed = cleanJokersUsed(player?.jokersUsed, player?.jokerUsed);
   return {
     jokerUsed: player?.jokerUsed ?? null,
+    jokersUsed,
+    jokersRemaining: MAX_JOKERS_PER_GAME - jokersUsed.length,
     jokerState: {
       ...(player?.jokerState || {}),
       ...(internal?.secondConsumedRound !== undefined

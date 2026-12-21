@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './src/server/db';
-import { apiRouter } from './src/server/routes';
+import { apiRouter, ensureProgressionMigrated } from './src/server/routes';
 
 async function startServer() {
   const app = express();
@@ -14,6 +14,7 @@ async function startServer() {
 
   // Initialize JSON database in data/
   await initDatabase();
+  await ensureProgressionMigrated();
 
   // CORS : même origine par défaut. ALLOWED_ORIGINS (séparées par des virgules)
   // permet d'autoriser explicitement d'autres origines si besoin.

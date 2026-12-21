@@ -144,9 +144,9 @@ describe('PUT /api/users/:uid — liste blanche du profil', () => {
     const data = await res.json();
     expect(data.xp).toBe(10);
     expect(data.stars).toBe(300);
-    expect(data.badges).toEqual(['first_game']);
+    expect(data.badges).toEqual(['first_game']); // 300 étoiles ne suffisent plus (seuil durci à 600)
     expect(data.unlockedAvatars).toEqual(['avatar_rockstar']);
-    expect(data.stats).toEqual({ games: 1, correct: 4, answered: 6, best: 500 });
+    expect(data.stats).toEqual(expect.objectContaining({ games: 1, correct: 4, answered: 6, best: 500 }));
   });
 
   test('champs password/role/isAdmin/email/uid sans effet, jamais stockés ni renvoyés', async () => {
@@ -260,9 +260,9 @@ describe('Attribution de fin de partie côté serveur', () => {
     expect(data.earnedStars).toBe(33);
     expect(data.profile.xp).toBe(102);
     expect(data.profile.stars).toBe(333);
-    expect(data.profile.stats).toEqual({ games: 2, correct: 6, answered: 9, best: 900 });
+    expect(data.profile.stats).toEqual(expect.objectContaining({ games: 2, correct: 6, answered: 9, best: 900, wins: 1, podiums: 1, gamesByType: { blindtest: 1 }, winsByType: { blindtest: 1 } }));
     expect(data.profile.badges).toContain('victory_1');
-    expect(data.profile.badges).toContain('score_800');
+    expect(data.profile.badges).not.toContain('score_800');
     expect(data.newBadges).toContain('victory_1');
   });
 

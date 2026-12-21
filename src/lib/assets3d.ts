@@ -72,6 +72,14 @@ import bgGameQuizNoel from '../assets/images/3d/bg-game-quiz-noel.webp';
 import bgGameArcadeNoel from '../assets/images/3d/bg-game-arcade-noel.webp';
 import type { AppEvent } from './events';
 
+import badgeParcours from '../assets/images/3d/badge-parcours.webp';
+import badgeOreille from '../assets/images/3d/badge-oreille.webp';
+import badgeRapidite from '../assets/images/3d/badge-rapidite.webp';
+import badgeVictoire from '../assets/images/3d/badge-victoire.webp';
+import badgeBingo from '../assets/images/3d/badge-bingo.webp';
+import badgeSoiree from '../assets/images/3d/badge-soiree.webp';
+import badgeCollection from '../assets/images/3d/badge-collection.webp';
+import badgeNoel from '../assets/images/3d/badge-noel.webp';
 import victoryPizza from '../assets/images/3d/victory-pizza.webp';
 import iconHome from '../assets/images/3d/icon-home.webp';
 import iconLeaderboard from '../assets/images/3d/icon-leaderboard.webp';
@@ -259,3 +267,15 @@ export const ICON_IMAGES = {
   random: iconRandom,
 } as const;
 export type IconName = keyof typeof ICON_IMAGES;
+
+/** Médaillons 3D des familles de badges validés par Xavier. */
+export const BADGE_FAMILY_IMAGES: Record<string, string> = {
+  parcours: badgeParcours,
+  oreille: badgeOreille,
+  rapidite: badgeRapidite,
+  victoires: badgeVictoire,
+  bingo: badgeBingo,
+  soiree: badgeSoiree,
+  collection: badgeCollection,
+  evenements: badgeNoel,
+};

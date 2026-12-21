@@ -211,6 +211,15 @@ export async function mutateUser<R>(
   });
 }
 
+export async function mutateAllUsers(
+  fn: (users: Record<string, UserProfile>) => void
+): Promise<void> {
+  await mutateJson<Record<string, UserProfile>, boolean>(USERS_FILE, {}, (users) => {
+    fn(users);
+    return true;
+  });
+}
+
 export async function deleteUser(uid: string): Promise<boolean> {
   const done = await mutateJson<Record<string, UserProfile>, boolean>(USERS_FILE, {}, (users) => {
     if (!users[uid]) return null;

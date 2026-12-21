@@ -26,6 +26,8 @@ export const TITLE_LABELS: Record<string, string> = {
   title_noel_king: '👑 Roi de Noël',
   title_noel_queen: '❄️ Reine des neiges',
   title_noel_sleigh: '🛷 Terreur du traîneau',
+  title_level10: '🎤 As de la soirée',
+  title_level30: '🏆 Légende de la maison',
 };
 
 export const STAMP_ICONS: Record<string, string> = {
@@ -48,6 +50,7 @@ export const VICTORY_ICONS: Record<string, string> = {
   victory_stars: '⭐',
   victory_neon: '🎆',
   victory_noel: '🎁',
+  victory_level20: '💎',
 };
 
 export const JOKER_FALLBACK: Record<

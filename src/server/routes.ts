@@ -16,6 +16,7 @@ import {
   mutateSavedGame,
   mutateTvState,
   mutateUser,
+  mutateAllUsers,
   saveAppConfig,
   saveRoom,
   saveSavedGame,
@@ -61,6 +62,8 @@ import { isBingoType, isPlaylistGameType, normalizeGameType, Player, PlaylistCat
 import {
   cleanEquippedCosmetics,
   cleanJokerInventory,
+  cleanJokersUsed,
+  MAX_JOKERS_PER_GAME,
   cleanUnlockedCosmetics,
   cosmeticById,
   defaultJokerInventory,
@@ -69,7 +72,12 @@ import {
   isNoelAvatarId,
   isNoelCosmeticId,
   jokerById,
+  SHOP_COSMETICS,
 } from '../lib/shop';
+import {
+  BADGE_BY_ID, LEVEL_REWARDS, cleanCount as cleanProgressCount, cleanProgression,
+  evaluateBadges, levelForXp30, type MetricBag,
+} from '../lib/progression';
 import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
 import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
@@ -148,7 +156,7 @@ apiRouter.use(makeAuthMiddleware(SESSION_SECRET, async (payload) => {
 // Profil tel que stocké (avec hash), jamais renvoyé tel quel.
 // awardedGames : marqueurs internes d'attribution de fin de partie
 // (idempotence), jamais renvoyés aux clients.
-type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[]; sessionVersion?: number };
+type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[]; sessionVersion?: number; progressionRewardsJustGranted?: string[] };
 
 // Catalogue avatar côté serveur (prix de la boutique) : la source client
 // est src/lib/constants.ts, non importable ici (assets images).
@@ -203,19 +211,128 @@ function cleanUnlockedAvatars(value: unknown): string[] {
   return out.length ? Array.from(new Set(out)) : ['avatar_rockstar'];
 }
 
-function cleanStats(value: unknown): { games: number; correct: number; answered: number; best: number } {
+const STAT_COUNT_KEYS = [
+  'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
+  'quines','doubles','cartons','firstBonuses','challengeWins','originalWins',
+  'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
+  'eventGames','eventWins','noel2026Games','purchases','avatarPurchases',
+  'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
+] as const;
+const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'];
+function cleanStatMap(value: unknown): Record<string, number> {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const key of STAT_GAME_TYPES) if (cleanCount(raw[key])) out[key] = cleanCount(raw[key]);
+  return out;
+}
+function cleanStats(value: unknown): NonNullable<UserProfile['stats']> {
   const s = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const out: NonNullable<UserProfile['stats']> = {
+    games: cleanCount(s.games), correct: cleanCount(s.correct),
+    answered: cleanCount(s.answered), best: cleanCount(s.best),
+    gamesByType: cleanStatMap(s.gamesByType),
+    winsByType: cleanStatMap(s.winsByType),
+    cartonByType: cleanStatMap(s.cartonByType),
+  };
+  for (const key of STAT_COUNT_KEYS) (out as any)[key] = cleanCount(s[key]);
+  return out;
+}
+
+function progressionMetrics(user: StoredUser): MetricBag {
+  const stats = cleanStats(user.stats);
+  const progression = cleanProgression(user.progression, user.xp || 0, user.stars || 0);
+  const cosmetics = cleanUnlockedCosmetics(user.unlockedCosmetics);
+  const completeFamilies = ['frame','title','stamp','victory'].filter((kind) => {
+    const all = SHOP_COSMETICS.filter((c) => c.kind === kind && !c.exclusive);
+    return all.length > 0 && all.every((c) => cosmetics.includes(c.id));
+  }).length;
   return {
-    games: cleanCount(s.games),
-    correct: cleanCount(s.correct),
-    answered: cleanCount(s.answered),
-    best: cleanCount(s.best),
+    games: stats.games, correct: stats.correct,
+    bestStreak: Math.max(stats.bestStreak || 0, (user.badges || []).includes('streak_10') ? 12 : (user.badges || []).includes('streak_5') ? 6 : 0),
+    perfectGames: Math.max(stats.perfectGames || 0, (user.badges || []).includes('perfect_game') ? 2 : 0),
+    fastUnder2: Math.max(stats.fastUnder2 || 0, (user.badges || []).includes('fast_draw') ? 3 : 0),
+    bestFastInGame: Math.max(stats.bestFastInGame || 0, (user.badges || []).includes('speed_demon') ? 5 : 0),
+    fastAnswers: stats.fastAnswers || 0, firstBonuses: stats.firstBonuses || 0,
+    podiums: Math.max(stats.podiums || 0, (user.badges || []).includes('podium_3') ? 3 : 0),
+    wins: Math.max(stats.wins || 0, (user.badges || []).includes('victory_1') ? 1 : 0),
+    winGameTypes: Object.keys(stats.winsByType || {}).length,
+    quines: stats.quines || 0, doubles: stats.doubles || 0, cartons: stats.cartons || 0,
+    cartonGameTypes: Object.keys(stats.cartonByType || {}).length,
+    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0,
+    hostedGames: stats.hostedGames || 0, bigGames: stats.bigGames || 0,
+    tvGames: stats.tvGames || 0, rematches: stats.rematches || 0,
+    nightGames: Math.max(stats.nightGames || 0, (user.badges || []).includes('night_owl') ? 1 : 0),
+    earlyGames: Math.max(stats.earlyGames || 0, (user.badges || []).includes('early_bird') ? 1 : 0),
+    purchases: Math.max(stats.purchases || 0, (user.badges || []).includes('shopaholic') ? 3 : 0),
+    avatarPurchases: Math.max(stats.avatarPurchases || 0, Math.max(0, cleanUnlockedAvatars(user.unlockedAvatars).length - 1)),
+    cosmeticsOwned: cosmetics.filter((id) => !SHOP_COSMETICS.find((c) => c.id === id)?.exclusive).length,
+    completeFamilies, jokersSuccessful: stats.jokersSuccessful || 0,
+    starsEarnedTotal: progression.starsEarnedTotal,
+    eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
+    seasonalPurchases: Math.max(stats.seasonalPurchases || 0,
+      cosmetics.some((id) => isNoelCosmeticId(id)) || cleanUnlockedAvatars(user.unlockedAvatars).some((id) => isNoelAvatarId(id)) ? 1 : 0),
+    noel2026Games: stats.noel2026Games || 0,
   };
 }
+
+function applyLevelRewards(user: StoredUser): string[] {
+  const progression = cleanProgression(user.progression, user.xp || 0, user.stars || 0);
+  user.progression = progression;
+  const level = levelForXp30(user.xp || 0, progression.levelFloor).level;
+  const granted: string[] = [];
+  for (const reward of LEVEL_REWARDS) {
+    if (level < reward.level || progression.claimedLevelRewards.includes(reward.id)) continue;
+    progression.claimedLevelRewards.push(reward.id);
+    if (reward.stars) {
+      user.stars = (user.stars || 0) + reward.stars;
+      progression.starsEarnedTotal += reward.stars;
+    }
+    if (reward.cosmetics?.length) {
+      user.unlockedCosmetics = Array.from(new Set([...(user.unlockedCosmetics || []), ...reward.cosmetics]));
+    }
+    if (reward.joker) {
+      const inventory = cleanJokerInventory(user.jokers);
+      if (reward.joker in inventory) (inventory as any)[reward.joker] += 1;
+      user.jokers = inventory;
+    }
+    granted.push(reward.label);
+  }
+  return granted;
+}
+
+function migrateProgression(user: StoredUser): StoredUser {
+  user.stats = cleanStats(user.stats);
+  user.progression = cleanProgression(user.progression, user.xp || 0, user.stars || 0);
+  user.badges = cleanBadges(user.badges);
+  const granted = applyLevelRewards(user);
+  if (granted.length) user.progressionRewardsJustGranted = granted;
+  evaluateBadges(user.badges, user.progression, progressionMetrics(user));
+  user.progression.favoriteBadges = user.progression.favoriteBadges.filter((id) => user.badges?.includes(id));
+  return user;
+}
+
 
 
 // Ne garde que les champs prévus d'un profil stocké : purge tout champ
 // arbitraire hérité (password en clair, role, etc.) à la prochaine écriture.
+let progressionMigrationPromise: Promise<void> | null = null;
+// Migration persistante au démarrage : plancher de niveau, dates,
+// statistiques durables et récompenses de niveaux écrits une seule fois,
+// sans perte XP/étoiles/badges/inventaire. Idempotente.
+export function ensureProgressionMigrated(): Promise<void> {
+  if (!progressionMigrationPromise) {
+    progressionMigrationPromise = mutateAllUsers((users) => {
+      for (const [uid, stored] of Object.entries(users)) {
+        users[uid] = sanitizeStoredUser(stored as StoredUser) as UserProfile;
+      }
+    }).catch((err) => {
+      progressionMigrationPromise = null;
+      throw err;
+    });
+  }
+  return progressionMigrationPromise;
+}
+
 function sanitizeStoredUser(user: StoredUser): StoredUser {
   const unlockedAvatars = cleanUnlockedAvatars(user.unlockedAvatars);
   // Boutique : migration douce des comptes existants (inventaire vide,
@@ -230,7 +347,7 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
     unlockedAvatars.includes(user.avatar)
       ? user.avatar
       : 'avatar_rockstar';
-  return {
+  return migrateProgression({
     uid: user.uid,
     email: typeof user.email === 'string' ? user.email : '',
     name: typeof user.name === 'string' && user.name.trim() ? user.name.trim().slice(0, 40) : 'Joueur',
@@ -245,6 +362,7 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
     unlockedAvatars,
     badges: cleanBadges(user.badges),
     stats: cleanStats(user.stats),
+    progression: cleanProgression(user.progression, user.xp || 0, user.stars || 0),
     unlockedCosmetics,
     equippedCosmetics,
     jokers,
@@ -265,7 +383,7 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
             .slice(-200),
         }
       : {}),
-  };
+  });
 }
 
 // Réponse profil : liste blanche explicite, aucun champ d'authentification
@@ -284,6 +402,7 @@ function publicUser(user: StoredUser): UserProfile {
     unlockedAvatars: clean.unlockedAvatars,
     badges: clean.badges,
     stats: clean.stats,
+    progression: clean.progression,
     unlockedCosmetics: clean.unlockedCosmetics,
     equippedCosmetics: clean.equippedCosmetics,
     jokers: clean.jokers,
@@ -669,6 +788,12 @@ apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Respon
     ) {
       merged.avatar = body.avatar;
     }
+    if (Array.isArray(body.favoriteBadges)) {
+      merged.progression = cleanProgression(merged.progression, merged.xp, merged.stars);
+      merged.progression.favoriteBadges = Array.from(new Set(
+        body.favoriteBadges.filter((id): id is string => typeof id === 'string' && id in BADGE_BY_ID && (merged.badges || []).includes(id))
+      )).slice(0, 3);
+    }
     if (req.auth?.isAdmin) {
       if (body.xp !== undefined) merged.xp = cleanCount(body.xp);
       if (body.stars !== undefined) merged.stars = cleanCount(body.stars);
@@ -726,7 +851,11 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
         user.stars = (user.stars || 0) - price;
         user.unlockedAvatars = [...unlocked, avatarId];
         purchased = true;
-        if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+        user.stats = cleanStats(user.stats);
+        user.stats.purchases = (user.stats.purchases || 0) + 1;
+        user.stats.avatarPurchases = (user.stats.avatarPurchases || 0) + 1;
+        if (isNoelAvatarId(avatarId)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
+        migrateProgression(user);
       }
       user.avatar = avatarId;
       return { next: user as UserProfile, result: { status: 200, purchased, profile: publicUser(user) } };
@@ -753,7 +882,7 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
 // lié et les invités ne sont jamais touchés.
 async function refreshProfileInRooms(
   uid: string,
-  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null | undefined
+  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics' | 'progression' | 'xp'> | null | undefined
 ): Promise<void> {
   if (!profile) return;
   const rooms = await getAllRooms();
@@ -767,12 +896,16 @@ async function refreshProfileInRooms(
           avatar: profile.avatar,
           color: profile.color,
           cosmetics: { ...(profile.equippedCosmetics || {}) },
+          favoriteBadges: [...(profile.progression?.favoriteBadges || [])],
+          level: levelForXp30(profile.xp || 0, profile.progression?.levelFloor).level,
         };
         if (
           player.name !== next.name ||
           player.avatar !== next.avatar ||
           player.color !== next.color ||
-          JSON.stringify(player.cosmetics || {}) !== JSON.stringify(next.cosmetics)
+          JSON.stringify(player.cosmetics || {}) !== JSON.stringify(next.cosmetics) ||
+          JSON.stringify(player.favoriteBadges || []) !== JSON.stringify(next.favoriteBadges) ||
+          player.level !== next.level
         ) {
           Object.assign(player, next);
           changed = true;
@@ -792,6 +925,7 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
     }
     const item = cosmeticById((req.body || {}).itemId);
     if (!item) return res.status(400).json({ error: 'Article inconnu.' });
+    if (item.exclusive) return res.status(403).json({ error: 'Cet article exclusif se gagne en montant de niveau.' });
     // Collection Noël masquée : nouvel achat refusé côté serveur.
     // Déjà possédé : l'équipement reste possible via equip-cosmetic.
     if (isNoelCosmeticId(item.id) && !(await isNoelShopVisible())) {
@@ -817,7 +951,11 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
       user.unlockedCosmetics = [...unlocked, item.id];
       // Achat = équipement immédiat sur l'emplacement du type acheté.
       user.equippedCosmetics = { ...(user.equippedCosmetics || {}), [item.kind]: item.id };
-      if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+      user.stats = cleanStats(user.stats);
+      user.stats.purchases = (user.stats.purchases || 0) + 1;
+      user.stats.cosmeticPurchases = (user.stats.cosmeticPurchases || 0) + 1;
+      if (isNoelCosmeticId(item.id)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
+      migrateProgression(user);
       return { next: user as UserProfile, result: { status: 200, purchased: true, profile: publicUser(user) } };
     });
     if (!outcome) return res.status(404).json({ error: 'User not found' });
@@ -886,7 +1024,10 @@ apiRouter.post('/users/:uid/buy-joker', requireAuth, async (req: AuthedRequest, 
       const inventory = cleanJokerInventory(user.jokers);
       inventory[joker.id] += 1;
       user.jokers = inventory;
-      if (!user.badges?.includes('shopaholic')) user.badges = [...(user.badges || []), 'shopaholic'];
+      user.stats = cleanStats(user.stats);
+      user.stats.purchases = (user.stats.purchases || 0) + 1;
+      user.stats.jokerPurchases = (user.stats.jokerPurchases || 0) + 1;
+      migrateProgression(user);
       return { next: user as UserProfile, result: { status: 200, purchased: true, profile: publicUser(user) } };
     });
     if (!outcome) return res.status(404).json({ error: 'User not found' });
@@ -970,7 +1111,7 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
 function cleanPlayerSnapshot(
   raw: any,
   authUid: string | undefined,
-  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null
+  profile: Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics' | 'progression' | 'xp'> | null
 ): Player | null {
   if (!raw || typeof raw.id !== 'string' || !raw.id || raw.id.length > 80) return null;
   const isAuthedSelf = !!authUid && raw.id === 'u' + authUid;
@@ -987,6 +1128,9 @@ function cleanPlayerSnapshot(
       lvl: raw.lvl ? String(raw.lvl).slice(0, 10) : undefined,
       uid: authUid,
       cosmetics: { ...(profile.equippedCosmetics || {}) },
+      favoriteBadges: [...(profile.progression?.favoriteBadges || [])],
+      level: levelForXp30(profile.xp || 0, profile.progression?.levelFloor).level,
+      jokersUsed: [],
       jokerUsed: null,
     };
   }
@@ -1007,7 +1151,7 @@ function cleanPlayerSnapshot(
 
 async function authProfileSnapshot(
   req: AuthedRequest
-): Promise<Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics'> | null> {
+): Promise<Pick<UserProfile, 'name' | 'avatar' | 'color' | 'equippedCosmetics' | 'progression' | 'xp'> | null> {
   if (!req.auth) return null;
   const user = (await getUser(req.auth.uid)) as StoredUser | null;
   if (!user) return null;
@@ -1017,6 +1161,8 @@ async function authProfileSnapshot(
     avatar: clean.avatar,
     color: clean.color,
     equippedCosmetics: clean.equippedCosmetics,
+    progression: clean.progression,
+    xp: clean.xp,
   };
 }
 
@@ -1870,12 +2016,6 @@ apiRouter.post('/rooms/:code/comment', async (req: AuthedRequest, res: Response)
 // Le client ne fait que demander ; XP, étoiles, badges et stats sont
 // recalculés depuis les réponses/scores stockés de la partie terminée,
 // une seule fois par partie et par manche de revanche (marqueur interne).
-function levelForXp(xp: number): number {
-  const safeXp = Math.max(0, xp || 0);
-  let lvl = 1;
-  while (lvl < 50 && safeXp >= Math.floor(120 * Math.pow(lvl, 1.65))) lvl++;
-  return lvl;
-}
 
 apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
@@ -1953,86 +2093,111 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
     else if (rank === 2) baseStars += 10;
     else baseStars += 5;
 
+    const currentEvent = await activeEvent();
     // Attribution atomique : marqueur anti-double, étoiles (doublées si
     // le joker double est armé et encore en inventaire, consommé ici
     // seulement), stats et badges dans la même mutation verrouillée.
     // Double clic / reconnexion : le second appel voit le marqueur.
     const outcome = await mutateUser<{
-      awarded: boolean;
-      earned: number;
-      earnedStars: number;
-      doubleApplied: boolean;
-      newBadges: string[];
-      profile: UserProfile;
+      awarded: boolean; earned: number; earnedStars: number; doubleApplied: boolean;
+      newBadges: string[]; rewards: string[]; level: number; levelName: string;
+      previousLevel: number; profile: UserProfile;
     }>(uid, (stored) => {
       const user = sanitizeStoredUser(stored as StoredUser);
+      const progression = cleanProgression(user.progression, user.xp || 0, user.stars || 0);
+      user.progression = progression;
+      const previousLevel = levelForXp30(user.xp || 0, progression.levelFloor).level;
       if ((user.awardedGames || []).includes(marker)) {
-        return {
-          result: {
-            awarded: false, earned: 0, earnedStars: 0, doubleApplied: false,
-            newBadges: [], profile: publicUser(user),
-          },
-        };
+        const lv = levelForXp30(user.xp || 0, progression.levelFloor);
+        return { result: {
+          awarded: false, earned: 0, earnedStars: 0, doubleApplied: false,
+          newBadges: [], rewards: [], level: lv.level, levelName: lv.name,
+          previousLevel, profile: publicUser(user),
+        } };
       }
+      const migrationRewards = [...(user.progressionRewardsJustGranted || [])];
       const inventory = cleanJokerInventory(user.jokers);
       const doubleApplied = doubleArmed && inventory.double > 0;
       if (doubleApplied) inventory.double -= 1;
       const earnedStars = doubleApplied ? baseStars * 2 : baseStars;
 
       const stats = cleanStats(user.stats);
+      const gameType = room.gameType;
       stats.games += 1;
       stats.correct += correct;
       stats.answered += answered;
       stats.best = Math.max(stats.best, room.scores?.[myId] || 0);
+      stats.gamesByType = stats.gamesByType || {};
+      if (STAT_GAME_TYPES.includes(gameType)) stats.gamesByType[gameType] = (stats.gamesByType[gameType] || 0) + 1;
+      if (rank === 0) {
+        stats.wins = (stats.wins || 0) + 1;
+        stats.winsByType = stats.winsByType || {};
+        if (STAT_GAME_TYPES.includes(gameType)) stats.winsByType[gameType] = (stats.winsByType[gameType] || 0) + 1;
+        if (gameType === 'bingo_original') stats.originalWins = (stats.originalWins || 0) + 1;
+      }
+      if (rank >= 0 && rank <= 2) stats.podiums = (stats.podiums || 0) + 1;
+      if (answered >= 3 && correct === answered) stats.perfectGames = (stats.perfectGames || 0) + 1;
+      stats.bestStreak = Math.max(stats.bestStreak || 0, maxStreak);
+      stats.fastAnswers = (stats.fastAnswers || 0) + fastCount;
+      if (fastestTime > 0 && fastestTime < 2) stats.fastUnder2 = (stats.fastUnder2 || 0) + 1;
+      stats.bestFastInGame = Math.max(stats.bestFastInGame || 0, fastCount);
+      const milestones = room.bingo?.milestones?.[myId] || {};
+      if (milestones.quine) stats.quines = (stats.quines || 0) + 1;
+      if (milestones.double) stats.doubles = (stats.doubles || 0) + 1;
+      if (milestones.carton) {
+        stats.cartons = (stats.cartons || 0) + 1;
+        stats.cartonByType = stats.cartonByType || {};
+        if (STAT_GAME_TYPES.includes(gameType)) stats.cartonByType[gameType] = (stats.cartonByType[gameType] || 0) + 1;
+      }
+      const firsts = room.bingo?.firstMilestones || {};
+      stats.firstBonuses = (stats.firstBonuses || 0) +
+        (['quine','double','carton'] as const).filter((k) => firsts[k]?.includes(myId)).length;
+      if (Object.values(room.bingo?.challenges || {}).some((c) => c.playerId === myId)) {
+        stats.challengeWins = (stats.challengeWins || 0) + 1;
+      }
+      if (room.hostId === myId) stats.hostedGames = (stats.hostedGames || 0) + 1;
+      if (room.tvUsed) stats.tvGames = (stats.tvGames || 0) + 1;
+      if ((room.rematchCount || 0) > 0) stats.rematches = (stats.rematches || 0) + 1;
+      if (playersList.length >= 4) stats.bigGames = (stats.bigGames || 0) + 1;
+      const parisHour = Number(new Intl.DateTimeFormat('fr-FR', {
+        hour: 'numeric', hour12: false, timeZone: 'Europe/Paris',
+      }).format(new Date()));
+      if (parisHour >= 22 || parisHour < 6) stats.nightGames = (stats.nightGames || 0) + 1;
+      if (parisHour >= 6 && parisHour < 9) stats.earlyGames = (stats.earlyGames || 0) + 1;
+      if (currentEvent) {
+        stats.eventGames = (stats.eventGames || 0) + 1;
+        if (rank === 0) stats.eventWins = (stats.eventWins || 0) + 1;
+        if (currentEvent.theme === 'noel' && new Date().getFullYear() <= 2027) {
+          stats.noel2026Games = (stats.noel2026Games || 0) + 1;
+        }
+      }
+      const usedJokers = cleanJokersUsed(me.jokersUsed, me.jokerUsed);
+      const successfulJokers = usedJokers.filter((id) =>
+        id === 'double' ? doubleApplied
+        : id === 'shield' ? protectedRound >= 0
+        : correct > 0 || rank <= 2
+      ).length;
+      if (successfulJokers > 0) {
+        stats.jokersSuccessful = (stats.jokersSuccessful || 0) + successfulJokers;
+      }
 
-      const newXP = (user.xp || 0) + earned;
-      const newStars = (user.stars || 0) + earnedStars;
-      const badges = new Set(user.badges || []);
-      const before = new Set(badges);
-      const parisHour = Number(
-        new Intl.DateTimeFormat('fr-FR', {
-          hour: 'numeric',
-          hour12: false,
-          timeZone: 'Europe/Paris',
-        }).format(new Date())
-      );
-      if (parisHour >= 22 || parisHour < 6) badges.add('night_owl');
-      if (parisHour >= 6 && parisHour < 9) badges.add('early_bird');
-      if (rank === 0) badges.add('victory_1');
-      if (rank >= 0 && rank <= 2) badges.add('podium_3');
-      if (answered > 0 && correct === answered && answered >= 3) badges.add('perfect_game');
-      if (maxStreak >= 3) badges.add('streak_3');
-      if (maxStreak >= 5) badges.add('streak_5');
-      if (maxStreak >= 10) badges.add('streak_10');
-      if (fastestTime > 0 && fastestTime < 2) badges.add('fast_draw');
-      if (fastCount >= 3) badges.add('speed_demon');
-      if ((room.scores?.[myId] || 0) >= 800) badges.add('score_800');
-      if ((room.scores?.[myId] || 0) >= 950) badges.add('score_950');
-      if (stats.games >= 1) badges.add('first_game');
-      if (stats.games >= 10) badges.add('veteran_10');
-      if (stats.games >= 50) badges.add('veteran_50');
-      if (stats.correct >= 50) badges.add('correct_50');
-      if (stats.correct >= 200) badges.add('correct_200');
-      if (newStars >= 50) badges.add('star_collector_50');
-      if (newStars >= 300) badges.add('star_collector_300');
-      if (levelForXp(newXP) >= 10) badges.add('level_10');
-      if (levelForXp(newXP) >= 25) badges.add('level_25');
-
-      user.xp = newXP;
-      user.stars = newStars;
+      user.xp = (user.xp || 0) + earned;
+      user.stars = (user.stars || 0) + earnedStars;
+      progression.starsEarnedTotal += earnedStars;
       user.stats = stats;
-      user.badges = Array.from(badges);
       user.jokers = inventory;
+      const before = new Set(user.badges || []);
+      const rewards = [...migrationRewards, ...applyLevelRewards(user)];
+      evaluateBadges(user.badges || (user.badges = []), progression, progressionMetrics(user));
+      const newBadges = (user.badges || []).filter((b) => !before.has(b));
+      const lv = levelForXp30(user.xp || 0, progression.levelFloor);
       user.awardedGames = [...(user.awardedGames || []), marker].slice(-200);
+      delete user.progressionRewardsJustGranted;
       return {
         next: user as UserProfile,
         result: {
-          awarded: true,
-          earned,
-          earnedStars,
-          doubleApplied,
-          newBadges: Array.from(badges).filter((b) => !before.has(b)),
-          profile: publicUser(user),
+          awarded: true, earned, earnedStars, doubleApplied, newBadges, rewards,
+          level: lv.level, levelName: lv.name, previousLevel, profile: publicUser(user),
         },
       };
     });
@@ -2045,6 +2210,13 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       if (internal) internal.doubleArmed = false;
       const player = r.players?.[myId];
       if (player?.jokerState) player.jokerState = { ...player.jokerState, doubleArmed: false };
+      if (outcome.awarded && (outcome.newBadges.length || outcome.level > outcome.previousLevel || outcome.rewards.length)) {
+        r.progressionCelebrations = r.progressionCelebrations || {};
+        r.progressionCelebrations[myId] = {
+          playerId: myId, level: outcome.level, levelName: outcome.levelName,
+          newBadges: outcome.newBadges, rewards: outcome.rewards, ts: Date.now(),
+        };
+      }
       return r;
     });
     if (marked) broadcastToRoom(code, 'room:update', marked);
@@ -2085,6 +2257,7 @@ apiRouter.post('/rooms/:code/host-plays', async (req: AuthedRequest, res: Respon
         const previous = room.players[clean.id];
         room.players[clean.id] = {
           ...clean,
+          jokersUsed: cleanJokersUsed(previous?.jokersUsed, previous?.jokerUsed),
           jokerUsed: previous?.jokerUsed ?? clean.jokerUsed ?? null,
           jokerState: previous?.jokerState || clean.jokerState,
         };
@@ -2328,6 +2501,7 @@ apiRouter.post('/rooms/:code/join', async (req: AuthedRequest, res: Response) =>
       // Reconnexion / rejoin : le joker déjà utilisé reste utilisé,
       // l'état de la partie n'est pas réinitialisé par un rejoin.
       if (existing) {
+        clean.jokersUsed = cleanJokersUsed(existing.jokersUsed, existing.jokerUsed);
         clean.jokerUsed = existing.jokerUsed ?? null;
         clean.jokerState = existing.jokerState;
         if (!clean.uid && existing.uid) clean.uid = existing.uid;
@@ -2548,7 +2722,7 @@ apiRouter.post('/rooms/:code/bingo-challenge', async (req: AuthedRequest, res: R
 // ── Jokers en partie ──
 // Compte requis, joueur lié à ce compte, inventaire vérifié et consommé
 // côté serveur (sauf double : armé sans consommer, consommé à
-// l'attribution des étoiles). Un seul joker par partie, double clic et
+// l'attribution des étoiles). Jusqu'à 3 types différents par partie, double clic et
 // reconnexion idempotents : la réclamation se fait sous verrou de salle.
 apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
@@ -2574,8 +2748,12 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
     if (roomBefore.jokersEnabled === false) {
       return res.status(409).json({ error: 'Les jokers sont désactivés pour cette partie.' });
     }
-    if (playerBefore.jokerUsed) {
-      return res.status(409).json({ error: 'Un seul joker par partie : tu as déjà utilisé le tien.' });
+    const usedBefore = cleanJokersUsed(playerBefore.jokersUsed, playerBefore.jokerUsed);
+    if (usedBefore.includes(jokerId)) {
+      return res.status(409).json({ error: 'Ce type de joker a déjà été utilisé dans cette partie : choisis-en un autre.' });
+    }
+    if (usedBefore.length >= MAX_JOKERS_PER_GAME) {
+      return res.status(409).json({ error: 'Maximum 3 jokers par partie : tu as déjà utilisé tes 3 jokers.' });
     }
     if (roomBefore.gameType === 'bingo_original' && jokerId !== 'double') {
       return res.status(400).json({
@@ -2589,10 +2767,41 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
       return res.status(409).json({ error: "Tu n'as pas ce joker en stock. Achète-le en boutique !" });
     }
 
+    // Consommation du stock d'abord, sous verrou utilisateur, sauf
+    // double (consommé à l'attribution des étoiles). Si l'activation
+    // en salle échoue ensuite (double clic, 4e joker, phase...), le
+    // stock est remboursé : jamais de double consommation.
+    let profile = publicUser(profileBefore);
+    let stockConsumed = false;
+    if (jokerId !== 'double') {
+      const consumed = await mutateUser<{ ok: boolean; profile?: UserProfile }>(uid, (stored) => {
+        const user = sanitizeStoredUser(stored as StoredUser);
+        const inventory = cleanJokerInventory(user.jokers);
+        if (inventory[jokerId] <= 0) return { result: { ok: false } };
+        inventory[jokerId] -= 1;
+        user.jokers = inventory;
+        return { next: user as UserProfile, result: { ok: true, profile: publicUser(user) } };
+      });
+      if (!consumed?.ok) {
+        return res.status(409).json({ error: "Tu n'as plus ce joker en stock." });
+      }
+      stockConsumed = true;
+      profile = consumed.profile!;
+    }
+    const refundStock = async () => {
+      if (!stockConsumed) return;
+      await mutateUser(uid, (stored) => {
+        const user = sanitizeStoredUser(stored as StoredUser);
+        const inventory = cleanJokerInventory(user.jokers);
+        inventory[jokerId] += 1;
+        user.jokers = inventory;
+        return { next: user as UserProfile, result: { ok: true } };
+      });
+    };
+
     const claimId = crypto.randomBytes(8).toString('hex');
     let failure: { status: number; error: string } | null = null;
-    let activation: { hintEliminated?: number; timeBonusUntil?: number } = {};
-    let snapshot: { jokerUsed: unknown; jokerState: unknown; internal: unknown } | null = null;
+    let activation: { jokersUsed?: string[]; jokersRemaining?: number; hintEliminated?: number; timeBonusUntil?: number } = {};
     const room = await updateRoom(code, (r) => {
       const player = r.players?.[playerId];
       if (!player) {
@@ -2603,14 +2812,6 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
         failure = { status: 403, error: 'Ce joueur est lié à un autre compte.' };
         return null;
       }
-      snapshot = JSON.parse(
-        JSON.stringify({
-          jokerUsed: player.jokerUsed ?? null,
-          jokerState: player.jokerState ?? null,
-          internal: r.shopInternal?.players?.[playerId] ?? null,
-        })
-      );
-      // Salle héritée sans liaison : le jeton prouve le compte, on lie.
       if (!player.uid) {
         player.uid = uid;
         player.guest = false;
@@ -2627,44 +2828,18 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
       r.shopInternal.players[playerId].uid = uid;
       return r;
     });
-    if (failure) return res.status(failure.status).json({ error: failure.error });
-    if (!room) return res.status(404).json({ error: 'Room not found' });
-
-    // Consommation immédiate, sauf double (consommé à l'attribution).
-    let profile = publicUser(profileBefore);
-    if (jokerId !== 'double') {
-      const consumed = await mutateUser<{ ok: boolean; profile?: UserProfile }>(uid, (stored) => {
-        const user = sanitizeStoredUser(stored as StoredUser);
-        const inventory = cleanJokerInventory(user.jokers);
-        if (inventory[jokerId] <= 0) return { result: { ok: false } };
-        inventory[jokerId] -= 1;
-        user.jokers = inventory;
-        return { next: user as UserProfile, result: { ok: true, profile: publicUser(user) } };
-      });
-      if (!consumed?.ok) {
-        // Inventaire épuisé entre-temps (autre partie simultanée) :
-        // annuler la réclamation dans cette salle.
-        await updateRoom(code, (r) => {
-          const internal = r.shopInternal?.players?.[playerId];
-          if (internal?.claimId !== claimId || !snapshot) return null;
-          const player = r.players?.[playerId];
-          if (player) {
-            player.jokerUsed = snapshot.jokerUsed as Player['jokerUsed'];
-            player.jokerState = (snapshot.jokerState as Player['jokerState']) || undefined;
-          }
-          if (snapshot.internal) r.shopInternal!.players[playerId] = snapshot.internal as any;
-          else delete r.shopInternal!.players[playerId];
-          return r;
-        });
-        return res.status(409).json({ error: "Tu n'as plus ce joker en stock." });
-      }
-      profile = consumed.profile!;
+    if (failure || !room) {
+      await refundStock();
+      if (failure) return res.status(failure.status).json({ error: failure.error });
+      return res.status(404).json({ error: 'Room not found' });
     }
 
     broadcastToRoom(code, 'room:update', room);
     res.json({
       ok: true,
       jokerId,
+      jokersUsed: activation.jokersUsed,
+      jokersRemaining: activation.jokersRemaining,
       ...(activation.hintEliminated !== undefined
         ? { hintEliminated: activation.hintEliminated }
         : {}),
@@ -2920,7 +3095,10 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
       };
     });
     if (!resolved) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
-    const room = resolved.roomCode ? await getRoom(resolved.roomCode) : null;
+    let room = resolved.roomCode ? await getRoom(resolved.roomCode) : null;
+    if (room && !room.tvUsed) {
+      room = await updateRoom(resolved.roomCode!, (r) => { r.tvUsed = true; return r; }) || room;
+    }
     res.json({
       roomCode: room ? resolved.roomCode : null,
       room: room ? sanitizeRoom(room) : null,

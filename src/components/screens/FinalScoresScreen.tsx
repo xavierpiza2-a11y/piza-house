@@ -6,11 +6,16 @@ import { PlayerTitle, equippedId } from '../Cosmetics';
 import { VictoryEffect } from '../VictoryEffect';
 import { trophyGoldImg } from '../../assets/images';
 import { Icon3D } from '../Icon3D';
+import { BADGE_BY_ID } from '../../lib/progression';
+import { BadgeMedallion } from '../BadgeMedallion';
 
 interface FinalScoresScreenProps {
   room: Room;
   isHost: boolean;
-  xpToastHtml?: string;
+  progressionToast?: {
+    earned: number; earnedStars: number; newBadges: string[];
+    rewards: string[]; level: number; levelName: string; previousLevel: number;
+  } | null;
   onRestart: () => void;
   onHome: () => void;
 }
@@ -18,7 +23,7 @@ interface FinalScoresScreenProps {
 export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
   room,
   isHost,
-  xpToastHtml,
+  progressionToast,
   onRestart,
   onHome,
 }) => {
@@ -54,11 +59,26 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
         )}
         <p className="text-white/70 text-xs font-bold mb-4">{room.title}</p>
 
-        {xpToastHtml && (
-          <div
-            id="xpToast"
-            dangerouslySetInnerHTML={{ __html: xpToastHtml }}
-          />
+        {progressionToast && (
+          <div id="xpToast" className="progression-toast" role="status">
+            <div className="xp-toast">
+              ✨ +{progressionToast.earned} XP · ⭐ +{progressionToast.earnedStars} Étoiles
+              {progressionToast.level > progressionToast.previousLevel &&
+                ` · Niveau ${progressionToast.level} ${progressionToast.levelName} !`}
+            </div>
+            {progressionToast.rewards.map((reward) => (
+              <div key={reward} className="xp-toast reward-toast">🎁 Récompense : {reward}</div>
+            ))}
+            {progressionToast.newBadges.map((id) => {
+              const def = BADGE_BY_ID[id];
+              return def ? (
+                <div key={id} className="xp-toast badge-toast badge-unlock">
+                  <BadgeMedallion def={def} unlocked size={54} />
+                  <span><strong>Nouveau badge : {def.name}</strong><small>{def.desc}</small></span>
+                </div>
+              ) : null;
+            })}
+          </div>
         )}
 
         {globalComment && (

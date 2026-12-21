@@ -1,6 +1,8 @@
 import React from 'react';
 import { UserProfile } from '../../types';
-import { BADGES, levelFor } from '../../lib/constants';
+import { levelFor } from '../../lib/constants';
+import { BADGE_DEFINITIONS, BADGE_FAMILIES, LEGACY_BADGES, badgeProgress, profileMetrics } from '../../lib/progression';
+import { BadgeMedallion } from '../BadgeMedallion';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { SHOP_COSMETICS } from '../../lib/shop';
 import { Icon3D } from '../Icon3D';
@@ -25,6 +27,7 @@ interface ProfileScreenProps {
   onOpenAdmin: () => void;
   onLogout: () => void;
   onOpenShop?: () => void;
+  onToggleFavoriteBadge?: (badgeId: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -34,6 +37,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenAdmin,
   onLogout,
   onOpenShop,
+  onToggleFavoriteBadge,
 }) => {
   if (!profile) {
     return (
@@ -58,7 +62,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   }
 
-  const lv = levelFor(profile.xp || 0);
+  const lv = levelFor(profile.xp || 0, profile.progression?.levelFloor);
   const st = profile.stats || { games: 0, correct: 0, answered: 0, best: 0 };
   const taux = st.answered ? Math.round((100 * (st.correct || 0)) / st.answered) : 0;
   const unlockedBadges = profile.badges || [];
@@ -178,26 +182,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </button>
       )}
 
-      {/* Badges & Succès */}
+      {/* Badges & Succès : familles, paliers, progression, favoris */}
       <div className="sect-title my-6 font-black text-base text-white flex items-center justify-between">
         <span className="hdr-name-icon"><Icon3D name="badge" size={26} /> Badges &amp; Succès</span>
         <span className="text-sm text-[#ffd700] font-extrabold">
-          {unlockedBadges.length} / {BADGES.length}
+          {BADGE_DEFINITIONS.filter((b) => unlockedBadges.includes(b.id)).length} / {BADGE_DEFINITIONS.length}
         </span>
       </div>
-      <div className="badges-grid">
-        {BADGES.map((b) => {
-          const isUnlocked = unlockedBadges.includes(b.id);
-          return (
-            <div key={b.id} className={`badge-card ${isUnlocked ? 'unlocked' : ''}`}>
-              <div className="badge-status">{isUnlocked ? '✅' : '🔒'}</div>
-              <div className="badge-icon">{b.icon}</div>
-              <div className="badge-name">{b.name}</div>
-              <div className="badge-desc">{b.desc}</div>
-            </div>
-          );
-        })}
-      </div>
+      <p className="badge-fav-hint">Épingle jusqu’à 3 badges favoris ⭐ pour les montrer au classement.</p>
+      {BADGE_FAMILIES.map((family) => (
+        <div key={family.id} className="badge-family">
+          <div className="badge-family-title">{family.icon} {family.name}</div>
+          <div className="badges-grid">
+            {BADGE_DEFINITIONS.filter((b) => b.family === family.id).map((b) => {
+              const isUnlocked = unlockedBadges.includes(b.id);
+              const progress = badgeProgress(b, profileMetrics(profile));
+              const date = profile.progression?.badgeDates?.[b.id];
+              const favorite = (profile.progression?.favoriteBadges || []).includes(b.id);
+              return (
+                <div key={b.id} className={`badge-card ${isUnlocked ? 'unlocked' : ''}`}>
+                  <div className="badge-status">{isUnlocked ? '✅' : '🔒'}</div>
+                  <BadgeMedallion def={b} unlocked={isUnlocked} size={72} />
+                  <div className="badge-name">{b.icon} {b.name}</div>
+                  <div className="badge-rarity">{b.rarity} · {b.tier}</div>
+                  <div className="badge-desc">{b.desc}</div>
+                  <div className="badge-progress" aria-label={`Progression ${progress.value} sur ${progress.target}`}>
+                    <span style={{ width: `${Math.round(progress.ratio * 100)}%` }} />
+                  </div>
+                  <div className="badge-progress-label">{progress.value} / {progress.target}</div>
+                  {isUnlocked && date && (
+                    <div className="badge-date">Obtenu le {new Date(date).toLocaleDateString('fr-FR')}</div>
+                  )}
+                  {isUnlocked && onToggleFavoriteBadge && (
+                    <button type="button" className={`badge-fav-btn${favorite ? ' is-fav' : ''}`}
+                      onClick={() => onToggleFavoriteBadge(b.id)}
+                      aria-pressed={favorite}>
+                      {favorite ? '⭐ Favori' : '☆ Épingler'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {LEGACY_BADGES.some((b) => unlockedBadges.includes(b.id)) && (
+        <div className="badge-family">
+          <div className="badge-family-title">🕰️ Anciens succès</div>
+          <div className="badges-grid">
+            {LEGACY_BADGES.filter((b) => unlockedBadges.includes(b.id)).map((b) => (
+              <div key={b.id} className="badge-card unlocked legacy">
+                <div className="badge-status">✅</div>
+                <div className="badge-icon">{b.icon}</div>
+                <div className="badge-name">{b.name}</div>
+                <div className="badge-desc">{b.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {profile.isAdmin && (
         <button

@@ -96,6 +96,12 @@ L'entrée est unique : **« Se connecter ou s'inscrire »**.
 
 Les mots de passe sont stockés hachés. Les invités n'ont pas besoin de compte pour jouer.
 
+## Niveaux, badges et succès
+
+La progression d'un compte comprend 30 niveaux, du niveau 1 « Recrue » au niveau 30 « Légende de la maison ». Les grands jalons donnent une récompense unique côté serveur : étoiles au niveau 5, cadre et titre exclusifs au niveau 10, joker au niveau 15, effet de victoire exclusif au niveau 20, puis titre et cadre doré au niveau 30. Une migration ne fait jamais perdre un niveau, un badge ou une récompense déjà acquis.
+
+Les succès sont organisés en huit familles — Parcours, Oreille musicale, Rapidité, Victoires, Bingo, Soirée et famille, Collection et Événements — avec paliers, raretés, progression chiffrée et médaillons 3D. Jusqu'à trois badges favoris peuvent être épinglés sur le profil et le classement. Les anciens succès restent conservés, et les statistiques par jeu alimentent les badges propres au Blind Test, aux quatre bingos, à l'écran TV et aux événements saisonniers.
+
 ## Boutique, cosmétiques et jokers
 
 Les étoiles gagnées en partie peuvent être dépensées dans la boutique :
@@ -107,7 +113,7 @@ Les étoiles gagnées en partie peuvent être dépensées dans la boutique :
 - effets de victoire ;
 - jokers consommables.
 
-Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur ne peut utiliser qu'un seul joker par partie, et l'hôte peut désactiver les jokers avant le démarrage.
+Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur peut utiliser jusqu'à 3 jokers par partie, de types différents, et l'hôte peut désactiver les jokers avant le démarrage.
 
 Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés côté serveur.
 

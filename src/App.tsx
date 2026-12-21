@@ -20,6 +20,7 @@ import {
   setOriginalDrawIntervalSec,
   rematchRoom,
   awardRoomRewards,
+  setFavoriteBadges,
   buyAvatar,
   buyCosmetic,
   equipCosmetic,
@@ -148,7 +149,7 @@ export const App: React.FC = () => {
   const [deezerQIndex, setDeezerQIndex] = useState(0);
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
-  const [xpToastHtml, setXpToastHtml] = useState<string>('');
+  const [progressionToast, setProgressionToast] = useState<null | { earned: number; earnedStars: number; newBadges: string[]; rewards: string[]; level: number; levelName: string; previousLevel: number }>(null);
   const [lastSfxId, setLastSfxId] = useState<string>('');
   const [activeEvent, setActiveEvent] = useState<AppEvent | null>(null);
   const [eventPreview, setEventPreview] = useState(false);
@@ -328,7 +329,7 @@ export const App: React.FC = () => {
         avatar: profile.avatar || 'avatar_rockstar',
         color: profile.color || '#F5C518',
         connected: true,
-        lvl: levelFor(profile.xp).icon,
+        lvl: levelFor(profile.xp, profile.progression?.levelFloor).icon,
         stars: profile.stars || 0,
         cosmetics: profile.equippedCosmetics,
       };
@@ -466,25 +467,20 @@ export const App: React.FC = () => {
     const playersList = Object.values(freshRoom.players || {});
     if (!playersList.find((p) => p.id === myId)) return;
 
-    const prevLvl = levelFor(profile.xp).level;
+    const prevLvl = levelFor(profile.xp, profile.progression?.levelFloor).level;
     const result = await awardRoomRewards(roomCode);
     if (!result) return;
     lsSet(key, true);
     setProfile(result.profile);
     if (!result.awarded || (result.earned <= 0 && result.earnedStars <= 0)) return;
 
-    const newLvl = levelFor(result.profile.xp);
-    const badgeToast = result.newBadges.length
-      ? `<div class="xp-toast badge-toast">🏆 ${
-          result.newBadges.length === 1
-            ? 'Nouveau Badge Débloqué !'
-            : `${result.newBadges.length} Nouveaux Badges Débloqués !`
-        }</div>`
-      : '';
-    const baseToast = `<div class="xp-toast">✨ +${result.earned} XP · ⭐ +${result.earnedStars} Étoiles${
-      newLvl.level > prevLvl ? ` · Niveau ${newLvl.level} ${newLvl.icon} !` : ''
-    }</div>`;
-    setXpToastHtml(baseToast + badgeToast);
+    const newLvl = levelFor(result.profile.xp, result.profile.progression?.levelFloor);
+    setProgressionToast({
+      earned: result.earned, earnedStars: result.earnedStars,
+      newBadges: result.newBadges || [], rewards: result.rewards || [],
+      level: result.level ?? newLvl.level, levelName: result.levelName ?? newLvl.name,
+      previousLevel: result.previousLevel ?? prevLvl,
+    });
   };
 
   // User Login / Signup
@@ -1133,7 +1129,7 @@ export const App: React.FC = () => {
           <FinalScoresScreen
             room={room}
             isHost={isMJ}
-            xpToastHtml={xpToastHtml}
+            progressionToast={progressionToast}
             onRestart={handleRematch}
             onHome={() => {
               forgetSession();
@@ -1245,6 +1241,15 @@ export const App: React.FC = () => {
             }}
             onLogout={handleLogout}
             onOpenShop={() => setCurrentTab('shop')}
+            onToggleFavoriteBadge={async (badgeId) => {
+              if (!profile) return;
+              const current = profile.progression?.favoriteBadges || [];
+              const next = current.includes(badgeId)
+                ? current.filter((id) => id !== badgeId)
+                : [...current, badgeId].slice(-3);
+              const updated = await setFavoriteBadges(profile.uid, next);
+              if (updated) setProfile(updated);
+            }}
           />
         );
       case 'home':

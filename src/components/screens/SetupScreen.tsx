@@ -39,7 +39,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ gameType, onBack, onLa
         <div className="jokers-setting-title">🃏 Autoriser les jokers</div>
         <div className="jokers-setting-sub">
           {jokersEnabled
-            ? 'Les joueurs connectés pourront utiliser 1 joker dans la partie.'
+            ? 'Les joueurs connectés pourront utiliser jusqu’à 3 jokers de types différents dans la partie.'
             : 'Aucun joker dans cette partie, à la loyale !'}
         </div>
       </div>
