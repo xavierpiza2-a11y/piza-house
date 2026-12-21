@@ -1065,19 +1065,13 @@ export const App: React.FC = () => {
               onToggleJokers={handleToggleJokers}
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
-              profile={profile}
-              player={player}
-              onJokersChange={handleJokersChange}
             />
           );
         }
         return (
           <PlayerLobbyScreen
             room={room}
-            roomCode={roomCode!}
             player={player || playerFromIdentity()}
-            profile={profile}
-            onJokersChange={handleJokersChange}
           />
         );
       }

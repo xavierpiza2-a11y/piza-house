@@ -89,15 +89,22 @@ export function ensureDefaultCategories(
 
 const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
-export function categorySlugForExistingPack(pack: SavedGame): string {
+/**
+ * Classement automatique d'une ancienne playlist, sans catégorie par
+ * défaut : un titre/thème qui ne désigne aucune catégorie connue reste
+ * « à classer » (null) au lieu d'atterrir dans Tubes ultra connus.
+ * Seul un libellé explicite « tubes ultra connus » désigne les Tubes.
+ */
+export function categorySlugForExistingPack(pack: SavedGame): string | null {
   const text = norm(`${pack.title} ${pack.theme || ''}`);
   if (/noel|christmas|pere noel|jingle/.test(text)) return 'noel';
   if (/disney|generique|film|dessins animes/.test(text)) return 'films-disney-generiques';
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';
   if (/annees 2000|annees 2010|pop 2020|2020|2010/.test(text)) return 'annees-2000';
-  if (/variete francaise|rap et r&b francais|france contre/.test(text)) return 'chanson-francaise';
-  return 'tubes-ultra-connus';
+  if (/chanson francaise|variete francaise|rap et r&b francais|france contre/.test(text)) return 'chanson-francaise';
+  if (/tubes ultra connus/.test(text)) return 'tubes-ultra-connus';
+  return null;
 }
 
 export function migratePackCategories(packs: SavedGame[], categories: PlaylistCategory[]): SavedGame[] {
@@ -106,7 +113,11 @@ export function migratePackCategories(packs: SavedGame[], categories: PlaylistCa
     if (!isPlaylistGameType(pack.gameType)) return pack;
     const current = pack.categoryId ? byId.get(pack.categoryId) : undefined;
     if (current && current.gameType === pack.gameType) return pack;
-    return { ...pack, categoryId: `${pack.gameType}:${categorySlugForExistingPack(pack)}` };
+    const slug = categorySlugForExistingPack(pack);
+    // À classer : aucune catégorie devinée, l'admin la range à la main
+    // (elle n'est proposée aux joueurs dans aucune catégorie).
+    if (!slug) return pack.categoryId ? { ...pack, categoryId: undefined } : pack;
+    return { ...pack, categoryId: `${pack.gameType}:${slug}` };
   });
 }
 
@@ -146,5 +157,112 @@ export function sortCategoriesForAdmin<T extends PlaylistCategory>(categories: T
   return [...categories].sort((a, b) =>
     a.sortOrder - b.sortOrder ||
     a.name.localeCompare(b.name, 'fr')
+  );
+}
+
+// ── Règle de nommage des playlists (validée le 21 décembre 2026) ──
+// Hors Noël : « Catégorie — Mix N », sans suffixe de taille
+// (« 20 manches », « 40 titres ») ni thème étranger à la catégorie.
+// Noël garde ses sous-thèmes (« Noël — Classiques français 1 »…).
+// Cible d'équilibre : 10 playlists par catégorie et par jeu.
+
+export const PLAYLISTS_PER_CATEGORY = 10;
+
+/** Numéro N si le titre est exactement « <catégorie> — Mix N », sinon null. */
+export function mixNumberForTitle(title: string, categoryName: string): number | null {
+  const prefix = `${categoryName} — Mix `;
+  if (!title.startsWith(prefix)) return null;
+  const rest = title.slice(prefix.length);
+  if (!/^[1-9]\d*$/.test(rest)) return null;
+  return Number(rest);
+}
+
+export function mixTitle(categoryName: string, n: number): string {
+  return `${categoryName} — Mix ${n}`;
+}
+
+/** Plus petit numéro Mix libre dans la catégorie (comble les trous). */
+export function nextMixNumber(titles: string[], categoryName: string): number {
+  const used = new Set(
+    titles.map((t) => mixNumberForTitle(t, categoryName)).filter((n): n is number => n !== null)
+  );
+  let n = 1;
+  while (used.has(n)) n++;
+  return n;
+}
+
+export function nextMixTitle(titles: string[], categoryName: string): string {
+  return mixTitle(categoryName, nextMixNumber(titles, categoryName));
+}
+
+/** Taille annoncée dans un libellé (« 10 manches », « 40 titres »…), sinon null. */
+export function announcedPlaylistSize(text: string): number | null {
+  const match = norm(text).match(/(\d+)\s*(manches|titres|questions|chansons)\b/);
+  return match ? Number(match[1]) : null;
+}
+
+export interface PlaylistNamingInput {
+  title: string;
+  theme?: string;
+  gameType: PlaylistGameType;
+  category: Pick<PlaylistCategory, 'id' | 'name'>;
+  /** Nombre de titres réel, quand il est connu (enregistrement). */
+  trackCount?: number;
+  /** Titres des autres playlists de la même catégorie (unicité du Mix). */
+  siblingTitles?: string[];
+}
+
+/**
+ * Validation d'enregistrement / renommage / génération. Renvoie le
+ * message d'erreur à montrer à l'admin, ou null si le nom est conforme.
+ * La taille réelle doit être celle du jeu, et aucune taille annoncée
+ * dans le titre ou le thème ne doit la contredire.
+ */
+export function validatePlaylistNaming(input: PlaylistNamingInput): string | null {
+  const { title, theme, gameType, category, trackCount, siblingTitles } = input;
+  const expectedSize = PLAYLIST_SIZES[gameType];
+  if (trackCount !== undefined && trackCount !== expectedSize) {
+    return `Taille non conforme : ${trackCount} titre(s), ${expectedSize} attendus pour ce jeu.`;
+  }
+  for (const label of [title, theme || '']) {
+    const announced = announcedPlaylistSize(label);
+    if (announced !== null && announced !== expectedSize) {
+      return `Taille annoncée incohérente : « ${label} » annonce ${announced}, mais ce jeu attend ${expectedSize} titres.`;
+    }
+    if (announced !== null && !isNoelCategory(category)) {
+      return `Suffixe de taille interdit hors Noël : « ${label} ». Nom attendu : « ${category.name} — Mix N ».`;
+    }
+  }
+  if (isNoelCategory(category)) return null;
+  if (mixNumberForTitle(title, category.name) === null) {
+    return `Nom non conforme hors Noël : « ${title} ». Nom attendu : « ${category.name} — Mix N », sans suffixe de taille ni thème étranger.`;
+  }
+  if (theme !== undefined && theme !== '' && theme !== category.name) {
+    return `Thème étranger à la catégorie : « ${theme} ». Le thème enregistré doit être « ${category.name} ».`;
+  }
+  if (siblingTitles?.includes(title)) {
+    return `Une playlist « ${title} » existe déjà dans cette catégorie : choisis un autre numéro Mix.`;
+  }
+  return null;
+}
+
+/**
+ * Avertissement de déplacement : la cible est 10 playlists par
+ * catégorie. Renvoie null si le déplacement rapproche de l'équilibre
+ * (ou le conserve), sinon le message à confirmer avant de déplacer.
+ */
+export function categoryMoveImbalanceWarning(
+  sourceName: string,
+  sourceCount: number,
+  destName: string,
+  destCount: number
+): string | null {
+  const target = PLAYLISTS_PER_CATEGORY;
+  const before = Math.abs(sourceCount - target) + Math.abs(destCount - target);
+  const after = Math.abs(sourceCount - 1 - target) + Math.abs(destCount + 1 - target);
+  if (after <= before) return null;
+  return (
+    `Déséquilibre des catégories : « ${sourceName} » passerait de ${sourceCount} à ${sourceCount - 1} playlist(s) ` +
+    `et « ${destName} » de ${destCount} à ${destCount + 1} (cible : ${target} par catégorie).`
   );
 }

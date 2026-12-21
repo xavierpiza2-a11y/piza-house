@@ -958,7 +958,11 @@ export async function createPlaylistCategory(gameType: PlaylistGameType, name: s
 }
 export async function renamePlaylistCategory(id: string, name: string): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/playlist-categories/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
-  return res.ok;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Renommage de la catégorie refusé.');
+  }
+  return true;
 }
 export async function deletePlaylistCategory(
   id: string,
@@ -975,11 +979,20 @@ export async function deletePlaylistCategory(
 }
 export async function savePackAdmin(pack: SavedGame): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/saved`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pack) });
-  return res.ok;
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Enregistrement refusé par le serveur.');
+  }
+  return true;
 }
-export async function updatePackAdmin(id: string, patch: { title?: string; categoryId?: string }): Promise<boolean> {
+export async function updatePackAdmin(
+  id: string,
+  patch: { title?: string; categoryId?: string }
+): Promise<{ warning?: string; title?: string }> {
   const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-  return res.ok;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Modification refusée par le serveur.');
+  return { warning: data.warning, title: data.title };
 }
 export async function deletePackAdmin(
   id: string,

@@ -2,6 +2,13 @@
 // entre l'écran admin et les tests. Module pur, aucun accès réseau.
 
 import { PlaylistGameType, SavedGame, UserProfile } from '../types';
+import {
+  announcedPlaylistSize,
+  DEFAULT_CATEGORY_SLUGS,
+  isNoelCategory,
+  mixNumberForTitle,
+  PLAYLISTS_PER_CATEGORY,
+} from './categories';
 
 export const TRASH_RETENTION_DAYS = 30;
 export const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -167,6 +174,11 @@ export type AdminQualityKind =
   | 'title-mismatch'
   | 'artist-mismatch'
   | 'wrong-size'
+  | 'title-format'
+  | 'title-size-mismatch'
+  | 'theme-mismatch'
+  | 'duplicate-title'
+  | 'category-imbalance'
   | 'missing-category'
   | 'metadata-unavailable';
 
@@ -192,6 +204,7 @@ export interface AdminQualityPlaylist {
   gameType: string;
   categoryId?: string;
   categoryName?: string;
+  theme?: string;
   questions?: { id?: string | number; url?: string; title?: string; choices?: string[]; answer?: number }[];
 }
 
@@ -307,6 +320,40 @@ export function buildAdminQualityIssues(
     });
   };
 
+  // Anomalies entre playlists d'une même catégorie : numéro Mix en
+  // double et déséquilibre par rapport à la cible de 10 (catégories
+  // par défaut uniquement, les catégories personnalisées sont libres).
+  const byCategory = new Map<string, AdminQualityPlaylist[]>();
+  for (const playlist of playlists) {
+    if (!playlist.categoryId) continue;
+    const list = byCategory.get(playlist.categoryId) || [];
+    list.push(playlist);
+    byCategory.set(playlist.categoryId, list);
+  }
+  for (const [categoryId, list] of byCategory) {
+    const seenTitles = new Map<string, AdminQualityPlaylist>();
+    for (const playlist of list) {
+      const first = seenTitles.get(playlist.title);
+      if (first) {
+        push(
+          playlist,
+          'duplicate-title',
+          'error',
+          `Même nom que la playlist « ${first.title} » dans cette catégorie : numéro Mix en double.`
+        );
+      } else seenTitles.set(playlist.title, playlist);
+    }
+    const slug = categoryQualitySlug(categoryId, list[0].categoryName);
+    if (DEFAULT_CATEGORY_SLUGS.includes(slug) && list.length !== PLAYLISTS_PER_CATEGORY) {
+      push(
+        list[0],
+        'category-imbalance',
+        'warning',
+        `Catégorie déséquilibrée : ${list.length} playlist(s) au lieu de ${PLAYLISTS_PER_CATEGORY} pour ce jeu.`
+      );
+    }
+  }
+
   for (const playlist of playlists) {
     const questions = Array.isArray(playlist.questions) ? playlist.questions : [];
     const slug = categoryQualitySlug(playlist.categoryId, playlist.categoryName);
@@ -320,6 +367,49 @@ export function buildAdminQualityIssues(
         'wrong-size',
         'warning',
         `Taille inhabituelle : ${questions.length} titre(s), ${expectedSize} attendus pour ce jeu.`
+      );
+    }
+
+    // Nom / taille annoncée / thème : hors Noël, « Catégorie — Mix N »
+    // sans suffixe de taille ni thème étranger ; Noël garde ses
+    // sous-thèmes, seule une taille annoncée fausse y est signalée.
+    const noel = !!playlist.categoryId && isNoelCategory({
+      id: playlist.categoryId,
+      name: playlist.categoryName || '',
+    });
+    for (const label of [playlist.title, playlist.theme || '']) {
+      const announced = announcedPlaylistSize(label);
+      if (announced === null) continue;
+      if (announced !== questions.length || (expectedSize !== null && announced !== expectedSize)) {
+        push(
+          playlist,
+          'title-size-mismatch',
+          'error',
+          `Taille annoncée incohérente : « ${label} » annonce ${announced}, playlist de ${questions.length} titre(s)${expectedSize !== null ? ` (${expectedSize} attendus pour ce jeu)` : ''}.`
+        );
+      } else if (!noel) {
+        push(
+          playlist,
+          'title-size-mismatch',
+          'warning',
+          `Suffixe de taille hors Noël : « ${label} ». Nom attendu : « ${playlist.categoryName || 'Catégorie'} — Mix N ».`
+        );
+      }
+    }
+    if (!noel && playlist.categoryName && mixNumberForTitle(playlist.title, playlist.categoryName) === null) {
+      push(
+        playlist,
+        'title-format',
+        'error',
+        `Nom non conforme hors Noël : attendu « ${playlist.categoryName} — Mix N », sans suffixe de taille ni thème étranger.`
+      );
+    }
+    if (!noel && playlist.categoryName && playlist.theme && playlist.theme !== playlist.categoryName) {
+      push(
+        playlist,
+        'theme-mismatch',
+        'error',
+        `Thème étranger à la catégorie : « ${playlist.theme} » au lieu de « ${playlist.categoryName} ».`
       );
     }
 

@@ -41,7 +41,7 @@ Le projet est auto-hébergeable : le serveur, les comptes, les parties et les pl
 - Cadence réglable par l'hôte de 5 à 20 secondes, avec 10 secondes par défaut.
 - Annonces vocales des numéros et des événements sur l'appareil de l'hôte, et sur l'écran TV si son écoute est activée.
 
-Les règles du jeu choisi sont affichées dans le salon d'attente, sur les téléphones des joueurs et sur l'écran TV.
+Dans le salon d'attente, le QR code, le partage et la copie du lien sont en avant, avec le code de la salle en discret sous le QR. Un bouton **« Règles du jeu »**, visible au premier écran chez l'hôte comme chez les joueurs, ouvre les règles en feuille plein écran ; chez l'hôte, un bouton **« Sons »** ouvre la soundboard en modale. Sur l'écran TV, les règles restent affichées en grand format dans le salon.
 
 ## Catégories et playlists
 
@@ -54,7 +54,9 @@ Les jeux musicaux utilisent des catégories de playlists. Les six catégories de
 - Chanson française
 - Films, Disney et génériques
 
-Le joueur choisit un jeu puis une catégorie. Le serveur tire ensuite une playlist de cette catégorie au hasard ; l'hôte peut demander une autre playlist avant le démarrage.
+Le joueur choisit un jeu puis une catégorie. Le serveur tire ensuite une playlist de cette catégorie au hasard ; l'hôte peut demander une autre playlist avant le démarrage. Les réglages « Je joue aussi » et « Autoriser les jokers » se font dans le salon, pas sur la page de choix de catégorie.
+
+Hors événement saisonnier, les playlists suivent la règle de nom « Catégorie — Mix N », sans suffixe de taille ni thème étranger à la catégorie ; l'interface affiche la taille réelle. La collection Noël conserve ses sous-thèmes assumés et préfixés.
 
 La création, la modification et la suppression des catégories et des playlists sont réservées à l'administrateur. Un même titre peut apparaître dans plusieurs playlists, mais pas deux fois dans la même playlist.
 
@@ -117,7 +119,7 @@ Les étoiles gagnées en partie peuvent être dépensées dans la boutique :
 - effets de victoire ;
 - jokers consommables.
 
-Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur peut utiliser jusqu'à 3 jokers par partie, de types différents, et l'hôte peut désactiver les jokers avant le démarrage.
+Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur peut utiliser jusqu'à 3 jokers par partie, de types différents, et l'hôte peut désactiver les jokers avant le démarrage. Les pastilles jokers ne s'affichent que pendant la partie, pas dans le salon d'attente.
 
 Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés côté serveur.
 

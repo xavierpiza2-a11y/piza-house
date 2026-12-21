@@ -22,25 +22,27 @@ describe('écran TV persistant et QR codes', () => {
   test('QR salon grand et entièrement visible sur téléphone, Démarrer sans recouvrement', () => {
     const lobby = read('src/components/screens/HostLobbyScreen.tsx');
     expect(lobby).toContain('host-lobby');
-    expect(lobby).toContain('<InviteQr roomCode={roomCode} size={220} />');
+    expect(lobby).toContain('<InviteQr roomCode={roomCode} size={220} showRoomCode />');
     expect(lobby).toContain('host-lobby-actions');
     const css = read('src/index.css');
-    expect(css).toContain('width: min(220px, 58vw, 32dvh)');
+    expect(css).toContain('width: min(168px, 46vw, 23dvh)');
     expect(css).toContain('.host-lobby-stage');
     expect(css).toContain('justify-content: flex-start');
-    // Modèle 360x640 : topbar 56 + stage 8 + code ~86 + QR card ~294 + actions ~114 = 558.
-    // Modèle 390x844 : QR 220, total ~573, très inférieur à la hauteur disponible.
-    const qr360 = Math.min(220, 360 * 0.58, 640 * 0.32);
-    const qr390 = Math.min(220, 390 * 0.58, 844 * 0.32);
-    expect(qr360).toBeGreaterThan(200);
-    expect(qr390).toBe(220);
-    expect(56 + 8 + 86 + 8 + (20 + 21 + qr360 + 8 + 40) + 114).toBeLessThan(640);
-    expect(56 + 8 + 86 + 8 + (20 + 21 + qr390 + 8 + 40) + 114).toBeLessThan(844);
+    // QR en avant, code discret dessous : QR, joueurs, catégorie,
+    // réglages et boutons Règles/Sons tiennent avant Démarrer.
+    const qr360 = Math.min(168, 360 * 0.46, 640 * 0.23);
+    const qr390 = Math.min(168, 390 * 0.46, 844 * 0.23);
+    expect(qr360).toBeGreaterThanOrEqual(147);
+    expect(qr390).toBe(168);
+    const total = (qr: number, category: number, settings: number) =>
+      46 + 5 + (16 + 13 + 4 + qr + 4 + 15) + 7 + 54 + 7 + category + 7 + settings + 7 + 44 + 102;
+    expect(total(qr360, 76, 78)).toBeLessThanOrEqual(640);
+    expect(total(qr390, 64, 64)).toBeLessThanOrEqual(844);
   });
 
   test('QR de la salle dans le salon hôte, avant la liste des joueurs', () => {
     const lobby = read('src/components/screens/HostLobbyScreen.tsx');
-    const qrAt = lobby.indexOf('<InviteQr roomCode={roomCode} size={220} />');
+    const qrAt = lobby.indexOf('<InviteQr roomCode={roomCode} size={220} showRoomCode />');
     const playersAt = lobby.indexOf('Players chips');
     expect(qrAt).toBeGreaterThan(-1);
     expect(qrAt).toBeLessThan(playersAt);

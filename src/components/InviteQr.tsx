@@ -4,7 +4,9 @@ import { Icon3D } from './Icon3D';
 
 // QR code + lien d'invitation : les invités scannent, choisissent un pseudo, jouent.
 // Aucun compte requis.
-export const InviteQr: React.FC<{ roomCode: string; size?: number }> = ({ roomCode, size = 180 }) => {
+// showRoomCode : code de la salle en discret sous le QR (salon hôte).
+// Sans cette option (TV, pastille de partie), l'affichage est inchangé.
+export const InviteQr: React.FC<{ roomCode: string; size?: number; showRoomCode?: boolean }> = ({ roomCode, size = 180, showRoomCode = false }) => {
   const [dataUrl, setDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}${window.location.pathname}?join=${roomCode}`;
@@ -53,7 +55,12 @@ export const InviteQr: React.FC<{ roomCode: string; size?: number }> = ({ roomCo
         />
       )}
       {!dataUrl && (
-        <div className="text-xs font-bold text-white/80 break-all">{link}</div>
+        <div className="invite-qr-fallback text-xs font-bold text-white/80 break-all">{link}</div>
+      )}
+      {showRoomCode && (
+        <div className="invite-qr-code">
+          Code de la salle&nbsp;: <strong>{roomCode}</strong>
+        </div>
       )}
       <div className="invite-qr-actions flex gap-2 mt-3">
         <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={copy}>

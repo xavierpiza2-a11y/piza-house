@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PLAYLIST_GAME_TYPES, PlaylistGameType } from '../types';
 import { GAMES, ts } from '../lib/constants';
-import { isCategoryVisible, PLAYLIST_SIZES, sortCategoriesForAdmin } from '../lib/categories';
+import {
+  categoryMoveImbalanceWarning,
+  isCategoryVisible,
+  isNoelCategory,
+  nextMixTitle,
+  PLAYLIST_SIZES,
+  sortCategoriesForAdmin,
+} from '../lib/categories';
 import {
   filterAndSortPlaylists,
   normalizeAdminSearch,
@@ -118,16 +125,35 @@ export const AdminPlaylistsPanel: React.FC = () => {
     const cat = categories.find((c) => c.id === genCategoryId);
     if (!cat) return;
     const genTheme = theme.trim() || cat.name;
+    const noel = isNoelCategory(cat);
+    // Hors Noël, aucun thème étranger dans le nom ni dans le thème
+    // enregistré : la playlist s'appellera « Catégorie — Mix N ».
+    if (!noel && genTheme !== cat.name) {
+      const okTheme = confirm(
+        `Thème « ${genTheme} » différent de la catégorie « ${cat.name} ».\n` +
+        `La playlist générée s'appellera « ${nextMixTitle(packs.filter((p) => p.categoryId === cat.id).map((p) => p.title), cat.name)} » ` +
+        `et son thème enregistré sera « ${cat.name} ». Continuer ?`
+      );
+      if (!okTheme) return;
+    }
     setBusy('gen');
     try {
       const raw = await dbGet<any>(`${CONFIG_REF}/prompts/${gameType}`);
       const studio = normalizeStudioConfig(gameType, raw);
       const pack = await generatePack(gameType, genTheme, PLAYLIST_SIZES[gameType], studio.settings.generation.difficulty, setBusy, studio);
-      const title = `${cat.name} — ${packs.filter((p) => p.categoryId === cat.id).length + 1}`;
+      if (pack.questions.length !== PLAYLIST_SIZES[gameType]) {
+        throw new Error(
+          `Génération incomplète : ${pack.questions.length} titre(s) au lieu de ${PLAYLIST_SIZES[gameType]}. Rien n'a été enregistré.`
+        );
+      }
+      const siblings = packs.filter((p) => p.categoryId === cat.id);
+      const title = noel
+        ? `${cat.name} — ${siblings.length + 1}`
+        : nextMixTitle(siblings.map((p) => p.title), cat.name);
       const ok = await savePackAdmin({
         id: 's' + ts() + Math.random().toString(36).slice(2, 7),
         title, gameType, categoryId: cat.id, count: pack.questions.length,
-        savedAt: ts(), questions: pack.questions, theme: genTheme,
+        savedAt: ts(), questions: pack.questions, theme: noel ? genTheme : cat.name,
         difficulty: studio.settings.generation.difficulty, source: 'generated', verified: pack.verified,
       });
       if (!ok) throw new Error('Enregistrement refusé par le serveur.');
@@ -135,6 +161,29 @@ export const AdminPlaylistsPanel: React.FC = () => {
       await load();
     } catch (e: any) { alert(e?.message || 'Génération impossible'); }
     setBusy('');
+  };
+
+  const handleMovePlaylist = (pack: AdminPlaylistSummary, destCategoryId: string) => {
+    if (!destCategoryId || destCategoryId === pack.categoryId) return;
+    const dest = (categoriesByGame[pack.gameType] || []).find((c) => c.id === destCategoryId);
+    const source = (categoriesByGame[pack.gameType] || []).find((c) => c.id === pack.categoryId);
+    if (!dest) return;
+    const sourceCount = packs.filter((p) => p.categoryId === pack.categoryId).length;
+    const destSiblings = packs.filter((p) => p.categoryId === dest.id);
+    const warning = categoryMoveImbalanceWarning(
+      source?.name || 'À classer',
+      sourceCount,
+      dest.name,
+      destSiblings.length
+    );
+    const renameNote = isNoelCategory(dest)
+      ? ''
+      : `\nElle sera renommée « ${nextMixTitle(destSiblings.map((p) => p.title), dest.name)} ».`;
+    if (warning && !confirm(`${warning}${renameNote}\n\nDéplacer quand même ?`)) return;
+    act('pack', async () => {
+      const result = await updatePackAdmin(pack.id, { categoryId: dest.id });
+      if (result.warning) alert(result.warning);
+    });
   };
 
   const promptExact = (action: string, expected: string, extra = ''): string | null => {
@@ -206,7 +255,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
                 })}
               />
               <button type="button" className="btn-sm btn-secondary admin-category-action" onClick={() => {
-                const name = prompt('Renommer la catégorie :', cat.name);
+                const name = prompt('Renommer la catégorie (ses playlists « — Mix N » suivront) :', cat.name);
                 if (name?.trim()) act('cat', () => renamePlaylistCategory(cat.id, name.trim()));
               }}>Renommer</button>
               <button type="button" className="btn-icon" title={`Supprimer la catégorie ${cat.name}`} onClick={() => {
@@ -312,7 +361,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
                   <div className="a-item-name">{p.title}</div>
                   <div className="a-item-meta">
                     {GAMES[p.gameType].emoji} {GAMES[p.gameType].name}
-                    {p.categoryName ? ` · ${p.categoryName}` : ''}
+                    {p.categoryName ? ` · ${p.categoryName}` : ' · ⚠️ À classer'}
                     {p.categoryVisible === false ? ' 🙈 masquée' : ''} · {p.count} titres
                     {p.plays ? ` · ▶️ ${p.plays}` : ''}{p.bestScore ? ` · 🏆 ${p.bestScore}` : ''}
                   </div>
@@ -321,7 +370,12 @@ export const AdminPlaylistsPanel: React.FC = () => {
                       Aperçu
                     </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
-                      const title = prompt('Renommer la playlist :', p.title);
+                      const title = prompt(
+                        p.categoryName && !isNoelCategory({ id: p.categoryId || '', name: p.categoryName })
+                          ? `Renommer la playlist (format imposé hors Noël : « ${p.categoryName} — Mix N ») :`
+                          : 'Renommer la playlist :',
+                        p.title
+                      );
                       if (title?.trim()) act('pack', () => updatePackAdmin(p.id, { title: title.trim() }));
                     }}>Renommer</button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => act('pack', () => duplicatePack(p.id))}>Dupliquer</button>
@@ -329,10 +383,11 @@ export const AdminPlaylistsPanel: React.FC = () => {
                       className="inp mb-0"
                       style={{ width: 'auto', padding: '6px 10px' }}
                       value={p.categoryId || ''}
-                      onChange={(e) => act('pack', () => updatePackAdmin(p.id, { categoryId: e.target.value }))}
+                      onChange={(e) => handleMovePlaylist(p, e.target.value)}
                       title="Déplacer vers une catégorie"
                       aria-label={`Déplacer ${p.title} vers une catégorie`}
                     >
+                      {!p.categoryId && <option value="" disabled>⚠️ À classer</option>}
                       {sameGameCats.map((c) => (
                         <option key={c.id} value={c.id}>→ {c.name}{isCategoryVisible(c) ? '' : ' 🙈'}</option>
                       ))}

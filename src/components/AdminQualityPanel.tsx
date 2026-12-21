@@ -14,6 +14,11 @@ const KIND_LABELS: Record<string, string> = {
   'title-mismatch': 'Titre différent sur Deezer',
   'artist-mismatch': 'Réponse à vérifier',
   'wrong-size': 'Tailles inhabituelles',
+  'title-format': 'Noms non conformes (Mix)',
+  'title-size-mismatch': 'Tailles annoncées incohérentes',
+  'theme-mismatch': 'Thèmes étrangers à la catégorie',
+  'duplicate-title': 'Numéros Mix en double',
+  'category-imbalance': 'Catégories déséquilibrées',
   'missing-category': 'Catégories manquantes',
   'metadata-unavailable': 'Métadonnées Deezer absentes',
 };
@@ -65,7 +70,7 @@ export const AdminQualityPanel: React.FC<Props> = ({ onOpenPlaylist }) => {
         <div>
           <div className="admin-section-title mb-0">Contrôle qualité des playlists</div>
           <div className="text-xs text-white/70 mt-1">
-            Extraits, titres explicites, doublons et catégories. Aucune modification automatique.
+            Extraits, titres explicites, doublons, noms « Catégorie — Mix N », tailles annoncées, thèmes et équilibre des catégories (10 par catégorie). Aucune modification automatique.
           </div>
         </div>
         <div className="flex gap-1.5">

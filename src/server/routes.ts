@@ -58,7 +58,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { isBingoType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
+import { isBingoType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import {
   cleanEquippedCosmetics,
   cleanJokerInventory,
@@ -81,7 +81,17 @@ import {
 import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
 import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
-import { categoryCounts, isCategoryVisible, isNoelCategory, pickRandomPlaylist } from '../lib/categories';
+import {
+  categoryCounts,
+  categoryMoveImbalanceWarning,
+  isCategoryVisible,
+  isNoelCategory,
+  mixNumberForTitle,
+  mixTitle,
+  nextMixTitle,
+  pickRandomPlaylist,
+  validatePlaylistNaming,
+} from '../lib/categories';
 import {
   AppEvent,
   areEventCategoriesOpen,
@@ -3697,6 +3707,21 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
   if (!hasName && !hasVisible && !req.body?.emoji && !Number.isInteger(req.body?.sortOrder)) {
     return res.status(400).json({ error: 'Rien à modifier : nom ou visibilité requis.' });
   }
+  const beforeState = await ensurePlaylistCategoriesMigrated();
+  const beforeCat = beforeState.categories.find((c) => c.id === id);
+  if (!beforeCat) return res.status(404).json({ error: 'Catégorie introuvable.' });
+  if (hasName && name !== beforeCat.name) {
+    // « Noël » est réservé à la catégorie Noël (sous-thèmes) ; hors Noël,
+    // un nom en double rendrait les « Catégorie — Mix N » ambigus.
+    if (!isNoelCategory(beforeCat) && name.toLowerCase() === 'noël') {
+      return res.status(400).json({ error: 'Le nom « Noël » est réservé à la catégorie Noël.' });
+    }
+    if (beforeState.categories.some(
+      (c) => c.id !== id && c.gameType === beforeCat.gameType && c.name.toLowerCase() === name.toLowerCase()
+    )) {
+      return res.status(400).json({ error: `Une catégorie « ${name} » existe déjà pour ce jeu.` });
+    }
+  }
   const category = await mutatePlaylistCategoryState((state) => {
     const cat = state.categories.find((c) => c.id === id);
     if (!cat) return null;
@@ -3708,7 +3733,25 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
     return { ...cat, visible: isCategoryVisible(cat) };
   });
   if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
-  res.json(category);
+  // Renommage hors Noël : les playlists suivent (« Ancien — Mix N »
+  // devient « Nouveau — Mix N », thème aligné), sinon la règle de
+  // nommage serait cassée par le seul renommage de la catégorie.
+  let renamedPlaylists = 0;
+  if (hasName && name !== beforeCat.name && !isNoelCategory(beforeCat)) {
+    for (const pack of Object.values(await getAllSavedGames())) {
+      if (pack.categoryId !== id) continue;
+      const n = mixNumberForTitle(pack.title, beforeCat.name);
+      if (n === null && pack.theme !== beforeCat.name) continue;
+      await saveSavedGame(pack.id, {
+        ...pack,
+        title: n === null ? pack.title : mixTitle(name, n),
+        theme: pack.theme === beforeCat.name ? name : pack.theme,
+        updatedAt: Date.now(),
+      });
+      renamedPlaylists++;
+    }
+  }
+  res.json({ ...category, renamedPlaylists });
 });
 
 apiRouter.delete('/playlist-categories/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
@@ -3805,6 +3848,28 @@ apiRouter.post('/saved', requireAdmin, async (req: AuthedRequest, res: Response)
     const state = await ensurePlaylistCategoriesMigrated();
     const category = state.categories.find((c) => c.id === toSave.categoryId && c.gameType === toSave.gameType);
     if (!category) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
+    // Règle de nommage : hors Noël « Catégorie — Mix N », taille du jeu,
+    // thème = catégorie, numéro Mix unique dans la catégorie.
+    if (!isNoelCategory(category) && !toSave.theme) toSave.theme = category.name;
+    const siblingTitles = Object.values(await getAllSavedGames())
+      .filter((pack) => pack.id !== toSave.id && pack.categoryId === category.id)
+      .map((pack) => pack.title);
+    const namingError = validatePlaylistNaming({
+      title: toSave.title,
+      theme: toSave.theme,
+      gameType: toSave.gameType as PlaylistGameType,
+      category,
+      trackCount: toSave.questions.length,
+      siblingTitles,
+    });
+    if (namingError) return res.status(400).json({ error: namingError });
+    const trackIds = toSave.questions.map((q) => deezerTrackIdFromUrl(q.url));
+    if (trackIds.some((trackId) => !trackId)) {
+      return res.status(400).json({ error: 'Chaque titre doit avoir un lien Deezer valide.' });
+    }
+    if (new Set(trackIds).size !== trackIds.length) {
+      return res.status(400).json({ error: 'Doublon interne : le même titre Deezer apparaît plusieurs fois dans la playlist.' });
+    }
     toSave.ownerUid = existing?.ownerUid || req.auth!.uid;
     const saved = await saveSavedGame(game.id, toSave);
     res.json(saved);
@@ -3813,26 +3878,78 @@ apiRouter.post('/saved', requireAdmin, async (req: AuthedRequest, res: Response)
   }
 });
 
-// Renommer un pack
+// Renommer et/ou déplacer un pack. Hors Noël, le nom final doit être
+// « Catégorie — Mix N » : un renommage explicite non conforme est
+// refusé, un simple déplacement est renommé au premier Mix libre de la
+// catégorie d'arrivée (thème aligné) avec avertissement si les
+// catégories s'éloignent de la cible de 10 playlists.
 apiRouter.put('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const id = getParam(req.params.id);
-    const existing = (await getAllSavedGames())[id];
+    const all = await getAllSavedGames();
+    const existing = all[id];
     if (!existing) return res.status(404).json({ error: 'Pack introuvable.' });
     if (!isPlaylistGameType(existing.gameType)) {
       return res.status(400).json({ error: 'Cette ancienne playlist n\'appartient à aucun dossier de jeu.' });
     }
-    const title = String(req.body?.title || existing.title).trim().slice(0, 80);
+    const hasTitle = typeof req.body?.title === 'string' && req.body.title.trim() !== '';
+    let title = String(req.body?.title || existing.title).trim().slice(0, 80);
     if (!title) return res.status(400).json({ error: 'Titre requis.' });
-    existing.title = title;
+    const state = await ensurePlaylistCategoriesMigrated();
+    const sourceCategory = state.categories.find(
+      (c) => c.id === existing.categoryId && c.gameType === existing.gameType
+    );
+    let category = sourceCategory;
+    let warning: string | null = null;
     if (req.body?.categoryId) {
-      const state = await ensurePlaylistCategoriesMigrated();
-      const category = state.categories.find((c) => c.id === String(req.body.categoryId) && c.gameType === existing.gameType);
+      category = state.categories.find(
+        (c) => c.id === String(req.body.categoryId) && c.gameType === existing.gameType
+      );
       if (!category) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
-      existing.categoryId = category.id;
     }
+    if (!category) {
+      return res.status(400).json({
+        error: 'Playlist à classer : choisis d\'abord sa catégorie (aucun classement automatique dans Tubes).',
+      });
+    }
+    const moving = category.id !== existing.categoryId;
+    const siblings = Object.values(all).filter(
+      (pack) => pack.id !== id && pack.categoryId === category!.id
+    );
+    if (moving) {
+      const sourceCount = Object.values(all).filter(
+        (pack) => pack.categoryId === existing.categoryId
+      ).length;
+      warning = categoryMoveImbalanceWarning(
+        sourceCategory?.name || 'À classer',
+        sourceCount,
+        category.name,
+        siblings.length
+      );
+      if (!hasTitle && !isNoelCategory(category)) {
+        title = nextMixTitle(siblings.map((pack) => pack.title), category.name);
+      }
+    }
+    const theme = isNoelCategory(category)
+      ? existing.theme
+      : category.name;
+    const namingError = validatePlaylistNaming({
+      title,
+      theme,
+      gameType: existing.gameType,
+      category,
+      // Pas de blocage sur la taille réelle ici : renommer/déplacer
+      // doit rester possible pour corriger une playlist anormale,
+      // le contrôle qualité signale la taille.
+      siblingTitles: siblings.map((pack) => pack.title),
+    });
+    if (namingError) return res.status(400).json({ error: namingError });
+    existing.title = title;
+    existing.categoryId = category.id;
+    existing.theme = theme;
     existing.updatedAt = Date.now();
-    res.json(await saveSavedGame(id, existing));
+    const saved = await saveSavedGame(id, existing);
+    res.json(warning ? { ...saved, warning } : saved);
   } catch (err) {
     res.status(500).json({ error: 'Failed to rename pack' });
   }
@@ -3853,7 +3970,24 @@ apiRouter.post('/saved/:id/duplicate', requireAdmin, async (req: AuthedRequest, 
       req.auth!.uid,
       Date.now()
     );
-    res.json(await saveSavedGame(copy.id, copy));
+    // Hors Noël, la copie prend le premier « Mix N » libre de sa
+    // catégorie au lieu d'un suffixe « (copie) » non conforme.
+    const state = await ensurePlaylistCategoriesMigrated();
+    const category = state.categories.find(
+      (c) => c.id === existing.categoryId && c.gameType === existing.gameType
+    );
+    let warning: string | null = null;
+    if (category && !isNoelCategory(category)) {
+      const siblings = Object.values(await getAllSavedGames())
+        .filter((pack) => pack.categoryId === category.id);
+      copy.title = nextMixTitle(siblings.map((pack) => pack.title), category.name);
+      copy.theme = category.name;
+      if (siblings.length >= 10) {
+        warning = `Déséquilibre des catégories : « ${category.name} » passerait de ${siblings.length} à ${siblings.length + 1} playlists (cible : 10 par catégorie).`;
+      }
+    }
+    const savedCopy = await saveSavedGame(copy.id, copy);
+    res.json(warning ? { ...savedCopy, warning } : savedCopy);
   } catch (err) {
     res.status(500).json({ error: 'Failed to duplicate pack' });
   }
@@ -4150,6 +4284,7 @@ apiRouter.post('/admin/quality-check', requireAdmin, async (_req: Request, res: 
           gameType: playlist.gameType,
           categoryId: validCategory?.id,
           categoryName: validCategory?.name,
+          theme: playlist.theme,
           questions: playlist.questions,
         };
       }),
@@ -5105,6 +5240,31 @@ apiRouter.post('/admin/trash/playlists/:id/restore', requireAdmin, async (req: A
       });
     }
     const restored: SavedGame = { ...entry.playlist, categoryId: category.id, updatedAt: Date.now() };
+    // Restauration conforme : hors Noël, un ancien nom non conforme ou
+    // un numéro Mix déjà repris est renommé au premier Mix libre.
+    let restoreWarning: string | null = null;
+    if (!isNoelCategory(category)) {
+      const siblings = Object.values(await getAllSavedGames())
+        .filter((pack) => pack.categoryId === category.id);
+      const namingError = validatePlaylistNaming({
+        title: restored.title,
+        theme: category.name,
+        gameType: restored.gameType as PlaylistGameType,
+        category,
+        siblingTitles: siblings.map((pack) => pack.title),
+      });
+      if (namingError) {
+        const oldTitle = restored.title;
+        restored.title = nextMixTitle(siblings.map((pack) => pack.title), category.name);
+        restoreWarning = `Playlist restaurée sous le nom conforme « ${restored.title} » (ancien nom : « ${oldTitle} »).`;
+      }
+      restored.theme = category.name;
+      if (siblings.length >= 10) {
+        restoreWarning = [restoreWarning,
+          `Déséquilibre des catégories : « ${category.name} » passerait de ${siblings.length} à ${siblings.length + 1} playlists (cible : 10 par catégorie).`,
+        ].filter(Boolean).join(' ');
+      }
+    }
     await saveSavedGame(id, restored);
     await mutateAdminState((adminState) => {
       adminState.trash.playlists = adminState.trash.playlists.filter((e) => e.id !== id);
@@ -5114,6 +5274,7 @@ apiRouter.post('/admin/trash/playlists/:id/restore', requireAdmin, async (req: A
       success: true,
       playlist: playlistSummary(restored, category),
       categoryVisible: isCategoryVisible(category),
+      ...(restoreWarning ? { warning: restoreWarning } : {}),
     });
   } catch {
     res.status(500).json({ error: 'Restauration impossible pour le moment.' });

@@ -1,38 +1,36 @@
 import React from 'react';
-import { Player, Room, UserProfile } from '../../types';
+import { Player, Room } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
-import { GameRules } from '../GameRules';
+import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
-import { JokerBar, useMyJoker } from '../JokerBar';
 import { originalDrawIntervalSec } from '../../lib/bingo';
 
 interface PlayerLobbyScreenProps {
   room: Room;
   player: Player;
-  roomCode?: string;
-  profile?: UserProfile | null;
-  onJokersChange?: (jokers: any) => void;
 }
 
-export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, player, roomCode = '', profile = null, onJokersChange }) => {
+// Salon joueur : identité, joueurs, état des jokers (réglage de l'hôte)
+// et bouton Règles visible au premier écran. Les pastilles jokers ne
+// s'affichent que pendant la partie.
+export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, player }) => {
   const jokersEnabled = (room as any).jokersEnabled !== false;
   const me = room.players?.[player.id] || player;
-  const joker = useMyJoker({ room, roomCode, player, profile, onJokersChange });
   const players = Object.values(room.players || {});
 
   return (
-    <div className="game-screen active">
-      <div className="g-stage bingo-stage">
-        <div className="text-center w-full max-w-[380px]">
-          <div className="text-6xl mb-3 flex justify-center">
-            <AvatarDisplay player={me} size={64} />
+    <div className="game-screen active player-lobby">
+      <div className="g-stage bingo-stage player-lobby-stage">
+        <div className="text-center w-full max-w-[380px] player-lobby-content">
+          <div className="flex justify-center player-lobby-avatar">
+            <AvatarDisplay player={me} size={56} />
           </div>
-          <h2 className="text-2xl font-black mb-1.5 text-white">{player.name}</h2>
-          <div className="mb-2"><PlayerTitle player={me} /></div>
-          <p className="text-white/70 text-sm font-bold mb-5">{room.title}</p>
+          <h2 className="text-2xl font-black mb-1 text-white">{player.name}</h2>
+          <div className="mb-1"><PlayerTitle player={me} /></div>
+          <p className="text-white/70 text-sm font-bold player-lobby-title">{room.title}</p>
 
-          <div className="card dark text-left">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70 mb-3">
+          <div className="card dark text-left player-players-card">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70 player-players-title">
               👥 {players.length} joueur{players.length > 1 ? 's' : ''} connecté{players.length > 1 ? 's' : ''}
             </div>
             <div className="chips">
@@ -52,7 +50,7 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
             </div>
           </div>
 
-          <div className="waiting-dots">
+          <div className="waiting-dots player-waiting-dots">
             <div className="waiting-dot" />
             <div className="waiting-dot" />
             <div className="waiting-dot" />
@@ -66,10 +64,9 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">
             {jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
           </div>
-          <JokerBar joker={joker} />
 
-          <div className="text-left mt-4">
-            <GameRules gameType={room.gameType} />
+          <div className="lobby-tools player-lobby-tools">
+            <GameRulesSheet gameType={room.gameType} className="w-full" />
           </div>
         </div>
       </div>

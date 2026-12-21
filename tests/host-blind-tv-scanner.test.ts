@@ -132,9 +132,9 @@ describe('hôte joueur au Blind Test', () => {
 
   test('interface : défaut « Je joue aussi », écran joueur complet, scanner sans code manuel', () => {
     const setup = fs.readFileSync('src/components/screens/SetupScreen.tsx', 'utf8');
-    expect(setup).toContain('useState(true)');
-    expect(setup).toContain('Je joue aussi');
-    expect(setup).toContain("J'anime seulement");
+    expect(setup).not.toContain('Je joue aussi');
+    expect(setup).not.toContain('Autoriser les jokers');
+    expect(setup).toContain('onLaunchCategory(cat, true, true)');
     const lobby = fs.readFileSync('src/components/screens/HostLobbyScreen.tsx', 'utf8');
     expect(lobby).toContain('Je joue aussi');
     expect(lobby).toContain('onToggleHostPlays');

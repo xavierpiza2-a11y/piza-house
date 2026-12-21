@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { Player, Room, UserProfile } from '../../types';
+import { Room } from '../../types';
 import { GAMES } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Soundboard } from '../Soundboard';
 import { InviteQr } from '../InviteQr';
-import { GameRules } from '../GameRules';
+import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
-import { JokerBar, useMyJoker } from '../JokerBar';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
@@ -20,9 +19,6 @@ interface HostLobbyScreenProps {
   onToggleJokers?: (enabled: boolean) => Promise<boolean>;
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
-  profile?: UserProfile | null;
-  player?: Player | null;
-  onJokersChange?: (jokers: any) => void;
 }
 
 export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
@@ -34,21 +30,11 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onToggleJokers,
   onToggleHostPlays,
   onSetOriginalSpeed,
-  profile = null,
-  player = null,
-  onJokersChange,
 }) => {
   const [togglingJokers, setTogglingJokers] = useState(false);
   const [togglingHostPlays, setTogglingHostPlays] = useState(false);
+  const [soundboardOpen, setSoundboardOpen] = useState(false);
   const jokersEnabled = (room as any).jokersEnabled !== false;
-  const hostPlayer = player && room.players?.[player.id] ? player : null;
-  const joker = useMyJoker({
-    room,
-    roomCode,
-    player: hostPlayer || { id: '__host__', name: '', avatar: '' },
-    profile: hostPlayer ? profile : null,
-    onJokersChange,
-  });
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
   const n = players.length;
@@ -67,23 +53,16 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
 
       {/* Stage */}
       <div className="g-stage bingo-stage host-lobby-stage">
-        <div className="w-full max-w-[440px]">
-          {/* Code box */}
-          <div className="code-box">
-            <div className="code-label">Code de la salle</div>
-            <div className="code-val">{roomCode}</div>
-            <div className="code-hint">Les joueurs scannent le QR code ci-dessous depuis l’application</div>
-          {room.bingo?.poolCompletedFromLibrary ? (
-            <div className="code-hint">📚 Pool complété de {room.bingo.poolCompletedFromLibrary} titres depuis les playlists de ce jeu</div>
+        <div className="w-full max-w-[440px] host-lobby-content">
+          {/* QR, partage et copie en avant ; code discret sous le QR */}
+          <InviteQr roomCode={roomCode} size={220} showRoomCode />
+          {!room.categoryName && room.bingo?.poolCompletedFromLibrary ? (
+            <div className="host-pool-hint">📚 Pool complété de {room.bingo.poolCompletedFromLibrary} titres depuis les playlists de ce jeu</div>
           ) : null}
-          </div>
-
-
-          <InviteQr roomCode={roomCode} size={220} />
 
           {/* Players chips */}
-          <div className="card dark">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70 mb-3">
+          <div className="card dark host-players-card">
+            <div className="host-players-title text-[11px] font-extrabold uppercase tracking-wider text-white/70">
               {n ? `👥 ${n} joueur${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}` : '👥 En attente des joueurs…'}
             </div>
             <div className="chips">
@@ -112,24 +91,34 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           </div>
 
           {room.categoryName && (
-            <div className="card dark text-center">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-white/70">Catégorie</div>
-              <div className="font-black">{room.categoryName}</div>
-              {room.playlistTitle && <div className="text-sm font-bold mt-1">🎵 Playlist : {room.playlistTitle}</div>}
+            <div className="card dark host-category-card">
+              <div className="host-category-text">
+                <div className="host-category-label">Catégorie</div>
+                <div className="host-category-name">{room.categoryName}</div>
+                {room.playlistTitle && (
+                  <div className="host-category-playlist">
+                    🎵 Playlist : {room.playlistTitle}
+                    {room.bingo?.poolCompletedFromLibrary
+                      ? ` · 📚 pool complété de ${room.bingo.poolCompletedFromLibrary} titres`
+                      : ''}
+                  </div>
+                )}
+              </div>
               {onRerollPlaylist && (
-                <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={onRerollPlaylist}><Icon3D name="random" size={22} /> Autre playlist</button>
+                <button type="button" className="btn btn-secondary btn-sm host-category-reroll" onClick={onRerollPlaylist}><Icon3D name="random" size={20} /> Autre playlist</button>
               )}
             </div>
           )}
 
+          <div className="host-settings-grid">
           {room.gameType === 'blindtest' && (
-            <div className="jokers-setting">
+            <div className="jokers-setting host-setting-card">
               <div className="jokers-setting-text">
                 <div className="jokers-setting-title">🎤 Je joue aussi</div>
                 <div className="jokers-setting-sub">
                   {room.hostPlays
-                    ? 'Tu réponds depuis ton écran, avec score et jokers, tout en animant.'
-                    : "J'anime seulement : tu pilotes la partie sans répondre."}
+                    ? 'Tu réponds et tu animes, score et jokers inclus.'
+                    : "Tu pilotes sans répondre."}
                 </div>
               </div>
               <button
@@ -148,13 +137,13 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
             </div>
           )}
 
-          <div className="jokers-setting">
+          <div className="jokers-setting host-setting-card">
             <div className="jokers-setting-text">
               <div className="jokers-setting-title">🃏 Autoriser les jokers</div>
               <div className="jokers-setting-sub">
                 {jokersEnabled
-                  ? 'Jokers autorisés : jusqu’à 3 par joueur connecté, types différents.'
-                  : 'Jokers désactivés pour cette partie.'}
+                  ? 'Jusqu’à 3 par joueur, types différents.'
+                  : 'Désactivés pour cette partie.'}
               </div>
             </div>
             <button
@@ -175,14 +164,27 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           {room.gameType === 'bingo_original' && onSetOriginalSpeed && (
             <OriginalSpeedSlider seconds={originalDrawIntervalSec(room)} onChange={onSetOriginalSpeed} />
           )}
+          </div>
 
-          {hostPlayer && <JokerBar joker={joker} />}
-
-          <GameRules gameType={room.gameType} />
-
-
-          {/* Soundboard */}
-          <Soundboard roomCode={roomCode} isInline />
+          {/* Règles et sons : boutons visibles, panneaux par-dessus le salon.
+              Les pastilles jokers ne vivent que pendant la partie. */}
+          <div className="lobby-tools">
+            <GameRulesSheet gameType={room.gameType} />
+            <button
+              type="button"
+              className="btn btn-secondary lobby-tool-btn lobby-sounds-btn"
+              aria-haspopup="dialog"
+              aria-expanded={soundboardOpen}
+              onClick={() => setSoundboardOpen(true)}
+            >
+              🔊 Sons
+            </button>
+          </div>
+          <Soundboard
+            roomCode={roomCode}
+            isOpen={soundboardOpen}
+            onClose={() => setSoundboardOpen(false)}
+          />
         </div>
       </div>
 

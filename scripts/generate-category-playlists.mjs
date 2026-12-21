@@ -26,8 +26,10 @@ function slugFor(pack) {
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';
   if (/annees 2000|annees 2010|pop 2020|2020|2010/.test(text)) return 'annees-2000';
-  if (/variete francaise|rap et r&b francais|france contre/.test(text)) return 'chanson-francaise';
-  return 'tubes-ultra-connus';
+  if (/chanson francaise|variete francaise|rap et r&b francais|france contre/.test(text)) return 'chanson-francaise';
+  if (/tubes ultra connus/.test(text)) return 'tubes-ultra-connus';
+  // Aucune catégorie par défaut : à classer à la main, jamais Tubes.
+  return null;
 }
 // RNG déterministe (mulberry32) par graine texte
 function rng(seedText) {
@@ -54,9 +56,13 @@ function defiScore(q) {
 const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
 const packs = Object.values(saved);
 const now = Date.now();
-const categories = GAMES.flatMap((gameType) => CATS.map(([slug, name, emoji], i) => ({
-  id: `${gameType}:${slug}`, gameType, name, emoji, sortOrder: i, createdAt: now, updatedAt: now,
-})));
+const categories = GAMES.flatMap((gameType) => [
+  ...CATS.map(([slug, name, emoji], i) => ({
+    id: `${gameType}:${slug}`, gameType, name, emoji, visible: true, sortOrder: i, createdAt: now, updatedAt: now,
+  })),
+  // Noël fait partie des 28 catégories : ne jamais l'écraser en régénérant.
+  { id: `${gameType}:noel`, gameType, name: 'Noël', emoji: '🎄', visible: true, sortOrder: CATS.length, createdAt: now, updatedAt: now },
+]);
 
 // Réservoirs par catégorie: fichiers vérifiés + questions existantes rangées
 const pools = Object.fromEntries(CATS.map(([slug]) => [slug, new Map()]));
@@ -72,7 +78,8 @@ for (const file of fs.readdirSync(reservoirDir).filter((f) => f.startsWith('rese
 }
 for (const pack of packs) {
   if (!GAMES.includes(pack.gameType)) continue;
-  const slug = slugFor(pack);
+  const slug = pack.categoryId?.split(':')[1] || slugFor(pack);
+  if (!pools[slug]) continue; // Noël ou à classer : hors réservoirs
   for (const q of pack.questions || []) {
     const item = { title: q.title, url: q.url, answerText: q.choices?.[q.answer] };
     if (item.title && item.url && item.answerText && !pools[slug].has(trackKey(item))) pools[slug].set(trackKey(item), item);
@@ -106,7 +113,15 @@ function makeQuestions(slug, gameType, size, rand, excludeKeys = new Set()) {
 // Migration + normalisation Blind Test à 20 manches (questions d'origine conservées en tête)
 for (const pack of packs) {
   if (!GAMES.includes(pack.gameType)) continue;
-  const slug = slugFor(pack);
+  if (pack.categoryId?.endsWith(':noel')) continue; // Noël inchangé
+  const existingSlug = pack.categoryId?.split(':')[1];
+  const slug = CATS.some(([catSlug]) => catSlug === existingSlug) ? existingSlug : slugFor(pack);
+  if (!slug) {
+    // À classer : on ne devine pas Tubes, on signale et on laisse tel quel.
+    console.log(`À CLASSER (inchangée) : ${pack.gameType} « ${pack.title} »`);
+    delete pack.categoryId;
+    continue;
+  }
   pack.categoryId = `${pack.gameType}:${slug}`;
   if (pack.gameType === 'blindtest' && (pack.questions?.length || 0) < SIZES.blindtest) {
     const existing = pack.questions || [];
@@ -152,4 +167,4 @@ for (const gameType of GAMES) {
 }
 console.log(`total playlists: ${Object.keys(saved).length}, générées: ${generated}`);
 fs.writeFileSync(outSaved, JSON.stringify(saved, null, 2));
-fs.writeFileSync(outCats, JSON.stringify({ categories, lastDrawn: {} }, null, 2));
+fs.writeFileSync(outCats, JSON.stringify({ categories, lastDrawn: {}, seededDefaults: [...CATS.map(([slug]) => slug), 'noel'] }, null, 2));
