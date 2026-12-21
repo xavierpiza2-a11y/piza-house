@@ -443,11 +443,16 @@ describe('administration — interface', () => {
     }
   });
 
-  test('raccourci admin accueil admin connecté seulement, boutique Noël filtrée', () => {
+  test('pas de raccourci admin sur accueil, accès admin depuis profil, boutique Noël filtrée', () => {
     const home = read('src/components/screens/HomeScreen.tsx');
-    expect(home).toContain('profile?.isAdmin && onOpenAdmin');
+    expect(home).not.toContain('onOpenAdmin');
+    expect(home).not.toContain('> Admin');
     const app = read('src/App.tsx');
-    expect(app).toContain("profile?.isAdmin ? () => { setAdminReturnTab('home'); setScreen('admin'); } : undefined");
+    expect(app).not.toContain("setAdminReturnTab('home'); setScreen('admin')");
+    expect(app).toContain("setAdminReturnTab('profile'); setScreen('admin')");
+    const profile = read('src/components/screens/ProfileScreen.tsx');
+    expect(profile).toContain('profile.isAdmin');
+    expect(profile).toContain('Panneau Admin');
     const shop = read('src/components/screens/ShopScreen.tsx');
     expect(shop).toContain('getShopCollections');
     expect(shop).toContain('unlockedCosmetics.includes(itemId(c))');

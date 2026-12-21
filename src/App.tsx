@@ -1262,7 +1262,6 @@ export const App: React.FC = () => {
             session={session}
             onReconnect={handleReconnect}
             onDismissReconnect={handleDismissReconnect}
-            onOpenAdmin={profile?.isAdmin ? () => { setAdminReturnTab('home'); setScreen('admin'); } : undefined}
             activeEvent={activeEvent}
           />
         );
