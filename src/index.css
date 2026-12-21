@@ -5113,3 +5113,79 @@ textarea.inp {
 .tvs-celebration-badge{display:inline-flex;align-items:center;gap:9px;font-weight:900}
 .avatar-frame.frame-level10{box-shadow:0 0 0 3px #facc15,0 0 22px rgba(168,85,247,.8)}
 .avatar-frame.frame-level30{box-shadow:0 0 0 4px #f59e0b,0 0 30px rgba(250,204,21,.95)}
+
+/* Contact et informations légales */
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: rgba(255,255,255,.62);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+.legal-links button {
+  color: rgba(255,255,255,.82);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 2px;
+}
+.legal-links button:hover { color: #ffd700; }
+.home-legal-links, .profile-legal-links {
+  margin: 22px 8px 108px;
+}
+.legal-modal, .contact-modal { text-align: left; }
+.legal-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 16px 0 12px;
+}
+.legal-tabs button {
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 12px;
+  background: rgba(255,255,255,.08);
+  color: rgba(255,255,255,.82);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.25;
+  padding: 10px 6px;
+}
+.legal-tabs button.is-active {
+  background: #ffd700;
+  border-color: #ffd700;
+  color: #171a2e;
+}
+.legal-content {
+  color: rgba(255,255,255,.86);
+  font-size: 14px;
+  line-height: 1.62;
+  padding-bottom: 8px;
+}
+.legal-content h3 {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 950;
+  margin: 18px 0 6px;
+}
+.legal-content p { margin: 0 0 9px; }
+.legal-intro {
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px;
+  padding: 12px;
+  font-weight: 750;
+}
+.legal-contact-line a { color: #ffd700; font-weight: 900; word-break: break-all; }
+.contact-textarea { min-height: 132px; margin-bottom: 4px; }
+.contact-honeypot {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

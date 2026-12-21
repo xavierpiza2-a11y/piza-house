@@ -303,6 +303,10 @@ export interface UserProfile {
   jokers?: JokerInventory;
   createdAt?: number;
   lastLoginAt?: number;
+  emailVerified?: boolean;
+  emailVerifiedAt?: number;
+  termsAcceptedAt?: number;
+  termsVersion?: string;
   isTestAccount?: boolean;
 }
 

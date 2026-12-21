@@ -475,7 +475,7 @@ export interface AdminJournalEntry {
   adminUid: string;
   targetUid: string;
   targetName: string;
-  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename';
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually';
   detail: string;
   reason: string;
 }

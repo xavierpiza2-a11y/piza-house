@@ -101,6 +101,8 @@ import {
   TRASH_RETENTION_MS,
 } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
+import { buildContactEmail, buildPasswordResetEmail, buildVerificationEmail, sendMail } from './mail';
+import { LEGAL_VERSION } from '../lib/legal';
 import {
   buildCommentPrompt,
   defaultProviderChoice,
@@ -150,13 +152,27 @@ const SESSION_SECRET = getSessionSecret(DATA_DIR);
 apiRouter.use(makeAuthMiddleware(SESSION_SECRET, async (payload) => {
   const user = (await getUser(payload.uid)) as StoredUser | null;
   if (!user) return false;
+  // Un nouveau compte non vérifié n'obtient aucune session complète.
+  // Les anciens comptes sans champ sont migrés comme vérifiés.
+  if (user.emailVerified === false) return false;
   return Number(payload.sv || 0) === Number(user.sessionVersion || 0);
 }));
 
 // Profil tel que stocké (avec hash), jamais renvoyé tel quel.
 // awardedGames : marqueurs internes d'attribution de fin de partie
 // (idempotence), jamais renvoyés aux clients.
-type StoredUser = UserProfile & { passwordHash?: string; awardedGames?: string[]; sessionVersion?: number; progressionRewardsJustGranted?: string[] };
+type StoredUser = UserProfile & {
+  passwordHash?: string;
+  awardedGames?: string[];
+  sessionVersion?: number;
+  progressionRewardsJustGranted?: string[];
+  emailVerificationTokenHash?: string;
+  emailVerificationExpiresAt?: number;
+  emailVerificationSendTimestamps?: number[];
+  passwordResetTokenHash?: string;
+  passwordResetExpiresAt?: number;
+  passwordResetSendTimestamps?: number[];
+};
 
 // Catalogue avatar côté serveur (prix de la boutique) : la source client
 // est src/lib/constants.ts, non importable ici (assets images).
@@ -333,6 +349,19 @@ export function ensureProgressionMigrated(): Promise<void> {
   return progressionMigrationPromise;
 }
 
+function cleanTimestampList(value: unknown, now = Date.now()): number[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is number => Number.isFinite(item) && Number(item) > now - 24 * 60 * 60 * 1000 && Number(item) <= now + 60 * 1000)
+    .map((item) => Math.floor(Number(item)))
+    .sort((a, b) => a - b)
+    .slice(-20);
+}
+
+function cleanTokenHash(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined;
+}
+
 function sanitizeStoredUser(user: StoredUser): StoredUser {
   const unlockedAvatars = cleanUnlockedAvatars(user.unlockedAvatars);
   // Boutique : migration douce des comptes existants (inventaire vide,
@@ -372,6 +401,44 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
     ...(Number.isFinite(user.lastLoginAt) && Number(user.lastLoginAt) > 0
       ? { lastLoginAt: Math.floor(Number(user.lastLoginAt)) }
       : {}),
+    // Migration e-mail : tout compte déjà présent sans champ est validé
+    // automatiquement, sans envoi. Seuls les nouveaux comptes créés par
+    // le parcours d'inscription portent explicitement false.
+    emailVerified: user.emailVerified !== false,
+    ...(user.emailVerified !== false
+      ? {
+          emailVerifiedAt:
+            Number.isFinite(user.emailVerifiedAt) && Number(user.emailVerifiedAt) > 0
+              ? Math.floor(Number(user.emailVerifiedAt))
+              : Number.isFinite(user.createdAt) && Number(user.createdAt) > 0
+                ? Math.floor(Number(user.createdAt))
+                : Date.now(),
+        }
+      : {}),
+    ...(Number.isFinite(user.termsAcceptedAt) && Number(user.termsAcceptedAt) > 0
+      ? { termsAcceptedAt: Math.floor(Number(user.termsAcceptedAt)) }
+      : {}),
+    ...(typeof user.termsVersion === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(user.termsVersion)
+      ? { termsVersion: user.termsVersion }
+      : {}),
+    ...(cleanTokenHash(user.emailVerificationTokenHash)
+      ? { emailVerificationTokenHash: cleanTokenHash(user.emailVerificationTokenHash) }
+      : {}),
+    ...(Number.isFinite(user.emailVerificationExpiresAt) && Number(user.emailVerificationExpiresAt) > 0
+      ? { emailVerificationExpiresAt: Math.floor(Number(user.emailVerificationExpiresAt)) }
+      : {}),
+    ...(cleanTimestampList(user.emailVerificationSendTimestamps).length
+      ? { emailVerificationSendTimestamps: cleanTimestampList(user.emailVerificationSendTimestamps) }
+      : {}),
+    ...(cleanTokenHash(user.passwordResetTokenHash)
+      ? { passwordResetTokenHash: cleanTokenHash(user.passwordResetTokenHash) }
+      : {}),
+    ...(Number.isFinite(user.passwordResetExpiresAt) && Number(user.passwordResetExpiresAt) > 0
+      ? { passwordResetExpiresAt: Math.floor(Number(user.passwordResetExpiresAt)) }
+      : {}),
+    ...(cleanTimestampList(user.passwordResetSendTimestamps).length
+      ? { passwordResetSendTimestamps: cleanTimestampList(user.passwordResetSendTimestamps) }
+      : {}),
     ...(Number.isFinite(user.sessionVersion) && Number(user.sessionVersion) > 0
       ? { sessionVersion: Math.floor(Number(user.sessionVersion)) }
       : {}),
@@ -408,6 +475,10 @@ function publicUser(user: StoredUser): UserProfile {
     jokers: clean.jokers,
     createdAt: clean.createdAt,
     lastLoginAt: clean.lastLoginAt,
+    emailVerified: clean.emailVerified !== false,
+    emailVerifiedAt: clean.emailVerifiedAt,
+    termsAcceptedAt: clean.termsAcceptedAt,
+    termsVersion: clean.termsVersion,
     isTestAccount: isLikelyTestAccount(clean),
   };
 }
@@ -490,7 +561,7 @@ async function addAdminJournal(entry: {
   adminUid: string;
   targetUid: string;
   targetName: string;
-  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename';
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually';
   detail: string;
   reason: string;
 }): Promise<void> {
@@ -520,6 +591,127 @@ function cleanAuthEmail(value: unknown): string | null {
   if (!value || typeof value !== 'string' || value.length > 254) return null;
   const clean = value.toLowerCase().trim();
   return EMAIL_RE.test(clean) ? clean : null;
+}
+
+
+const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+const AUTH_EMAIL_MIN_INTERVAL_MS = 60 * 1000;
+const AUTH_EMAIL_MAX_PER_DAY = 5;
+
+function hashAuthToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function newAuthToken(): { token: string; hash: string } {
+  const token = crypto.randomBytes(32).toString('base64url');
+  return { token, hash: hashAuthToken(token) };
+}
+
+function tokenHashMatches(token: string, storedHash: string | undefined): boolean {
+  if (!token || token.length > 200 || !storedHash) return false;
+  const given = Buffer.from(hashAuthToken(token), 'hex');
+  const expected = Buffer.from(storedHash, 'hex');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+
+function publicBaseUrl(req: Request): string {
+  const configured = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^/\s]+(?:\/[^\s]*)?$/.test(configured)) return configured;
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol;
+  const host = req.get('host') || 'localhost';
+  return `${proto}://${host}`;
+}
+
+function authEmailSendAllowed(timestamps: number[] | undefined, now = Date.now()): boolean {
+  const recent = cleanTimestampList(timestamps, now);
+  if (recent.length >= AUTH_EMAIL_MAX_PER_DAY) return false;
+  const last = recent[recent.length - 1] || 0;
+  return now - last >= AUTH_EMAIL_MIN_INTERVAL_MS;
+}
+
+async function issueAndSendVerificationEmail(
+  uid: string,
+  req: Request,
+  options: { bypassStoredLimit?: boolean } = {}
+): Promise<{ sent: boolean; rateLimited?: boolean }> {
+  const now = Date.now();
+  const { token, hash } = newAuthToken();
+  let recipient: { email: string; name: string } | null = null;
+  let rateLimited = false;
+  const prepared = await mutateUser<boolean>(uid, (raw) => {
+    const user = sanitizeStoredUser(raw as StoredUser);
+    if (user.emailVerified !== false || !user.email) return { result: false };
+    if (!options.bypassStoredLimit && !authEmailSendAllowed(user.emailVerificationSendTimestamps, now)) {
+      rateLimited = true;
+      return { result: false };
+    }
+    user.emailVerificationTokenHash = hash;
+    user.emailVerificationExpiresAt = now + EMAIL_VERIFICATION_TTL_MS;
+    recipient = { email: user.email, name: user.name };
+    return { next: user as UserProfile, result: true };
+  });
+  if (!prepared || !recipient) return { sent: false, rateLimited };
+  const url = `${publicBaseUrl(req)}/?verifyEmailToken=${encodeURIComponent(token)}`;
+  const message = buildVerificationEmail(recipient.name, url);
+  await sendMail({ ...message, to: recipient.email });
+  await mutateUser<boolean>(uid, (raw) => {
+    const user = sanitizeStoredUser(raw as StoredUser);
+    if (user.emailVerificationTokenHash !== hash) return { result: false };
+    user.emailVerificationSendTimestamps = [
+      ...cleanTimestampList(user.emailVerificationSendTimestamps),
+      Date.now(),
+    ].slice(-20);
+    return { next: user as UserProfile, result: true };
+  });
+  return { sent: true };
+}
+
+async function issueAndSendPasswordResetEmail(uid: string, req: Request): Promise<{ sent: boolean; rateLimited?: boolean }> {
+  const now = Date.now();
+  const { token, hash } = newAuthToken();
+  let recipient: { email: string; name: string } | null = null;
+  let rateLimited = false;
+  const prepared = await mutateUser<boolean>(uid, (raw) => {
+    const user = sanitizeStoredUser(raw as StoredUser);
+    if (user.emailVerified === false || !user.passwordHash || !user.email) return { result: false };
+    if (!authEmailSendAllowed(user.passwordResetSendTimestamps, now)) {
+      rateLimited = true;
+      return { result: false };
+    }
+    user.passwordResetTokenHash = hash;
+    user.passwordResetExpiresAt = now + PASSWORD_RESET_TTL_MS;
+    recipient = { email: user.email, name: user.name };
+    return { next: user as UserProfile, result: true };
+  });
+  if (!prepared || !recipient) return { sent: false, rateLimited };
+  const url = `${publicBaseUrl(req)}/?resetPasswordToken=${encodeURIComponent(token)}`;
+  const message = buildPasswordResetEmail(recipient.name, url);
+  await sendMail({ ...message, to: recipient.email });
+  await mutateUser<boolean>(uid, (raw) => {
+    const user = sanitizeStoredUser(raw as StoredUser);
+    if (user.passwordResetTokenHash !== hash) return { result: false };
+    user.passwordResetSendTimestamps = [
+      ...cleanTimestampList(user.passwordResetSendTimestamps),
+      Date.now(),
+    ].slice(-20);
+    return { next: user as UserProfile, result: true };
+  });
+  return { sent: true };
+}
+
+async function findUserByAuthToken(
+  token: string,
+  kind: 'verification' | 'reset'
+): Promise<StoredUser | null> {
+  const users = await getAllUsers();
+  for (const raw of Object.values(users as Record<string, StoredUser>)) {
+    const user = sanitizeStoredUser(raw);
+    const hash = kind === 'verification' ? user.emailVerificationTokenHash : user.passwordResetTokenHash;
+    if (tokenHashMatches(token, hash)) return user;
+  }
+  return null;
 }
 
 // Étape 1 du parcours : cette adresse a-t-elle déjà un compte ?
@@ -559,7 +751,7 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     if (!rateLimit(`login:${clientIp(req)}`, 10, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.' });
     }
-    const { email, password, name, intent } = req.body || {};
+    const { email, password, name, intent, acceptedTerms, termsVersion } = req.body || {};
     const cleanEmail = cleanAuthEmail(email);
     if (!cleanEmail) {
       return res.status(400).json({
@@ -587,6 +779,7 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     const cleanName = name && String(name).trim() ? String(name).trim().slice(0, 40) : '';
 
     let user = (await getUser(uid)) as StoredUser | null;
+    const accountExistedBefore = !!user;
     const accountExists = !!user || isAdmin;
 
     // L'intention vient de l'étape e-mail. Si l'état a changé entre-temps
@@ -630,12 +823,28 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
         code: 'name_required',
       });
     }
+    // Case d'acceptation uniquement à la création d'un nouveau compte :
+    // invités, connexions et anciens comptes ne sont jamais bloqués.
+    if (!user && !isAdmin && (acceptedTerms !== true || termsVersion !== LEGAL_VERSION)) {
+      return res.status(400).json({
+        error: 'Coche la case d’acceptation des conditions d’utilisation et de la confidentialité pour créer ton compte.',
+        code: 'terms_required',
+      });
+    }
 
     if (user?.passwordHash) {
       if (!verifyPassword(password, user.passwordHash)) {
         return res.status(401).json({
           error: 'Mot de passe incorrect. Vérifie-le puis réessaie.',
           code: 'invalid_password',
+        });
+      }
+      if (user.emailVerified === false) {
+        return res.status(403).json({
+          error: 'Vérifie ton adresse e-mail avant de te connecter. Tu peux demander un nouvel e-mail de vérification.',
+          code: 'email_verification_required',
+          verificationRequired: true,
+          email: cleanEmail,
         });
       }
     } else {
@@ -669,6 +878,10 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
           equippedCosmetics: {},
           jokers: defaultJokerInventory(),
           createdAt: Date.now(),
+          // Admin validé d'office ; tout nouveau compte familial doit
+          // vérifier son adresse avant la première session complète.
+          emailVerified: isAdmin,
+          ...(isAdmin ? { emailVerifiedAt: Date.now() } : { termsAcceptedAt: Date.now(), termsVersion: LEGAL_VERSION }),
         };
       }
       user.passwordHash = hashPassword(password);
@@ -682,15 +895,245 @@ apiRouter.post('/auth/login', async (req: AuthedRequest, res: Response) => {
     }
     user.email = cleanEmail;
     user.isAdmin = isAdmin;
-    user.lastLoginAt = Date.now();
+    const isNewUnverifiedAccount = !accountExistedBefore && !isAdmin;
+    if (!isNewUnverifiedAccount) user.lastLoginAt = Date.now();
     user = sanitizeStoredUser(user);
     await saveUser(user as UserProfile);
+
+    if (isNewUnverifiedAccount) {
+      let emailSent = false;
+      try {
+        emailSent = (await issueAndSendVerificationEmail(uid, req, { bypassStoredLimit: true })).sent;
+      } catch (mailErr) {
+        console.error('[AUTH] Verification email send failed:', mailErr);
+      }
+      return res.status(201).json({
+        verificationRequired: true,
+        email: cleanEmail,
+        emailSent,
+        message: emailSent
+          ? 'Compte créé. Vérifie ton adresse e-mail : un lien valable 24 heures vient de t’être envoyé.'
+          : 'Compte créé, mais l’e-mail de vérification n’a pas pu être envoyé pour le moment. Ton compte est conservé : réessaie l’envoi dans quelques minutes.',
+      });
+    }
 
     const token = signSessionToken({ uid, email: cleanEmail, isAdmin, sv: Number(user.sessionVersion || 0) }, SESSION_SECRET);
     res.json({ user: publicUser(user), token });
   } catch (err: unknown) {
     console.error('[AUTH] Internal login error:', err);
     res.status(500).json({ error: 'Connexion impossible pour le moment. Réessaie.' });
+  }
+});
+
+
+// Renvoi de vérification : réponse générique pour ne pas révéler si un
+// compte existe ou s'il est déjà vérifié. Limites IP + adresse + compte.
+apiRouter.post('/auth/resend-verification', async (req: AuthedRequest, res: Response) => {
+  const generic = {
+    success: true,
+    message: 'Si un compte en attente de vérification existe avec cette adresse, un nouvel e-mail vient d’être envoyé.',
+  };
+  try {
+    const cleanEmail = cleanAuthEmail((req.body || {}).email);
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Adresse e-mail invalide. Vérifie-la puis réessaie.', code: 'invalid_email' });
+    }
+    const emailKey = crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 24);
+    if (
+      !rateLimit(`resend-verification:${clientIp(req)}`, 10, 60 * 60 * 1000) ||
+      !rateLimit(`resend-verification-address:${emailKey}`, 5, 24 * 60 * 60 * 1000)
+    ) {
+      return res.status(429).json({ error: 'Trop de demandes. Réessaie plus tard.', code: 'rate_limited' });
+    }
+    const user = (await getUser(uidForEmail(cleanEmail))) as StoredUser | null;
+    if (user && user.emailVerified === false) {
+      try {
+        await issueAndSendVerificationEmail(user.uid, req);
+      } catch (mailErr) {
+        console.error('[AUTH] Verification resend failed:', mailErr);
+      }
+    }
+    return res.json(generic);
+  } catch (err) {
+    console.error('[AUTH] Resend verification error:', err);
+    return res.json(generic);
+  }
+});
+
+apiRouter.post('/auth/verify-email', async (req: AuthedRequest, res: Response) => {
+  try {
+    if (!rateLimit(`verify-email:${clientIp(req)}`, 20, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.', code: 'rate_limited' });
+    }
+    const token = String((req.body || {}).token || '');
+    const found = await findUserByAuthToken(token, 'verification');
+    if (!found) {
+      return res.status(400).json({
+        error: 'Ce lien de vérification est invalide ou a déjà été utilisé. Demande un nouvel e-mail.',
+        code: 'invalid_verification_token',
+      });
+    }
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(found.uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser);
+      if (!tokenHashMatches(token, user.emailVerificationTokenHash)) {
+        failure = 'Ce lien de vérification est invalide ou a déjà été utilisé. Demande un nouvel e-mail.';
+        return { result: null };
+      }
+      if (!user.emailVerificationExpiresAt || user.emailVerificationExpiresAt <= Date.now()) {
+        failure = 'Ce lien de vérification a expiré. Demande un nouvel e-mail.';
+        return { result: null };
+      }
+      user.emailVerified = true;
+      user.emailVerifiedAt = Date.now();
+      delete user.emailVerificationTokenHash;
+      delete user.emailVerificationExpiresAt;
+      return { next: user as UserProfile, result: user };
+    });
+    if (!updated) return res.status(400).json({ error: failure, code: 'invalid_verification_token' });
+    return res.json({
+      success: true,
+      email: updated.email,
+      message: 'Adresse e-mail vérifiée. Tu peux maintenant te connecter.',
+    });
+  } catch (err) {
+    console.error('[AUTH] Verify email error:', err);
+    return res.status(500).json({ error: 'Vérification impossible pour le moment. Réessaie.' });
+  }
+});
+
+// Mot de passe oublié : réponse toujours générique, envoi seulement si le
+// compte existe, est vérifié et possède déjà un mot de passe.
+apiRouter.post('/auth/forgot-password', async (req: AuthedRequest, res: Response) => {
+  const generic = {
+    success: true,
+    message: 'Si un compte vérifié existe avec cette adresse, un e-mail de réinitialisation vient d’être envoyé.',
+  };
+  try {
+    const cleanEmail = cleanAuthEmail((req.body || {}).email);
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Adresse e-mail invalide. Vérifie-la puis réessaie.', code: 'invalid_email' });
+    }
+    const emailKey = crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 24);
+    if (
+      !rateLimit(`forgot-password:${clientIp(req)}`, 10, 60 * 60 * 1000) ||
+      !rateLimit(`forgot-password-address:${emailKey}`, 5, 24 * 60 * 60 * 1000)
+    ) {
+      return res.status(429).json({ error: 'Trop de demandes. Réessaie plus tard.', code: 'rate_limited' });
+    }
+    const user = (await getUser(uidForEmail(cleanEmail))) as StoredUser | null;
+    if (user && user.emailVerified !== false && user.passwordHash) {
+      try {
+        await issueAndSendPasswordResetEmail(user.uid, req);
+      } catch (mailErr) {
+        console.error('[AUTH] Password reset email send failed:', mailErr);
+      }
+    }
+    return res.json(generic);
+  } catch (err) {
+    console.error('[AUTH] Forgot password error:', err);
+    return res.json(generic);
+  }
+});
+
+apiRouter.post('/auth/reset-password', async (req: AuthedRequest, res: Response) => {
+  try {
+    if (!rateLimit(`reset-password:${clientIp(req)}`, 20, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de tentatives. Réessaie dans quelques minutes.', code: 'rate_limited' });
+    }
+    const token = String((req.body || {}).token || '');
+    const password = (req.body || {}).password;
+    if (!password || typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      return res.status(400).json({
+        error: 'Mot de passe trop court : 6 caractères minimum.',
+        code: 'password_too_short',
+      });
+    }
+    const found = await findUserByAuthToken(token, 'reset');
+    if (!found) {
+      return res.status(400).json({
+        error: 'Ce lien de réinitialisation est invalide ou a déjà été utilisé. Demande un nouvel e-mail.',
+        code: 'invalid_reset_token',
+      });
+    }
+    const passwordHash = hashPassword(password);
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(found.uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser);
+      if (!tokenHashMatches(token, user.passwordResetTokenHash)) {
+        failure = 'Ce lien de réinitialisation est invalide ou a déjà été utilisé. Demande un nouvel e-mail.';
+        return { result: null };
+      }
+      if (!user.passwordResetExpiresAt || user.passwordResetExpiresAt <= Date.now()) {
+        failure = 'Ce lien de réinitialisation a expiré. Demande un nouvel e-mail.';
+        return { result: null };
+      }
+      user.passwordHash = passwordHash;
+      user.emailVerified = true;
+      if (!user.emailVerifiedAt) user.emailVerifiedAt = Date.now();
+      delete user.passwordResetTokenHash;
+      delete user.passwordResetExpiresAt;
+      delete user.emailVerificationTokenHash;
+      delete user.emailVerificationExpiresAt;
+      user.sessionVersion = Number(user.sessionVersion || 0) + 1;
+      return { next: user as UserProfile, result: user };
+    });
+    if (!updated) return res.status(400).json({ error: failure, code: 'invalid_reset_token' });
+    return res.json({
+      success: true,
+      email: updated.email,
+      message: 'Mot de passe réinitialisé. Tes anciennes sessions sont déconnectées : reconnecte-toi.',
+    });
+  } catch (err) {
+    console.error('[AUTH] Reset password error:', err);
+    return res.status(500).json({ error: 'Réinitialisation impossible pour le moment. Réessaie.' });
+  }
+});
+
+
+// Module contact : destinataire fixe côté serveur, jamais choisi par
+// l'expéditeur. Réponse directe vers l'adresse saisie, limites par IP
+// et par adresse, aucun lien ni pièce jointe, champ piège anti-robot.
+apiRouter.post('/contact', async (req: AuthedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    if (typeof body.website === 'string' && body.website.trim()) {
+      return res.json({ success: true, message: 'Message envoyé, Xavier te répondra dès que possible.' });
+    }
+    const cleanName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+    const cleanEmail = cleanAuthEmail(body.email);
+    const cleanMessage = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Indique ton prénom ou ton pseudo.', code: 'name_required' });
+    }
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Adresse e-mail invalide. Vérifie-la pour que Xavier puisse te répondre.', code: 'invalid_email' });
+    }
+    if (cleanMessage.length < 10) {
+      return res.status(400).json({ error: 'Écris un message un peu plus précis, 10 caractères minimum.', code: 'message_too_short' });
+    }
+    if (cleanMessage.length > 2000) {
+      return res.status(400).json({ error: 'Message trop long : 2 000 caractères maximum.', code: 'message_too_long' });
+    }
+    if (/(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|fr|net|org|io|gg|xyz|top|click)\b)/i.test(cleanMessage)) {
+      return res.status(400).json({ error: 'Les liens ne sont pas acceptés dans ce formulaire. Décris le souci sans lien.', code: 'links_not_allowed' });
+    }
+    const emailKey = crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 24);
+    if (
+      !rateLimit(`contact:${clientIp(req)}`, 3, 60 * 60 * 1000) ||
+      !rateLimit(`contact-address:${emailKey}`, 3, 24 * 60 * 60 * 1000) ||
+      !rateLimit('contact-global', 30, 60 * 60 * 1000)
+    ) {
+      return res.status(429).json({ error: 'Trop de messages envoyés. Réessaie plus tard.', code: 'rate_limited' });
+    }
+    await sendMail(buildContactEmail({ name: cleanName, email: cleanEmail, message: cleanMessage }));
+    return res.json({ success: true, message: 'Message envoyé, Xavier te répondra dès que possible.' });
+  } catch (err) {
+    console.error('[CONTACT] Send failed:', err);
+    return res.status(502).json({
+      error: 'Message impossible à envoyer pour le moment. Réessaie dans quelques minutes ou écris à nevo.pizahouse@gmail.com.',
+      code: 'contact_send_failed',
+    });
   }
 });
 
@@ -3810,6 +4253,96 @@ apiRouter.post('/admin/users/:uid/gift', requireAdmin, async (req: AuthedRequest
   } catch (err) {
     console.error('[ADMIN] gift error:', err);
     res.status(500).json({ error: 'Cadeau impossible pour le moment.' });
+  }
+});
+
+
+apiRouter.post('/admin/users/:uid/resend-verification', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (target.emailVerified !== false) {
+      return res.status(409).json({ error: 'Cette adresse e-mail est déjà vérifiée.' });
+    }
+    let outcome: { sent: boolean; rateLimited?: boolean };
+    try {
+      outcome = await issueAndSendVerificationEmail(uid, req);
+    } catch (mailErr) {
+      console.error('[ADMIN] Verification resend failed:', mailErr);
+      return res.status(502).json({
+        error: 'E-mail de vérification non envoyé : vérifie la configuration SMTP du serveur, puis réessaie.',
+        code: 'mail_send_failed',
+      });
+    }
+    if (!outcome.sent) {
+      return res.status(429).json({
+        error: 'Renvoi trop rapproché ou limite quotidienne atteinte. Réessaie plus tard ou valide manuellement.',
+        code: 'rate_limited',
+      });
+    }
+    let journalSaved = true;
+    try {
+      await addAdminJournal({
+        adminUid: req.auth!.uid,
+        targetUid: uid,
+        targetName: target.name,
+        type: 'email-verification-resend',
+        detail: 'E-mail de vérification renvoyé par l’administrateur',
+        reason: String(req.body?.reason || 'Renvoi demandé').trim().slice(0, 240),
+      });
+    } catch (err) {
+      journalSaved = false;
+      console.error('[ADMIN] verification resend journal error:', err);
+    }
+    return res.json({ success: true, journalSaved, message: 'E-mail de vérification renvoyé.' });
+  } catch (err) {
+    console.error('[ADMIN] verification resend error:', err);
+    return res.status(500).json({ error: 'Renvoi impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/admin/users/:uid/verify-email-manually', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    if (!confirmNameMatches(req, target.name)) return confirmNameError(res, target.name);
+    if (target.emailVerified !== false) {
+      return res.status(409).json({ error: 'Cette adresse e-mail est déjà vérifiée.' });
+    }
+    let failure = '';
+    const updated = await mutateUser<StoredUser | null>(uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser);
+      if (user.name !== target.name) {
+        failure = 'Le joueur a changé pendant la modification. Rouvre sa fiche.';
+        return { result: null };
+      }
+      user.emailVerified = true;
+      user.emailVerifiedAt = Date.now();
+      delete user.emailVerificationTokenHash;
+      delete user.emailVerificationExpiresAt;
+      return { next: user as UserProfile, result: user };
+    });
+    if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Joueur introuvable.' });
+    let journalSaved = true;
+    try {
+      await addAdminJournal({
+        adminUid: req.auth!.uid,
+        targetUid: uid,
+        targetName: target.name,
+        type: 'email-verified-manually',
+        detail: 'Adresse e-mail validée manuellement par l’administrateur',
+        reason: String(req.body?.reason || 'Validation manuelle').trim().slice(0, 240),
+      });
+    } catch (err) {
+      journalSaved = false;
+      console.error('[ADMIN] manual verification journal error:', err);
+    }
+    return res.json({ success: true, user: publicUser(updated as StoredUser), journalSaved });
+  } catch (err) {
+    console.error('[ADMIN] manual verification error:', err);
+    return res.status(500).json({ error: 'Validation manuelle impossible pour le moment.' });
   }
 });
 

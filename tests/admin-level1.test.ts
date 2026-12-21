@@ -304,10 +304,11 @@ describe('administration — serveur', () => {
     // puis restaurer : conflit clair, aucun écrasement.
     expect((await req('DELETE', '/api/users/u_hugo', adminToken, { confirmName: 'Hugo' })).status).toBe(200);
     const recreated = await req('POST', '/api/auth/login', undefined, {
-      email: 'hugo@exemple.com', password: 'secret1', name: 'Hugo Nouveau', intent: 'register',
+      email: 'hugo@exemple.com', password: 'secret1', name: 'Hugo Nouveau', intent: 'register', acceptedTerms: true, termsVersion: '2026-12-21',
     });
-    expect(recreated.status).toBe(200);
-    const recreatedUid = (await recreated.json()).user.uid;
+    expect(recreated.status).toBe(201);
+    expect((await recreated.json()).verificationRequired).toBe(true);
+    const recreatedUid = 'u_aHVnb0BleGVtcGxlLmNvbQ';
     const conflict = await req('POST', '/api/admin/trash/users/u_hugo/restore', adminToken, {});
     expect(conflict.status).toBe(409);
     expect((await conflict.json()).code).toBe('restore_conflict');

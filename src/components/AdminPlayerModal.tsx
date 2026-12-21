@@ -7,7 +7,9 @@ import {
   AdminJournalEntryClient,
   getAdminJournal,
   giftAdminUser,
+  resendAdminVerification,
   resetAdminPassword,
+  verifyAdminEmailManually,
 } from '../lib/api';
 
 interface AdminPlayerModalProps {
@@ -174,6 +176,47 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
     await refreshJournal();
   };
 
+  const handleResendVerification = async () => {
+    setGiftBusy(true);
+    setGiftError('');
+    setGiftMessage('');
+    const result = await resendAdminVerification(player.uid, giftReason.trim() || 'Renvoi demandé');
+    setGiftBusy(false);
+    if (!result.ok) {
+      setGiftError(result.error || 'Renvoi refusé.');
+      return;
+    }
+    setGiftMessage(result.data?.message || 'E-mail de vérification renvoyé.');
+    await refreshJournal();
+  };
+
+  const handleVerifyManually = async () => {
+    if (confirmName.trim() !== player.name) return;
+    setGiftBusy(true);
+    setGiftError('');
+    setGiftMessage('');
+    const result = await verifyAdminEmailManually(
+      player.uid,
+      confirmName.trim(),
+      giftReason.trim() || 'Validation manuelle'
+    );
+    setGiftBusy(false);
+    if (!result.ok) {
+      setGiftError(result.error || 'Validation refusée.');
+      return;
+    }
+    if (result.data?.user) {
+      setEditData((prev) => ({
+        ...prev,
+        emailVerified: result.data.user.emailVerified,
+        emailVerifiedAt: result.data.user.emailVerifiedAt,
+      }));
+    }
+    setGiftMessage('Adresse e-mail validée manuellement. Action enregistrée dans le journal.');
+    setConfirmName('');
+    await refreshJournal();
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setGiftError('');
@@ -224,6 +267,11 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
             <span>Parties jouées : <strong>{player.stats?.games || 0}</strong></span>
             <span>Dernière connexion : <strong>{player.lastLoginAt ? new Date(player.lastLoginAt).toLocaleString('fr-FR') : 'inconnue'}</strong></span>
             <span>Compte créé : <strong>{player.createdAt ? new Date(player.createdAt).toLocaleDateString('fr-FR') : 'inconnue'}</strong></span>
+            {editData.emailVerified === false ? (
+              <span className="admin-badge is-warning">E-mail en attente de vérification</span>
+            ) : (
+              <span className="admin-badge">E-mail vérifié{editData.emailVerifiedAt ? ` le ${new Date(editData.emailVerifiedAt).toLocaleDateString('fr-FR')}` : ''}</span>
+            )}
             {player.isTestAccount && <span className="admin-badge is-warning">Compte de test possible</span>}
           </div>
           {!player.lastLoginAt && (
@@ -508,6 +556,30 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
           >
             {giftBusy ? 'Enregistrement…' : 'Offrir avec motif'}
           </button>
+          {editData.emailVerified === false && (
+            <div className="admin-password-reset">
+              <div className="font-extrabold text-white">Vérification de l’adresse e-mail</div>
+              <p className="text-sm text-white/75">
+                Renvoie le lien de vérification, ou valide manuellement après confirmation du prénom exact ci-dessus.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary w-full mt-2"
+                disabled={giftBusy}
+                onClick={() => void handleResendVerification()}
+              >
+                Renvoyer l’e-mail de vérification
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary w-full mt-2"
+                disabled={giftBusy || confirmName.trim() !== player.name}
+                onClick={() => void handleVerifyManually()}
+              >
+                Valider manuellement l’adresse e-mail
+              </button>
+            </div>
+          )}
           <div className="admin-password-reset">
             <div className="font-extrabold text-white">Mot de passe oublié</div>
             <p className="text-sm text-white/75">

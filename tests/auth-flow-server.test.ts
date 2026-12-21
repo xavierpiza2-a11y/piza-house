@@ -69,6 +69,9 @@ fs.writeFileSync(
   })
 );
 
+const sentMails: any[] = [];
+const { setMailTransportForTests } = await import('../src/server/mail');
+setMailTransportForTests({ sendMail: async (message: any) => { sentMails.push(message); } });
 const express = (await import('express')).default;
 const { apiRouter } = await import('../src/server/routes');
 const app = express();
@@ -100,7 +103,7 @@ describe('parcours auth deux étapes côté serveur', () => {
     const noName = await request('POST', '/api/auth/login', {
       email: 'nouvelle@exemple.com',
       password: 'pizza-maison',
-      intent: 'register',
+      intent: 'register', acceptedTerms: true, termsVersion: '2026-12-21',
     });
     expect(noName.status).toBe(400);
     expect((await noName.json()).code).toBe('name_required');
@@ -109,7 +112,7 @@ describe('parcours auth deux étapes côté serveur', () => {
       email: 'nouvelle@exemple.com',
       password: 'court',
       name: 'Sophie',
-      intent: 'register',
+      intent: 'register', acceptedTerms: true, termsVersion: '2026-12-21',
     });
     expect(short.status).toBe(400);
     expect((await short.json()).error).toContain('trop court');
@@ -119,16 +122,35 @@ describe('parcours auth deux étapes côté serveur', () => {
       password: 'pizza-maison',
       name: 'Sophie',
       avatar: 'avatar_dragon',
-      intent: 'register',
+      intent: 'register', acceptedTerms: true, termsVersion: '2026-12-21',
     });
-    expect(created.status).toBe(200);
+    expect(created.status).toBe(201);
     const data = await created.json();
-    expect(data.user.name).toBe('Sophie');
-    expect(data.user.avatar).toBe('avatar_rockstar');
-    expect(data.user.unlockedAvatars).toEqual(['avatar_rockstar']);
-    expect(data.user.stars).toBe(50);
-    expect(data.token).toBeTruthy();
-    expect(data.user.passwordHash).toBeUndefined();
+    expect(data.verificationRequired).toBe(true);
+    expect(data.emailSent).toBe(true);
+    expect(data.user).toBeUndefined();
+    expect(data.token).toBeUndefined();
+    expect(sentMails).toHaveLength(1);
+    expect(sentMails[0].from).toContain('nevo.pizahouse@gmail.com');
+    const verifyToken = new URL(sentMails[0].text.match(/https?:\/\/\S+/)![0]).searchParams.get('verifyEmailToken');
+    expect(verifyToken).toBeTruthy();
+    const stored = JSON.parse(fs.readFileSync(path.join(dataDir, 'users.json'), 'utf-8'));
+    const storedNew = Object.values(stored).find((u: any) => u.email === 'nouvelle@exemple.com') as any;
+    expect(storedNew.emailVerified).toBe(false);
+    expect(storedNew.avatar).toBe('avatar_rockstar');
+    expect(storedNew.stars).toBe(50);
+    expect(JSON.stringify(storedNew)).not.toContain(verifyToken);
+
+    const blocked = await request('POST', '/api/auth/login', {
+      email: 'nouvelle@exemple.com', password: 'pizza-maison', intent: 'login',
+    });
+    expect(blocked.status).toBe(403);
+    expect((await blocked.json()).code).toBe('email_verification_required');
+
+    const verified = await request('POST', '/api/auth/verify-email', { token: verifyToken });
+    expect(verified.status).toBe(200);
+    const reused = await request('POST', '/api/auth/verify-email', { token: verifyToken });
+    expect(reused.status).toBe(400);
   });
 
   test('compte créé entre-temps, mauvais mot de passe, connexion préserve le profil', async () => {
@@ -136,7 +158,7 @@ describe('parcours auth deux étapes côté serveur', () => {
       email: 'nouvelle@exemple.com',
       password: 'autre-mot-de-passe',
       name: 'Autre',
-      intent: 'register',
+      intent: 'register', acceptedTerms: true, termsVersion: '2026-12-21',
     });
     expect(race.status).toBe(409);
     expect((await race.json()).code).toBe('account_exists');
@@ -190,6 +212,7 @@ describe('parcours auth deux étapes côté serveur', () => {
     expect(data.user.badges).toEqual(expect.arrayContaining(['first_game']));
     expect(data.user.badges).not.toContain('avatar_vip'); // seuil durci : 2 avatars achetés
     expect(data.user.badges).not.toContain('stars_earned_300'); // seuil durci à 600
+    expect(data.user.emailVerified).toBe(true); // ancien compte validé automatiquement
 
     const check = await request('POST', '/api/auth/check-email', { email: legacyEmail });
     expect(await check.json()).toEqual({ exists: true, needsPasswordSetup: false });

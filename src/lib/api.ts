@@ -2,6 +2,7 @@ import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserPro
 import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
 import type { AdminPlaylistSummary } from './admin';
 import type { AppEvent, EventStatus } from './events';
+import { LEGAL_VERSION } from './legal';
 export type { AppEvent, EventStatus } from './events';
 
 export type { AdminPlaylistSummary } from './admin';
@@ -135,23 +136,36 @@ export async function checkEmailAccount(
   return { exists: !!data.exists, needsPasswordSetup: !!data.needsPasswordSetup };
 }
 
+export type LoginWithEmailResult =
+  | { verificationRequired: false; user: UserProfile }
+  | { verificationRequired: true; email: string; emailSent: boolean; message: string };
+
 export async function loginWithEmail(
   email: string,
   password: string,
   name?: string,
   avatar?: string,
-  intent?: AuthIntent
-): Promise<UserProfile> {
+  intent?: AuthIntent,
+  acceptedTerms?: boolean
+): Promise<LoginWithEmailResult> {
   const res = await apiFetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name, avatar, intent }),
+    body: JSON.stringify({ email, password, name, avatar, intent, acceptedTerms: !!acceptedTerms, termsVersion: LEGAL_VERSION }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new AuthApiError(err.error || 'Connexion échouée. Réessaie.', err.code);
   }
   const data = await res.json();
+  if (data.verificationRequired) {
+    return {
+      verificationRequired: true,
+      email: data.email || email,
+      emailSent: !!data.emailSent,
+      message: data.message || 'Vérifie ton adresse e-mail pour continuer.',
+    };
+  }
   const authUser: AuthUser = {
     uid: data.user.uid,
     email: data.user.email,
@@ -159,7 +173,41 @@ export async function loginWithEmail(
   };
   lsSet('piza_auth_token', data.token);
   setAuthCurrentUser(authUser);
-  return data.user;
+  return { verificationRequired: false, user: data.user };
+}
+
+async function authJsonAction(path: string, body: Record<string, unknown>): Promise<any> {
+  const res = await apiFetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AuthApiError(data.error || 'Action impossible pour le moment. Réessaie.', data.code);
+  return data;
+}
+
+export const resendVerificationEmail = (email: string) =>
+  authJsonAction('/auth/resend-verification', { email });
+
+export const verifyEmailToken = (token: string) =>
+  authJsonAction('/auth/verify-email', { token });
+
+export const forgotPassword = (email: string) =>
+  authJsonAction('/auth/forgot-password', { email });
+
+export const resetPasswordWithToken = (token: string, password: string) =>
+  authJsonAction('/auth/reset-password', { token, password });
+
+export async function sendContactMessage(input: { name: string; email: string; message: string; website?: string }): Promise<{ success: boolean; message: string }> {
+  const res = await apiFetch(`${API_BASE}/contact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AuthApiError(data.error || 'Message impossible à envoyer pour le moment. Réessaie.', data.code);
+  return { success: !!data.success, message: data.message || 'Message envoyé, Xavier te répondra dès que possible.' };
 }
 
 export async function logoutUser(): Promise<void> {
@@ -1584,6 +1632,20 @@ export const giftAdminUser = (
   uid: string,
   payload: { type: string; amount?: number; itemId?: string; reason: string; confirmName: string }
 ) => adminJsonAction(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/gift`, 'POST', payload);
+
+export const resendAdminVerification = (uid: string, reason: string) =>
+  adminJsonAction(
+    `${API_BASE}/admin/users/${encodeURIComponent(uid)}/resend-verification`,
+    'POST',
+    { reason }
+  );
+
+export const verifyAdminEmailManually = (uid: string, confirmName: string, reason: string) =>
+  adminJsonAction(
+    `${API_BASE}/admin/users/${encodeURIComponent(uid)}/verify-email-manually`,
+    'POST',
+    { confirmName, reason }
+  );
 
 export const resetAdminPassword = (uid: string, confirmName: string, reason: string) =>
   adminJsonAction(

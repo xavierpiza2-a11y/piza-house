@@ -25,6 +25,12 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GOOGLE_AI_API_KEY=${GOOGLE_AI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-nevo.pizahouse@gmail.com}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - MAIL_FROM_NAME=${MAIL_FROM_NAME:-Piza-House}
     volumes:
       - ./data:/app/data
     healthcheck:

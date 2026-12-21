@@ -91,10 +91,12 @@ L'entrée est unique : **« Se connecter ou s'inscrire »**.
 
 1. L'utilisateur saisit son adresse e-mail.
 2. Si le compte existe, l'application demande le mot de passe.
-3. Si l'adresse est nouvelle, elle propose la création du compte avec prénom, avatar et mot de passe.
-4. Un ancien compte sans mot de passe peut être protégé sans perdre sa progression.
+3. Si l'adresse est nouvelle, elle propose la création du compte avec prénom et mot de passe, acceptation datée des conditions d'utilisation et de la confidentialité, puis vérification de l'adresse e-mail avant la première session.
+4. Un ancien compte sans mot de passe peut être protégé sans perdre sa progression ; les comptes déjà présents sont validés automatiquement, sans e-mail de vérification.
 
-Les mots de passe sont stockés hachés. Les invités n'ont pas besoin de compte pour jouer.
+Les mots de passe sont stockés hachés. Les invités n'ont pas besoin de compte pour jouer. Après une inscription, un renvoi de vérification ou une demande de mot de passe oublié, l'application rappelle de vérifier les courriers indésirables et de marquer le message comme non-spam si besoin.
+
+Le module **« Nous contacter »**, accessible depuis l'accueil, le profil et les écrans de connexion/vérification, envoie prénom, adresse de réponse et message uniquement vers l'adresse dédiée `nevo.pizahouse@gmail.com`, avec réponse directe vers l'expéditeur. Destinataire fixe côté serveur, limites par IP et par adresse, aucun lien ni pièce jointe. Les mentions légales, conditions d'utilisation et informations de confidentialité sont accessibles depuis les mêmes écrans.
 
 ## Niveaux, badges et succès
 
@@ -257,6 +259,14 @@ Les valeurs réelles doivent rester dans le fichier `.env` local, jamais dans Gi
 | `GEMINI_API_KEY` | Clé Gemini |
 | `GOOGLE_AI_API_KEY` | Nom alternatif accepté pour la clé Gemini |
 | `GEMINI_MODEL` | Modèle Gemini effectif, défaut gemini-3.8-flash |
+| `PUBLIC_BASE_URL` | Adresse publique de l'application utilisée dans les liens e-mail, sans slash final |
+| `SMTP_HOST` | Serveur SMTP d'envoi, par exemple `smtp.gmail.com` |
+| `SMTP_PORT` | Port SMTP, par exemple `465` |
+| `SMTP_USER` | Adresse expéditrice dédiée, par exemple `nevo.pizahouse@gmail.com` |
+| `SMTP_PASS` | Mot de passe d'application Gmail dédié à Piza-House, jamais le mot de passe du compte |
+| `MAIL_FROM_NAME` | Nom affiché comme expéditeur, par exemple `Piza-House` |
+
+Les nouveaux comptes vérifient leur adresse e-mail avant la première session ; les comptes déjà présents lors de la migration sont validés automatiquement. Le mot de passe oublié et le module contact utilisent la même configuration SMTP, le contact partant toujours vers l'adresse dédiée fixe. Pour Gmail, activer la validation en deux étapes sur l'adresse dédiée, créer un mot de passe d'application propre à Piza-House, puis le déposer uniquement dans le fichier `.env` du serveur concerné (test d'abord, production ensuite) et recréer le conteneur. Ne jamais mettre ce mot de passe dans Git ou dans une discussion.
 
 Toutes les variables IA sont optionnelles si les fonctions IA ne sont pas utilisées. Sans clé disponible, les jeux restent utilisables avec les playlists et commentaires déjà stockés.
 

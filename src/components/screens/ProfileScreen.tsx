@@ -6,6 +6,8 @@ import { BadgeMedallion } from '../BadgeMedallion';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { SHOP_COSMETICS } from '../../lib/shop';
 import { Icon3D } from '../Icon3D';
+import { LegalLinks } from '../LegalModal';
+import type { LegalPage } from '../../lib/legal';
 import {
   JOKER_FALLBACK,
   JOKER_ORDER,
@@ -28,6 +30,8 @@ interface ProfileScreenProps {
   onLogout: () => void;
   onOpenShop?: () => void;
   onToggleFavoriteBadge?: (badgeId: string) => void;
+  onOpenContact: () => void;
+  onOpenLegal: (page: LegalPage) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -38,6 +42,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onLogout,
   onOpenShop,
   onToggleFavoriteBadge,
+  onOpenContact,
+  onOpenLegal,
 }) => {
   if (!profile) {
     return (
@@ -58,6 +64,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ✨ Se connecter ou s’inscrire
           </button>
         </div>
+        <LegalLinks className="profile-legal-links" onOpenContact={onOpenContact} onOpenLegal={onOpenLegal} />
       </div>
     );
   }
@@ -259,6 +266,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       >
         <Icon3D name="back" size={24} /> Se déconnecter
       </button>
+      <LegalLinks className="profile-legal-links" onOpenContact={onOpenContact} onOpenLegal={onOpenLegal} />
     </div>
   );
 };

@@ -35,6 +35,9 @@ import {
   USERS_REF,
 } from './lib/api';
 import { AuthModal } from './components/AuthModal';
+import { ContactModal } from './components/ContactModal';
+import { LegalModal } from './components/LegalModal';
+import type { LegalPage } from './lib/legal';
 import { BACKGROUND_IMAGES, backgroundImageForEvent, type BackgroundKind } from './lib/assets3d';
 import {
   AppConfig,
@@ -145,6 +148,21 @@ export const App: React.FC = () => {
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [userProfileModalOpen, setUserProfileModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [legalModal, setLegalModal] = useState<LegalPage | null>(null);
+  const [authVerifyToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get('verifyEmailToken'));
+  const [authResetToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get('resetPasswordToken'));
+
+  // Liens e-mail : ouvrir directement la modale, puis retirer le jeton
+  // de l'adresse visible pour éviter de le recopier ou le partager.
+  useEffect(() => {
+    if (!authVerifyToken && !authResetToken) return;
+    setAuthModalOpen(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('verifyEmailToken');
+    url.searchParams.delete('resetPasswordToken');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [authVerifyToken, authResetToken]);
   const [deezerModalOpen, setDeezerModalOpen] = useState(false);
   const [deezerQIndex, setDeezerQIndex] = useState(0);
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
@@ -1235,6 +1253,8 @@ export const App: React.FC = () => {
           <ProfileScreen
             profile={profile}
             onOpenLogin={handleOpenLogin}
+            onOpenContact={() => setContactModalOpen(true)}
+            onOpenLegal={(page) => setLegalModal(page)}
             onOpenEditProfile={() => setUserProfileModalOpen(true)}
             onOpenAdmin={() => {
               if (profile?.isAdmin) { setAdminReturnTab('profile'); setScreen('admin'); }
@@ -1262,6 +1282,8 @@ export const App: React.FC = () => {
               else setUserProfileModalOpen(true);
             }}
             onOpenLogin={handleOpenLogin}
+            onOpenContact={() => setContactModalOpen(true)}
+            onOpenLegal={(page) => setLegalModal(page)}
             onOpenGame={handleOpenGame}
             onJoinRoom={handleJoinRoom}
             session={session}
@@ -1365,10 +1387,29 @@ export const App: React.FC = () => {
       {/* Native Internal Auth Modal */}
       <AuthModal
         isOpen={authModalOpen}
+        initialVerifyToken={authVerifyToken}
+        initialResetToken={authResetToken}
         onClose={() => setAuthModalOpen(false)}
+        onOpenContact={() => setContactModalOpen(true)}
+        onOpenLegal={(page) => setLegalModal(page)}
         onSuccess={(updated) => {
           setProfile(updated);
         }}
+      />
+
+      <ContactModal
+        isOpen={contactModalOpen}
+        initialName={profile?.name || guest.name || ''}
+        initialEmail={profile?.email || currentUser?.email || ''}
+        onClose={() => setContactModalOpen(false)}
+        onOpenLegal={(page) => setLegalModal(page)}
+      />
+
+      <LegalModal
+        isOpen={legalModal !== null}
+        initialPage={legalModal || 'mentions'}
+        onClose={() => setLegalModal(null)}
+        onOpenContact={() => { setLegalModal(null); setContactModalOpen(true); }}
       />
 
       {/* Deezer Search Modal */}

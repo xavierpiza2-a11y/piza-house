@@ -12,6 +12,8 @@ import { TvConnectPanel } from '../TvConnectPanel';
 import type { AppEvent } from '../../lib/events';
 import { nextBadge, profileMetrics } from '../../lib/progression';
 import { BadgeMedallion } from '../BadgeMedallion';
+import { LegalLinks } from '../LegalModal';
+import type { LegalPage } from '../../lib/legal';
 
 type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
 const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
@@ -36,6 +38,8 @@ interface HomeScreenProps {
   onReconnect: () => void;
   onDismissReconnect: () => void;
   activeEvent?: AppEvent | null;
+  onOpenContact: () => void;
+  onOpenLegal: (page: LegalPage) => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -48,6 +52,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onReconnect,
   onDismissReconnect,
   activeEvent,
+  onOpenContact,
+  onOpenLegal,
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
 
@@ -264,6 +270,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Écran TV persistant : ligne réduite, dépliante si besoin */}
       <TvConnectPanel collapsible />
 
+      <LegalLinks className="home-legal-links" onOpenContact={onOpenContact} onOpenLegal={onOpenLegal} />
     </div>
   );
 };
