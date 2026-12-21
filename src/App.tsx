@@ -30,15 +30,11 @@ import {
   updateHostPresence,
   PlaylistCategoryWithCount,
   renameAdminUser,
+  getActiveEvent,
   USERS_REF,
 } from './lib/api';
 import { AuthModal } from './components/AuthModal';
-import {
-  bgGameArcadeImg,
-  bgGameBlindtestImg,
-  bgGameQuizImg,
-  bgMenuPizahouseImg,
-} from './assets/images';
+import { BACKGROUND_IMAGES, backgroundImageForEvent, type BackgroundKind } from './lib/assets3d';
 import {
   AppConfig,
   GameType,
@@ -98,6 +94,8 @@ import {
   type RoomLookup,
 } from './lib/reconnect';
 import { GameSessionBar } from './components/GameSessionBar';
+import { EventThemeLayer, applyEventDocumentTheme } from './components/EventTheme';
+import { EVENT_PREVIEW_KEY, EVENT_REFRESH_EVENT, type AppEvent } from './lib/events';
 import {
   clearGuestName,
   normalizeGuestIdentity,
@@ -152,6 +150,44 @@ export const App: React.FC = () => {
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
   const [xpToastHtml, setXpToastHtml] = useState<string>('');
   const [lastSfxId, setLastSfxId] = useState<string>('');
+  const [activeEvent, setActiveEvent] = useState<AppEvent | null>(null);
+  const [eventPreview, setEventPreview] = useState(false);
+
+  // Événement actif récupéré à l'ouverture (app installée comprise),
+  // puis revérifié régulièrement et au retour au premier plan :
+  // bascule de date sans réinstallation ni redémarrage, partie en
+  // cours intacte (seul le thème visuel suit).
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const preview = lsGet<AppEvent>(EVENT_PREVIEW_KEY);
+      if (preview && typeof preview === 'object' && preview.id) {
+        if (!cancelled) {
+          setEventPreview(true);
+          setActiveEvent(preview);
+          applyEventDocumentTheme(preview, `preview-${preview.updatedAt || 0}`);
+        }
+        return;
+      }
+      const payload = await getActiveEvent();
+      if (cancelled || !payload) return;
+      setEventPreview(false);
+      setActiveEvent(payload.event);
+      applyEventDocumentTheme(payload.event, payload.assetVersion);
+    };
+    load();
+    const interval = setInterval(load, 60000);
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const onRefresh = () => { load(); };
+    window.addEventListener(EVENT_REFRESH_EVENT, onRefresh);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener(EVENT_REFRESH_EVENT, onRefresh);
+    };
+  }, []);
 
   // Reprise après déconnexion : l'appareil mémorise sa dernière partie
   // (code/rôle/identité/horodatage, aucun secret). Le jeton hôte reste
@@ -990,7 +1026,7 @@ export const App: React.FC = () => {
   // Render content based on screen / tabs
   const renderCurrentScreen = () => {
     if (tvMode) {
-      return <PersistentTv legacyRoomCode={legacyTvRoomCode} />;
+      return <PersistentTv legacyRoomCode={legacyTvRoomCode} activeEvent={activeEvent} />;
     }
     // If inside an active game room
     if (screen === 'game' && room) {
@@ -1126,6 +1162,7 @@ export const App: React.FC = () => {
           }}
           onCreate={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          activeEvent={activeEvent}
         />
       );
     }
@@ -1226,6 +1263,7 @@ export const App: React.FC = () => {
             onReconnect={handleReconnect}
             onDismissReconnect={handleDismissReconnect}
             onOpenAdmin={profile?.isAdmin ? () => { setAdminReturnTab('home'); setScreen('admin'); } : undefined}
+            activeEvent={activeEvent}
           />
         );
     }
@@ -1239,17 +1277,15 @@ export const App: React.FC = () => {
   const showGameSessionBar = !tvMode && screen === 'game' && !!room && !!roomCode && (isGameLaunched || isPlayerLobby);
   const canActInGameSession = !!room && (['music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
 
-  let currentBgImage = bgMenuPizahouseImg;
+  let currentBgKind: BackgroundKind = 'menu';
   if (isGameLaunched && room) {
     const activeType = room.gameType || gameType;
-    if (activeType === 'blindtest') {
-      currentBgImage = bgGameBlindtestImg;
-    } else if (activeType === 'quiz' || isBingoType(activeType)) {
-      currentBgImage = bgGameQuizImg;
-    } else {
-      currentBgImage = bgGameArcadeImg;
-    }
+    if (activeType === 'blindtest') currentBgKind = 'blindtest';
+    else if (activeType === 'quiz' || isBingoType(activeType)) currentBgKind = 'quiz';
+    else currentBgKind = 'arcade';
   }
+  const currentBgImage = backgroundImageForEvent(currentBgKind, activeEvent);
+  const fallbackBgImage = BACKGROUND_IMAGES[currentBgKind];
 
   return (
     <>
@@ -1257,10 +1293,14 @@ export const App: React.FC = () => {
       <div
         className="app-bg-layer"
         style={{
-          backgroundImage: `url(${currentBgImage})`,
+          backgroundImage: `url(${currentBgImage}), url(${fallbackBgImage})`,
         }}
       />
 
+      <EventThemeLayer event={activeEvent} preview={eventPreview} onExitPreview={() => {
+        lsDel(EVENT_PREVIEW_KEY);
+        window.dispatchEvent(new CustomEvent(EVENT_REFRESH_EVENT));
+      }} />
       <Confetti trigger={confettiTrigger} />
 
       {showGameSessionBar ? (

@@ -6,20 +6,22 @@ import { GAMES, levelFor } from '../../lib/constants';
 import { dbGet } from '../../lib/api';
 import { gameBlindtestImg } from '../../assets/images';
 import { BingoTileArt } from '../BingoTileArt';
-import { GAME_IMAGES } from '../../lib/assets3d';
+import { GAME_IMAGES, gameImageForEvent, isNoelThemeActive, logoBannerImageForEvent } from '../../lib/assets3d';
 import { Icon3D } from '../Icon3D';
 import { TvConnectPanel } from '../TvConnectPanel';
+import type { AppEvent } from '../../lib/events';
 
 type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
-const GameTileArt: React.FC<{ gameType: HomeGameType; label: string }> = ({ gameType, label }) => {
-  const [failed, setFailed] = useState(false);
-  const src = GAME_IMAGES[gameType];
-  if (!src || failed) {
+const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const eventSrc = gameImageForEvent(gameType, activeEvent);
+  const src = eventSrc && failedSrc !== eventSrc ? eventSrc : GAME_IMAGES[gameType];
+  if (!src || failedSrc === src) {
     return gameType === 'blindtest'
       ? <img src={gameBlindtestImg} alt={label} />
       : <BingoTileArt mode={gameType} />;
   }
-  return <img className="game-tile-3d" src={src} alt={label} loading="eager" decoding="async" onError={() => setFailed(true)} />;
+  return <img className="game-tile-3d" src={src} alt={label} loading="eager" decoding="async" onError={() => setFailedSrc(src)} />;
 };
 
 interface HomeScreenProps {
@@ -33,6 +35,7 @@ interface HomeScreenProps {
   onDismissReconnect: () => void;
   /** Raccourci administration : fourni seulement pour l'admin connecté. */
   onOpenAdmin?: () => void;
+  activeEvent?: AppEvent | null;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -45,6 +48,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onReconnect,
   onDismissReconnect,
   onOpenAdmin,
+  activeEvent,
 }) => {
   const [activeRooms, setActiveRooms] = useState<{ code: string; room: Room }[]>([]);
 
@@ -85,6 +89,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="wrap">
+      <div className={`home-logo-banner${isNoelThemeActive(activeEvent) ? ' is-noel' : ''}`}>
+        <img src={logoBannerImageForEvent(activeEvent)} alt="Piza-House" loading="eager" decoding="async" />
+      </div>
       {/* Header */}
       <div className="app-header">
         <button type="button" className="hdr-avatar" onClick={onOpenProfile} aria-label="Ouvrir le profil">
@@ -155,8 +162,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      {/* Principaux jeux */}
-      <div className="sect-title">Principaux jeux</div>
+      {/* Nos jeux : une seule grille, les cinq jeux une seule fois */}
+      <div className="sect-title">Nos jeux</div>
       <div className="game-buttons-grid">
         <button
           type="button"
@@ -164,7 +171,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('blindtest')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="blindtest" label="Blind Test" />
+            <GameTileArt gameType="blindtest" label="Blind Test" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">Blind Test</div>
         </button>
@@ -175,27 +182,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('bingo_classique')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_classique" label="Bingo Classique" />
+            <GameTileArt gameType="bingo_classique" label="Bingo Classique" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">🎱 Bingo Classique</div>
         </button>
-      </div>
 
-      {/* Bingo */}
-      <div className="sect-title flex items-center justify-between">
-        <span>🎱 Bingo</span>
-        <span className="text-[10px] text-[#ffd700] font-black bg-[rgba(255,215,0,0.15)] py-0.5 px-2 rounded-md">
-          3 MODES
-        </span>
-      </div>
-      <div className="game-buttons-grid">
         <button
           type="button"
           className="game-btn"
           onClick={() => onOpenGame('bingo_express')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_express" label="Bingo Express" />
+            <GameTileArt gameType="bingo_express" label="Bingo Express" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">⚡ Bingo Express</div>
         </button>
@@ -206,18 +204,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('bingo_defi')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_defi" label="Bingo Défi" />
+            <GameTileArt gameType="bingo_defi" label="Bingo Défi" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">🎭 Bingo Défi</div>
         </button>
 
         <button
           type="button"
-          className="game-btn game-btn-wide"
+          className="game-btn game-btn-original"
           onClick={() => onOpenGame('bingo_original')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_original" label="Bingo Original" />
+            <GameTileArt gameType="bingo_original" label="Bingo Original" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">⭐ Bingo Original · numéros</div>
         </button>

@@ -75,6 +75,15 @@ import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
 import { categoryCounts, isCategoryVisible, isNoelCategory, pickRandomPlaylist } from '../lib/categories';
 import {
+  AppEvent,
+  areEventCategoriesOpen,
+  eventAssetVersion,
+  eventStatus,
+  isCollectionOnSale,
+  normalizeEvent,
+  resolveActiveEvent,
+} from '../lib/events';
+import {
   AdminTrackMetadata,
   buildAdminQualityIssues,
   deezerTrackIdFromUrl,
@@ -318,9 +327,20 @@ function confirmNameError(res: Response, expected: string) {
   });
 }
 
+async function activeEvent(now = Date.now()): Promise<AppEvent | null> {
+  const state = await getAdminState();
+  return resolveActiveEvent(state.events, now);
+}
+
 async function isNoelShopVisible(): Promise<boolean> {
   const state = await getAdminState();
-  return state.shopCollections.noel !== false;
+  // L'événement actif contrôle la vente ; objets possédés conservés.
+  return isCollectionOnSale(state.events, 'noel');
+}
+
+async function areNoelCategoriesOpen(): Promise<boolean> {
+  const state = await getAdminState();
+  return areEventCategoriesOpen(state.events, 'noel');
 }
 
 async function recordFinishedRoom(code: string, room: Room | null | undefined): Promise<void> {
@@ -1049,6 +1069,11 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
         return res.status(403).json({ error: 'Cette catégorie est masquée pour le moment.' });
       }
+      // Événement terminé ou catégories coupées : aucune nouvelle partie
+      // Noël, mais une partie déjà créée continue sans changement.
+      if (isNoelCategory(category) && !req.auth?.isAdmin && !(await areNoelCategoriesOpen())) {
+        return res.status(403).json({ error: "L'événement Noël n'est pas actif pour le moment." });
+      }
       const key = `${room.gameType}:${category.id}`;
       const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
       if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie pour le moment.' });
@@ -1432,6 +1457,9 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
     if (!category) return res.status(404).json({ error: 'Catégorie introuvable.' });
     if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
       return res.status(403).json({ error: 'Cette catégorie est masquée : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer.' });
+    }
+    if (isNoelCategory(category) && !req.auth?.isAdmin && !(await areNoelCategoriesOpen())) {
+      return res.status(403).json({ error: "L'événement Noël est terminé : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer." });
     }
     const key = `${existing.gameType}:${category.id}`;
     const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
@@ -2952,9 +2980,11 @@ apiRouter.get('/playlist-categories', async (req: AuthedRequest, res: Response) 
     }
     const state = await ensurePlaylistCategoriesMigrated();
     const packs = Object.values(await getAllSavedGames());
+    const noelOpen = includeHidden || (await areNoelCategoriesOpen());
     const categories = categoryCounts(
       state.categories.filter(
-        (c) => c.gameType === gameType && (includeHidden || isCategoryVisible(c))
+        (c) => c.gameType === gameType && (includeHidden || isCategoryVisible(c)) &&
+          (noelOpen || !isNoelCategory(c))
       ),
       packs
     )
@@ -3987,7 +4017,11 @@ apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res:
         },
       },
       ai: aiProviderStatus(),
-      shopCollections: { noel: { visible: adminState.shopCollections.noel !== false } },
+      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) } },
+      events: {
+        total: adminState.events.length,
+        active: resolveActiveEvent(adminState.events, now)?.name || null,
+      },
       trash: {
         users: adminState.trash.users.length,
         playlists: adminState.trash.playlists.length,
@@ -4027,6 +4061,126 @@ apiRouter.get('/admin/playlists', requireAdmin, async (_req: AuthedRequest, res:
   }
 });
 
+
+// ── Moteur d'événements ──
+// Public : événement actif seulement, récupéré à l'ouverture de l'app
+// installée (aucune réinstallation, aucun cache de données).
+apiRouter.get('/events/active', async (_req: Request, res: Response) => {
+  try {
+    const state = await getAdminState();
+    const now = Date.now();
+    const active = resolveActiveEvent(state.events, now);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      serverTime: now,
+      timezone: 'Europe/Paris',
+      assetVersion: eventAssetVersion(active),
+      event: active,
+    });
+  } catch {
+    res.status(500).json({ error: 'Événement actif indisponible.' });
+  }
+});
+
+// Manifest dynamique : nom/couleurs/icône d'onglet suivent l'événement.
+// Limite plateforme : l'icône déjà installée sur l'écran d'accueil
+// Android/iOS n'est pas garantie de changer sans réinstallation.
+apiRouter.get('/events/manifest.json', async (_req: Request, res: Response) => {
+  const active = await activeEvent();
+  const noel = active?.theme === 'noel' && active.toggles.theme;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    id: '/',
+    name: noel ? 'Piza-House 🎄' : 'Piza-House',
+    short_name: 'Piza-House',
+    description: 'Soirée jeux en famille : blind test, bingo et plus encore',
+    start_url: `/?event=${encodeURIComponent(eventAssetVersion(active))}`,
+    scope: '/',
+    display: 'standalone',
+    orientation: 'any',
+    background_color: noel ? '#071a12' : '#0d0f1d',
+    theme_color: noel ? '#7f1d1d' : '#0d0f1d',
+    icons: [
+      { src: `/icons/icon${noel ? '-noel' : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: `/icons/icon${noel ? '-noel' : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+      { src: `/icons/apple-touch-icon${noel ? '-noel' : ''}.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '180x180', type: 'image/png' },
+    ],
+  });
+});
+
+function adminEventsPayload(events: AppEvent[], now = Date.now()) {
+  const active = resolveActiveEvent(events, now);
+  return {
+    serverTime: now,
+    timezone: 'Europe/Paris',
+    activeId: active?.id || null,
+    events: events.map((event) => ({ ...event, status: eventStatus(event, active?.id || null, now) })),
+  };
+}
+
+apiRouter.get('/admin/events', requireAdmin, async (_req: AuthedRequest, res: Response) => {
+  const state = await getAdminState();
+  res.json(adminEventsPayload(state.events));
+});
+
+apiRouter.post('/admin/events', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const now = Date.now();
+  const event = normalizeEvent({ ...req.body, createdAt: now, updatedAt: now }, now);
+  if (!event) return res.status(400).json({ error: 'Nom d’événement requis.' });
+  if (event.startsAt !== null && event.endsAt !== null && event.endsAt <= event.startsAt) {
+    return res.status(400).json({ error: 'La date de fin doit être après la date de début.' });
+  }
+  const result = await mutateAdminState((state) => {
+    if (state.events.some((e) => e.id === event.id)) return 'exists' as const;
+    state.events.push(event);
+    return 'created' as const;
+  });
+  if (result === 'exists') return res.status(409).json({ error: 'Un événement avec cet identifiant existe déjà.' });
+  const state = await getAdminState();
+  res.status(201).json(adminEventsPayload(state.events));
+});
+
+apiRouter.put('/admin/events/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const id = getParam(req.params.id);
+  const now = Date.now();
+  let updated: AppEvent | null = null;
+  const result = await mutateAdminState((state) => {
+    const index = state.events.findIndex((e) => e.id === id);
+    if (index < 0) return 'missing' as const;
+    const merged = normalizeEvent(
+      { ...state.events[index], ...req.body, id, createdAt: state.events[index].createdAt, updatedAt: now },
+      now
+    );
+    if (!merged) return 'invalid' as const;
+    if (merged.startsAt !== null && merged.endsAt !== null && merged.endsAt <= merged.startsAt) {
+      return 'dates' as const;
+    }
+    state.events[index] = merged;
+    updated = merged;
+    if (merged.collectionSlug === 'noel') state.shopCollections.noel = merged.toggles.shop;
+    return 'ok' as const;
+  });
+  if (result === 'missing') return res.status(404).json({ error: 'Événement introuvable.' });
+  if (result === 'dates') return res.status(400).json({ error: 'La date de fin doit être après la date de début.' });
+  if (result !== 'ok' || !updated) return res.status(400).json({ error: 'Événement invalide.' });
+  const state = await getAdminState();
+  res.json(adminEventsPayload(state.events));
+});
+
+apiRouter.delete('/admin/events/:id', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  const id = getParam(req.params.id);
+  const stateBefore = await getAdminState();
+  const event = stateBefore.events.find((e) => e.id === id);
+  if (!event) return res.status(404).json({ error: 'Événement introuvable.' });
+  if (!confirmNameMatches(req, event.name)) return confirmNameError(res, event.name);
+  await mutateAdminState((state) => {
+    state.events = state.events.filter((e) => e.id !== id);
+    return true;
+  });
+  const state = await getAdminState();
+  res.json(adminEventsPayload(state.events));
+});
+
 // État public de la collection boutique Noël : la boutique masque les
 // articles non possédés quand elle est masquée. Aucune donnée sensible.
 apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
@@ -4045,9 +4199,14 @@ apiRouter.put('/admin/shop-collections/noel', requireAdmin, async (req: AuthedRe
     const visible = req.body.visible;
     await mutateAdminState((state) => {
       state.shopCollections.noel = visible;
+      const noel = state.events.find((e) => e.collectionSlug === 'noel');
+      if (noel) {
+        noel.toggles.shop = visible;
+        noel.updatedAt = Date.now();
+      }
       return true;
     });
-    res.json({ collections: { noel: { visible } } });
+    res.json({ collections: { noel: { visible: await isNoelShopVisible() } } });
   } catch {
     res.status(500).json({ error: 'Modification impossible pour le moment.' });
   }

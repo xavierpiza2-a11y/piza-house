@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { GameType, UserProfile } from '../../types';
 import { GAMES } from '../../lib/constants';
 import { claimTvPairing } from '../../lib/api';
-import { GAME_IMAGES } from '../../lib/assets3d';
+import { GAME_IMAGES, gameImageForEvent } from '../../lib/assets3d';
+import type { AppEvent } from '../../lib/events';
 import { gameBlindtestImg } from '../../assets/images';
 import { BingoTileArt } from '../BingoTileArt';
 import { Icon3D } from '../Icon3D';
@@ -12,15 +13,16 @@ import { PlayerTitle } from '../Cosmetics';
 
 export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
 
-const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string }> = ({ gameType, label }) => {
-  const [failed, setFailed] = useState(false);
-  const src = GAME_IMAGES[gameType];
-  if (!src || failed) {
+const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const eventSrc = gameImageForEvent(gameType, activeEvent);
+  const src = eventSrc && failedSrc !== eventSrc ? eventSrc : GAME_IMAGES[gameType];
+  if (!src || failedSrc === src) {
     return gameType === 'blindtest'
       ? <img src={gameBlindtestImg} alt={label} />
       : <BingoTileArt mode={gameType} />;
   }
-  return <img src={src} alt={label} loading="eager" decoding="async" onError={() => setFailed(true)} />;
+  return <img src={src} alt={label} loading="eager" decoding="async" onError={() => setFailedSrc(src)} />;
 };
 
 interface JoinRoomPanelProps {
@@ -128,6 +130,7 @@ interface GameEntryScreenProps {
   onBack: () => void;
   onCreate: () => void;
   onJoinRoom: (name: string, code: string) => void;
+  activeEvent?: AppEvent | null;
 }
 
 /**
@@ -141,6 +144,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
   onBack,
   onCreate,
   onJoinRoom,
+  activeEvent,
 }) => {
   const [mode, setMode] = useState<'choice' | 'join'>('choice');
   const entryGame = gameType as EntryGameType;
@@ -160,8 +164,8 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
         <h2>{game.emoji} {game.name}</h2>
       </div>
 
-      <div className="game-entry-hero">
-        <GameEntryArt gameType={entryGame} label={game.name} />
+      <div className={`game-entry-hero${entryGame === 'bingo_original' ? ' game-entry-hero-original' : ''}`}>
+        <GameEntryArt gameType={entryGame} label={game.name} activeEvent={activeEvent} />
       </div>
 
       {mode === 'choice' ? (

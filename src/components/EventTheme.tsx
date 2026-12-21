@@ -1,0 +1,93 @@
+import React, { useEffect, useMemo } from 'react';
+import { AppEvent, eventThemeMeta } from '../lib/events';
+import { isNoelThemeActive } from '../lib/assets3d';
+
+/**
+ * Thème événementiel appliqué à l'ouverture de l'app installée :
+ * fond/couleurs CSS, neige légère, logo événementiel et favicon
+ * dynamique. Respecte prefers-reduced-motion.
+ */
+export function applyEventDocumentTheme(event: AppEvent | null, assetVersion: string) {
+  const root = document.documentElement;
+  const themed = !!event && event.toggles.theme;
+  if (themed && event) {
+    root.dataset.event = event.theme;
+    root.dataset.eventId = event.id;
+  } else {
+    delete root.dataset.event;
+    delete root.dataset.eventId;
+  }
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = themed && event?.theme === 'noel' ? '#7f1d1d' : '#0d0f1d';
+  const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (manifest) manifest.href = `/api/events/manifest.json?v=${encodeURIComponent(assetVersion)}`;
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (icon) {
+    icon.type = 'image/png';
+    icon.href = isNoelThemeActive(event)
+      ? `/icons/icon-noel-192.png?v=${encodeURIComponent(assetVersion)}`
+      : '/icons/icon-192.png';
+  }
+  const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+  if (appleIcon) {
+    appleIcon.href = isNoelThemeActive(event)
+      ? `/icons/apple-touch-icon-noel.png?v=${encodeURIComponent(assetVersion)}`
+      : '/icons/apple-touch-icon.png';
+  }
+  document.title = themed && event ? `${eventThemeMeta(event.theme).emoji} Piza-House · ${event.name}` : 'Piza-House';
+}
+
+export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boolean; onExitPreview?: () => void }> = ({ event, preview = false, onExitPreview }) => {
+  const themed = !!event && event.toggles.theme;
+  const animated = themed && event.toggles.animation;
+  const flakes = useMemo(
+    () => Array.from({ length: 42 }, (_, i) => ({
+      left: (i * 37.7) % 100,
+      size: 3 + ((i * 13) % 6),
+      delay: -((i * 1.37) % 14),
+      duration: 9 + ((i * 7) % 9),
+      opacity: 0.35 + ((i * 11) % 50) / 100,
+    })),
+    []
+  );
+  useEffect(() => {
+    document.body.classList.toggle('event-themed', themed);
+    return () => document.body.classList.remove('event-themed');
+  }, [themed]);
+  if (!themed || !event) {
+    return preview ? (
+      <div className="event-preview-banner" role="status">
+        <span>👁️ Aperçu local sur cet appareil — ce n’est pas l’événement réel.</span>
+        <button type="button" onClick={onExitPreview}>Quitter l’aperçu</button>
+      </div>
+    ) : null;
+  }
+  return (
+    <>
+      <div className={`event-theme-overlay event-theme-${event.theme}`} aria-hidden="true" />
+      {animated && event.theme === 'noel' && (
+        <div className="event-snow" aria-hidden="true">
+          {flakes.map((flake, i) => (
+            <span
+              key={i}
+              style={{
+                left: `${flake.left}%`,
+                width: flake.size,
+                height: flake.size,
+                opacity: flake.opacity,
+                animationDelay: `${flake.delay}s`,
+                animationDuration: `${flake.duration}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {preview && (
+        <div className="event-preview-banner" role="status">
+          <span>👁️ Aperçu local sur cet appareil — ce n’est pas l’événement réel.</span>
+          <button type="button" onClick={onExitPreview}>Quitter l’aperçu</button>
+        </div>
+      )}
+    </>
+  );
+};

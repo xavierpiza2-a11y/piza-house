@@ -56,6 +56,21 @@ import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
 import gameBingoExpress from '../assets/images/3d/game-bingo-express.webp';
 import gameBingoDefi from '../assets/images/3d/game-bingo-defi.webp';
 import gameBingoOriginal from '../assets/images/3d/game-bingo-original.webp';
+import logoPizaHouse from '../assets/images/3d/logo-piza-house.webp';
+import logoPizaHouseNoel from '../assets/images/3d/logo-piza-house-noel.webp';
+import logoPizaHouseBanner from '../assets/images/3d/logo-piza-house-banner.webp';
+import logoPizaHouseNoelBanner from '../assets/images/3d/logo-piza-house-noel-banner.webp';
+import gameBlindtestNoel from '../assets/images/3d/game-blindtest-noel.webp';
+import gameBingoClassiqueNoel from '../assets/images/3d/game-bingo-classique-noel.webp';
+import gameBingoExpressNoel from '../assets/images/3d/game-bingo-express-noel.webp';
+import gameBingoDefiNoel from '../assets/images/3d/game-bingo-defi-noel.webp';
+import gameBingoOriginalNoel from '../assets/images/3d/game-bingo-original-noel.webp';
+import { bgGameArcadeImg as bgGameArcade, bgGameBlindtestImg as bgGameBlindtest, bgGameQuizImg as bgGameQuiz, bgMenuPizahouseImg as bgMenuPizahouse } from '../assets/images';
+import bgMenuPizahouseNoel from '../assets/images/3d/bg-menu-pizahouse-noel.webp';
+import bgGameBlindtestNoel from '../assets/images/3d/bg-game-blindtest-noel.webp';
+import bgGameQuizNoel from '../assets/images/3d/bg-game-quiz-noel.webp';
+import bgGameArcadeNoel from '../assets/images/3d/bg-game-arcade-noel.webp';
+import type { AppEvent } from './events';
 
 import victoryPizza from '../assets/images/3d/victory-pizza.webp';
 import iconHome from '../assets/images/3d/icon-home.webp';
@@ -82,6 +97,12 @@ import victoryStars from '../assets/images/3d/victory-stars.webp';
 import victoryNeon from '../assets/images/3d/victory-neon.webp';
 import victoryNoel from '../assets/images/3d/victory-noel.webp';
 
+/** Logo permanent et variante événementielle Noël validés par Xavier. */
+export const LOGO_IMAGES = {
+  normal: logoPizaHouse,
+  noel: logoPizaHouseNoel,
+} as const;
+
 /** Visuels 3D des tuiles de jeux de l'accueil. */
 export const GAME_IMAGES: Record<string, string> = {
   blindtest: gameBlindtest,
@@ -90,6 +111,54 @@ export const GAME_IMAGES: Record<string, string> = {
   bingo_defi: gameBingoDefi,
   bingo_original: gameBingoOriginal,
 };
+
+/** Pastilles de jeux adaptées à l'événement Noël. */
+export const GAME_IMAGES_NOEL: Record<string, string> = {
+  blindtest: gameBlindtestNoel,
+  bingo_classique: gameBingoClassiqueNoel,
+  bingo_express: gameBingoExpressNoel,
+  bingo_defi: gameBingoDefiNoel,
+  bingo_original: gameBingoOriginalNoel,
+};
+
+export function isNoelThemeActive(event?: AppEvent | null): boolean {
+  return !!event && event.theme === 'noel' && event.toggles.theme;
+}
+
+export function logoImageForEvent(event?: AppEvent | null): string {
+  return isNoelThemeActive(event) ? LOGO_IMAGES.noel : LOGO_IMAGES.normal;
+}
+
+/** Bandeau accueil pleine largeur : fond harmonisé, P/casque/nom entiers. */
+export const LOGO_BANNER_IMAGES = {
+  normal: logoPizaHouseBanner,
+  noel: logoPizaHouseNoelBanner,
+} as const;
+
+export function logoBannerImageForEvent(event?: AppEvent | null): string {
+  return isNoelThemeActive(event) ? LOGO_BANNER_IMAGES.noel : LOGO_BANNER_IMAGES.normal;
+}
+
+export type BackgroundKind = 'menu' | 'blindtest' | 'quiz' | 'arcade';
+export const BACKGROUND_IMAGES: Record<BackgroundKind, string> = {
+  menu: bgMenuPizahouse,
+  blindtest: bgGameBlindtest,
+  quiz: bgGameQuiz,
+  arcade: bgGameArcade,
+};
+export const BACKGROUND_IMAGES_NOEL: Record<BackgroundKind, string> = {
+  menu: bgMenuPizahouseNoel,
+  blindtest: bgGameBlindtestNoel,
+  quiz: bgGameQuizNoel,
+  arcade: bgGameArcadeNoel,
+};
+export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent | null): string {
+  return (isNoelThemeActive(event) ? BACKGROUND_IMAGES_NOEL[kind] : undefined) || BACKGROUND_IMAGES[kind];
+}
+
+export function gameImageForEvent(gameType: string, event?: AppEvent | null): string | undefined {
+  return (isNoelThemeActive(event) ? GAME_IMAGES_NOEL[gameType] : undefined) || GAME_IMAGES[gameType];
+}
 
 export const STAMP_IMAGES: Record<string, string> = {
   stamp_pizza: stampPizza,

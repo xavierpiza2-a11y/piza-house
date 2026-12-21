@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import type { AdminGameHistoryEntry } from '../lib/admin';
+import { AppEvent, defaultNoelEvent, normalizeEvents } from '../lib/events';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -472,13 +473,15 @@ export interface AdminJournalEntry {
 
 export interface AdminState {
   shopCollections: { noel: boolean };
+  /** Moteur d'événements : Noël branché par défaut sur l'existant. */
+  events: AppEvent[];
   trash: { users: TrashedUser[]; playlists: TrashedPlaylist[] };
   history: AdminGameHistoryEntry[];
   journal: AdminJournalEntry[];
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, trash: { users: [], playlists: [] }, history: [], journal: [] };
+  return { shopCollections: { noel: true }, events: [defaultNoelEvent()], trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -486,6 +489,13 @@ function normalizeAdminState(raw: any): AdminState {
   if (raw && typeof raw === 'object') {
     if (raw.shopCollections && typeof raw.shopCollections.noel === 'boolean') {
       state.shopCollections.noel = raw.shopCollections.noel;
+    }
+    if (Array.isArray(raw.events)) {
+      state.events = normalizeEvents(raw.events);
+    } else {
+      // Migration : l'ancien interrupteur boutique Noël devient
+      // l'événement Noël par défaut (dates décembre → début janvier).
+      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel)];
     }
     if (Array.isArray(raw.trash?.users)) {
       state.trash.users = raw.trash.users.filter(

@@ -1,6 +1,8 @@
 import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
 import type { AdminPlaylistSummary } from './admin';
+import type { AppEvent, EventStatus } from './events';
+export type { AppEvent, EventStatus } from './events';
 
 export type { AdminPlaylistSummary } from './admin';
 
@@ -1259,6 +1261,7 @@ export interface AdminDashboard {
   };
   ai: Record<'claude' | 'gemini', { configured: boolean; model: string }>;
   shopCollections: { noel: { visible: boolean } };
+  events?: { total: number; active: string | null };
   trash: { users: number; playlists: number; expiringWithin7Days: number };
   backup: { detected: boolean; at: number | null };
   health: { status: string; checkedAt: number; uptimeSec: number; dataReadable: boolean };
@@ -1327,6 +1330,57 @@ export async function setNoelShopVisible(
   const err = await res.json().catch(() => ({}));
   return { ok: false, error: err.error };
 }
+
+
+export interface ActiveEventPayload {
+  serverTime: number;
+  timezone: string;
+  assetVersion: string;
+  event: AppEvent | null;
+}
+
+export async function getActiveEvent(): Promise<ActiveEventPayload | null> {
+  try {
+    const res = await fetch(`${API_BASE}/events/active`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    return (await res.json()) as ActiveEventPayload;
+  } catch {
+    return null;
+  }
+}
+
+export interface AdminEventsPayload {
+  serverTime: number;
+  timezone: string;
+  activeId: string | null;
+  events: (AppEvent & { status: EventStatus })[];
+}
+
+export async function getAdminEvents(): Promise<AdminEventsPayload | null> {
+  const res = await apiFetch(`${API_BASE}/admin/events`);
+  return res.ok ? ((await res.json()) as AdminEventsPayload) : null;
+}
+
+async function adminEventAction(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<{ ok: boolean; error?: string; data?: AdminEventsPayload }> {
+  const res = await apiFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, data } : { ok: false, error: data.error };
+}
+
+export const createAdminEvent = (event: Partial<AppEvent>) =>
+  adminEventAction(`${API_BASE}/admin/events`, 'POST', event);
+export const updateAdminEvent = (id: string, event: Partial<AppEvent>) =>
+  adminEventAction(`${API_BASE}/admin/events/${encodeURIComponent(id)}`, 'PUT', event);
+export const deleteAdminEvent = (id: string, confirmName: string) =>
+  adminEventAction(`${API_BASE}/admin/events/${encodeURIComponent(id)}`, 'DELETE', { confirmName });
 
 export interface AdminTrash {
   retentionDays: number;

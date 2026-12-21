@@ -111,6 +111,16 @@ Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde cha
 
 Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés côté serveur.
 
+## Événements saisonniers
+
+L'onglet admin **Événements** programme des thèmes réutilisables (Noël en premier, puis Halloween, Pâques, été, anniversaire) avec dates de début/fin en Europe/Paris, activation manuelle prioritaire, priorité en cas de chevauchement et interrupteurs thème, animation, boutique et catégories de playlists.
+
+À l'ouverture de l'application déjà installée, le client récupère l'événement actif : fond, couleurs, logo dans l'application, icônes décorées, animation légère (respect de `prefers-reduced-motion`), favicon et manifest dynamique changent sans réinstallation. Limite plateforme : l'icône déjà installée sur l'écran d'accueil Android/iOS n'est pas garantie de changer sans réinstallation.
+
+Le logo permanent est un grand P rouge arrondi portant un casque audio, avec une petite part de pizza discrète. Pendant l'événement Noël, le logo, les pastilles des cinq jeux et les quatre fonds d'écran basculent dans leur version Noël, puis reviennent à la version normale dès la désactivation. L'accueil présente les cinq jeux dans une seule grille « Nos jeux », sans catégories ni doublon.
+
+L'événement contrôle uniquement la vente et l'affichage des catégories. Les avatars, cadres, tampons, titres et effets déjà achetés restent conservés, équipables et visibles après la fin de l'événement. Une partie déjà créée continue sans changement de règles pendant une bascule.
+
 ## Studio IA et commentaires
 
 Le Studio IA permet à l'administrateur de régler, par jeu :

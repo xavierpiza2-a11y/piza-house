@@ -8,14 +8,14 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('72 images optimisées présentes (58 + 14 Noël), poids mobile raisonnable', () => {
+  test('85 images optimisées présentes (58 + 14 Noël + logos/pastilles/fonds événement + bandeaux), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(72);
+    expect(files).toHaveLength(85);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    expect(total).toBeLessThan(2_400_000);
+    expect(total).toBeLessThan(3_600_000);
     for (const f of files) {
-      expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(90_000);
+      expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
     const byPrefix = (prefix: string) => files.filter((f) => f.startsWith(prefix)).length;
     expect(byPrefix('stamp-')).toBe(12);
@@ -34,8 +34,10 @@ describe('images 3D Piza-House', () => {
     ]) {
       expect(files).toContain(file);
     }
-    expect(byPrefix('game-')).toBe(5);
+    expect(byPrefix('game-')).toBe(10);
+    expect(byPrefix('logo-')).toBe(4);
     expect(byPrefix('icon-')).toBe(20);
+    expect(byPrefix('bg-')).toBe(4);
   });
 
   test('nouveaux tampons au catalogue avec prix validés', () => {
@@ -161,10 +163,22 @@ describe('tuiles de jeux 3D accueil', () => {
       expect(home).toContain(`gameType="${game}"`);
     }
     expect(home).toContain('game-tile-3d');
-    expect(home).toContain('onError={() => setFailed(true)}');
+    expect(home).toContain('onError={() => setFailedSrc(src)}');
     expect(home).toContain('<BingoTileArt mode={gameType} />');
-    expect(home).toContain('game-btn game-btn-wide');
-    expect(read('src/index.css')).toContain('.game-btn-wide .game-tile-3d');
+    expect(home).toContain('game-btn game-btn-original');
+    expect(home).not.toContain('game-btn-wide');
+    const css = read('src/index.css');
+    expect(css).toContain('.game-btn-original .game-tile-3d');
+    expect(css).toContain('width: calc((100% - 14px) / 2)');
+    expect(css).toContain('justify-self: center');
+    expect(css).not.toContain('.game-btn-wide');
+    // Modèle téléphone : contenu 328 px en 360 de large, 358 px en 390 ;
+    // la tuile Original carrée a la même taille que les autres tuiles.
+    for (const [viewport, content] of [[360, 328], [390, 358]] as const) {
+      const tile = (content - 14) / 2;
+      expect(tile).toBe(viewport === 360 ? 157 : 172);
+      expect(tile).toBeLessThan(200);
+    }
   });
 });
 

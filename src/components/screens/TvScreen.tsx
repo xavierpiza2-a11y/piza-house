@@ -7,6 +7,8 @@ import { missingOne, originalDrawIntervalSec, originalStageLabel, recentDrawnNum
 import { GameRules } from '../GameRules';
 import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
+import type { AppEvent } from '../../lib/events';
+import { logoImageForEvent } from '../../lib/assets3d';
 
 /**
  * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
@@ -39,6 +41,7 @@ export interface TvScreenProps {
   waiting?: boolean | React.ReactNode;
   pairingContent?: React.ReactNode;
   listenContent?: React.ReactNode;
+  activeEvent?: AppEvent | null;
 }
 
 const ANNOUNCE: Record<string, string> = {
@@ -56,7 +59,7 @@ const TvAvatar: React.FC<{ player: Player; className?: string }> = ({ player, cl
   </span>
 );
 
-export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pairingContent, listenContent }) => {
+export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pairingContent, listenContent, activeEvent }) => {
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
   const sorted = [...players].sort(
@@ -536,7 +539,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
           <span className="tvs-footer-status" role="status">{footerStatus}</span>
           <span className="tvs-footer-listen">{listenContent || null}</span>
           <span className="tvs-footer-brand">
-            📺 Piza-House · {players.length} joueur{players.length > 1 ? 's' : ''}
+            <img src={logoImageForEvent(activeEvent)} alt="" aria-hidden="true" />
+            Piza-House · {players.length} joueur{players.length > 1 ? 's' : ''}
             {phase === 'music' && !isOriginal ? ` · ${playedCount}/${players.length} ont joué` : ''}
           </span>
         </footer>

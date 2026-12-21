@@ -12,6 +12,8 @@ import { TvScreen } from './screens/TvScreen';
 import { HostAudioPlayer } from './HostAudioPlayer';
 import { OriginalNumberVoice } from './OriginalNumberVoice';
 import { TvListenPill } from './TvListenPill';
+import type { AppEvent } from '../lib/events';
+import { logoImageForEvent } from '../lib/assets3d';
 
 const TOKEN_KEY = 'piza_tv_token';
 const AUTO_DISABLED_KEY = 'piza_tv_auto_pair_disabled';
@@ -28,7 +30,7 @@ interface Pairing {
  * télé, elle suit automatiquement l'appareil hôte auquel elle est appairée,
  * quel que soit le jeu ou la partie. Ancien lien ?tv=CODE encore accepté.
  */
-export const PersistentTv: React.FC<{ legacyRoomCode?: string | null }> = ({ legacyRoomCode }) => {
+export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEvent?: AppEvent | null }> = ({ legacyRoomCode, activeEvent }) => {
   const [token, setToken] = useState<string | null>(() => {
     try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
   });
@@ -235,7 +237,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null }> = ({ leg
     return (
       <>
         {audio}
-        <TvScreen room={room} roomCode={roomCode} />
+        <TvScreen room={room} roomCode={roomCode} activeEvent={activeEvent} />
         {listenButton}
       </>
     );
@@ -245,7 +247,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null }> = ({ leg
     return (
       <div className="persistent-tv-shell">
         <div className="persistent-tv-card">
-          <div className="persistent-tv-brand">🍕 Piza-House</div>
+          <div className="persistent-tv-brand"><img src={logoImageForEvent(activeEvent)} alt="Piza-House" /></div>
           <h1>Connecter cet écran TV</h1>
           <p>
             Depuis ton téléphone, ouvre Piza-House et scanne ce QR code avec le scanner de l’accueil.
@@ -268,7 +270,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null }> = ({ leg
   return (
     <div className="persistent-tv-shell">
       <div className="persistent-tv-card">
-        <div className="persistent-tv-brand">🍕 Piza-House</div>
+        <div className="persistent-tv-brand"><img src={logoImageForEvent(activeEvent)} alt="Piza-House" /></div>
         <h1>Écran TV prêt</h1>
         <p>En attente du prochain jeu… Lance une partie depuis ton téléphone, elle s’affichera ici automatiquement.</p>
         {status && <p className="persistent-tv-status" role="status">{status}</p>}

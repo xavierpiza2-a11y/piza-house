@@ -66,7 +66,7 @@ describe('écran TV persistant et QR codes', () => {
   test('lecteur musique monté sur la TV sans gros bouton d’écoute, sans signal hôte', () => {
     const app = read('src/App.tsx');
     expect(app).toContain('isMJ && !tvMode');
-    expect(app).toContain('<PersistentTv legacyRoomCode={legacyTvRoomCode} />');
+    expect(app).toContain('<PersistentTv legacyRoomCode={legacyTvRoomCode} activeEvent={activeEvent} />');
     const persistentTv = read('src/components/PersistentTv.tsx');
     expect(persistentTv).toContain('<HostAudioPlayer');
     expect(persistentTv).toContain('tvMode');

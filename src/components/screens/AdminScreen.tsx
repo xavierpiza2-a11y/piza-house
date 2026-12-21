@@ -32,6 +32,7 @@ import { AiStudioPanel } from '../AiStudioPanel';
 import { AdminPlaylistsPanel } from '../AdminPlaylistsPanel';
 import { AdminHistoryPanel } from '../AdminHistoryPanel';
 import { AdminTvPanel } from '../AdminTvPanel';
+import { AdminEventsPanel } from '../AdminEventsPanel';
 import { Icon3D } from '../Icon3D';
 
 interface AdminScreenProps {
@@ -40,7 +41,7 @@ interface AdminScreenProps {
   onEditPlayer: (player: UserProfile) => void;
 }
 
-type AdminTab = 'dashboard' | 'rooms' | 'profiles' | 'playlists' | 'shop' | 'history' | 'tv' | 'trash' | 'config';
+type AdminTab = 'dashboard' | 'events' | 'rooms' | 'profiles' | 'playlists' | 'shop' | 'history' | 'tv' | 'trash' | 'config';
 
 const fmtDateTime = (at: number | null | undefined) =>
   at
@@ -241,6 +242,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
 
   const tabs: { id: AdminTab; label: React.ReactNode }[] = [
     { id: 'dashboard', label: '📊 Tableau de bord' },
+    { id: 'events', label: '🎉 Événements' },
     { id: 'rooms', label: '🗂️ Salles' },
     {
       id: 'profiles',
@@ -323,7 +325,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
       </div>
 
       <div className="admin-content">
-        {loading && tab !== 'playlists' && tab !== 'history' && tab !== 'tv' ? (
+        {loading && tab !== 'events' && tab !== 'playlists' && tab !== 'history' && tab !== 'tv' ? (
           <div className="spin-load"><span className="spin-icon">⏳</span></div>
         ) : tab === 'dashboard' ? (
           dashboard ? (
@@ -416,6 +418,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               <div><button type="button" className="btn btn-secondary btn-sm mt-3" onClick={loadTabContent}>Réessayer</button></div>
             </div>
           )
+        ) : tab === 'events' ? (
+          <AdminEventsPanel />
         ) : tab === 'rooms' ? (
           <div className="admin-section">
             <div className="admin-section-title">Salles ({rooms.length})</div>

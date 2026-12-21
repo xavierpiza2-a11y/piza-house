@@ -491,15 +491,20 @@ button {
   transform: scale(1.06);
   filter: brightness(1.08);
 }
-/* Bingo Original : tuile large sur les 2 colonnes (3e tuile de la section) */
-.game-btn-wide {
-  grid-column: span 2;
+/* Bingo Original : cadre carré adapté à l'image, même taille que les
+   autres tuiles et centré sur les 2 colonnes. L'image carrée remplit
+   le cadre bord à bord, sans côtés flous ni recadrage. */
+.game-btn-original {
+  grid-column: 1 / -1;
+  width: calc((100% - 14px) / 2);
+  justify-self: center;
 }
-.game-btn-wide .game-btn-img-box {
-  aspect-ratio: 2.05 / 1;
+.game-btn-original .game-btn-img-box {
+  aspect-ratio: 1 / 1;
 }
-.game-btn-wide .game-tile-3d {
-  object-position: center 42%;
+.game-btn-original .game-tile-3d {
+  object-fit: cover;
+  object-position: center;
 }
 
 /* ═══════════════════════════════════════════
@@ -2387,22 +2392,22 @@ textarea.inp {
   margin-top: 2px;
 }
 .admin-tabs {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   background: var(--bg2);
   flex-shrink: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.admin-tabs::-webkit-scrollbar { display: none; }
 .admin-tab {
-  padding: 12px 16px;
+  min-height: 46px;
+  padding: 10px 6px;
   font-size: 13px;
+  line-height: 1.2;
   font-weight: 800;
   font-family: inherit;
   background: none;
   border: 0;
   color: var(--txt2);
-  white-space: nowrap;
+  white-space: normal;
   border-bottom: 3px solid transparent;
   cursor: pointer;
 }
@@ -4544,7 +4549,8 @@ textarea.inp {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .tvs-footer-listen { display: flex; align-items: center; justify-content: center; }
-.tvs-footer-brand { min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255,255,255,.72); }
+.tvs-footer-brand { min-width: 0; display: inline-flex; align-items: center; justify-content: flex-end; gap: calc(var(--u) * .45); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255,255,255,.72); }
+.tvs-footer-brand img { width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); border-radius: 22%; object-fit: cover; flex-shrink: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .tvs-stage *, .tvs-stage *::before, .tvs-stage *::after { animation: none !important; transition: none !important; }
@@ -4590,6 +4596,18 @@ textarea.inp {
   object-fit: cover;
   object-position: center 42%;
   display: block;
+}
+/* Entrée Bingo Original : même cadre carré que l'image, centré. */
+.game-entry-hero-original {
+  width: min(210px, 56vw);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  margin-inline: auto;
+}
+.game-entry-hero-original img,
+.game-entry-hero-original .bingo-tile-art {
+  object-fit: cover;
+  object-position: center;
 }
 .game-entry-intro {
   margin: 0 2px 14px;
@@ -4929,3 +4947,135 @@ textarea.inp {
 .tvs-announce-line, .tvs-suspense-line { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * .5); flex-wrap: wrap; }
 .profile-halo-name { display: inline-flex; align-items: center; gap: 7px; }
 .profile-halo-dot { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(255,255,255,.35), 0 0 8px rgba(255,255,255,.25); }
+
+/* ═══════════════════════════════════════════
+   MOTEUR D'ÉVÉNEMENTS — thèmes saisonniers
+   Appliqué à l'ouverture, sans réinstallation.
+═══════════════════════════════════════════ */
+:root[data-event="noel"] {
+  --bg: #14532d;
+  --bg2: #071a12;
+  --dark: #071a12;
+  --darkcard: rgba(7, 26, 18, 0.82);
+  --gold: #facc15;
+  --event-accent: #dc2626;
+  --event-accent-2: #16a34a;
+}
+:root[data-event="halloween"] { --bg: #3b0764; --bg2: #17082b; --dark: #17082b; --event-accent: #f97316; --event-accent-2: #a855f7; }
+:root[data-event="paques"] { --bg: #365314; --bg2: #16240d; --dark: #16240d; --event-accent: #f9a8d4; --event-accent-2: #a3e635; }
+:root[data-event="ete"] { --bg: #075985; --bg2: #082f49; --dark: #082f49; --event-accent: #facc15; --event-accent-2: #38bdf8; }
+:root[data-event="anniversaire"] { --bg: #831843; --bg2: #2b0a1a; --dark: #2b0a1a; --event-accent: #f472b6; --event-accent-2: #facc15; }
+:root[data-event="generique"] { --event-accent: #f472b6; --event-accent-2: #38bdf8; }
+
+.event-theme-overlay {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+}
+.event-theme-noel {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(220,38,38,.34), transparent 34%),
+    radial-gradient(circle at 85% 8%, rgba(250,204,21,.25), transparent 30%),
+    radial-gradient(circle at 50% 110%, rgba(22,163,74,.38), transparent 46%),
+    linear-gradient(180deg, rgba(7,26,18,.28), rgba(7,26,18,.72));
+}
+.event-theme-halloween { background: radial-gradient(circle at 80% 0%, rgba(249,115,22,.35), transparent 36%), linear-gradient(180deg, rgba(23,8,43,.25), rgba(23,8,43,.78)); }
+.event-theme-paques { background: radial-gradient(circle at 15% 0%, rgba(249,168,212,.3), transparent 36%), linear-gradient(180deg, rgba(22,36,13,.2), rgba(22,36,13,.72)); }
+.event-theme-ete { background: radial-gradient(circle at 85% 0%, rgba(250,204,21,.38), transparent 34%), linear-gradient(180deg, rgba(8,47,73,.18), rgba(8,47,73,.7)); }
+.event-theme-anniversaire { background: radial-gradient(circle at 15% 0%, rgba(244,114,182,.36), transparent 36%), linear-gradient(180deg, rgba(43,10,26,.22), rgba(43,10,26,.76)); }
+.event-theme-generique { background: radial-gradient(circle at 50% 0%, rgba(56,189,248,.3), transparent 40%), linear-gradient(180deg, rgba(13,15,29,.2), rgba(13,15,29,.72)); }
+
+.event-snow { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.event-snow span {
+  position: absolute; top: -12px; border-radius: 999px; background: #fff;
+  box-shadow: 0 0 8px rgba(255,255,255,.85);
+  animation-name: eventSnowFall; animation-timing-function: linear; animation-iteration-count: infinite;
+}
+@keyframes eventSnowFall {
+  0% { transform: translate3d(0,-12px,0); }
+  50% { transform: translate3d(18px,52vh,0); }
+  100% { transform: translate3d(-10px,108vh,0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .event-snow { display: none; }
+}
+
+
+/* Logo permanent accueil + variante Noël événementielle. */
+.home-logo-banner {
+  position: relative; width: 100%; aspect-ratio: 1280 / 600;
+  margin: 2px 0 14px; overflow: hidden; border-radius: 24px;
+  border: 1px solid rgba(255,255,255,.16);
+  background: radial-gradient(circle at 50% 0%, rgba(124,58,237,.34), transparent 58%), rgba(7,10,28,.58);
+  box-shadow: 0 12px 32px rgba(0,0,0,.34);
+}
+.home-logo-banner.is-noel {
+  border-color: rgba(250,204,21,.55);
+  background: radial-gradient(circle at 18% 0%, rgba(220,38,38,.36), transparent 42%), radial-gradient(circle at 84% 0%, rgba(250,204,21,.24), transparent 38%), rgba(7,26,18,.62);
+}
+.home-logo-banner > img {
+  width: 100%; height: 100%; object-fit: cover; object-position: center; display: block;
+}
+.persistent-tv-brand { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.persistent-tv-brand img {
+  width: min(300px, 42vh); height: min(300px, 42vh); object-fit: contain;
+  filter: drop-shadow(0 14px 30px rgba(0,0,0,.5));
+}
+.persistent-tv-brand span { color: #fde68a; font-size: clamp(18px, 2.4vw, 34px); font-weight: 1000; }
+.event-preview-assets {
+  display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px;
+  margin: 10px 0; padding: 10px; border-radius: 16px;
+  background: rgba(7,26,18,.72); border: 1px solid rgba(250,204,21,.5);
+}
+.event-preview-logo { width: 92px; height: 92px; object-fit: contain; border-radius: 14px; }
+.event-preview-games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.event-preview-games img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; }
+.event-preview-backgrounds { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.event-preview-backgrounds img { width: 100%; aspect-ratio: 640 / 1147; object-fit: cover; border-radius: 12px; display: block; }
+.event-preview-assets span { grid-column: 1 / -1; color: #fef3c7; font-size: 12px; font-weight: 900; }
+@media (max-width: 420px) {
+  .event-preview-assets { grid-template-columns: 72px 1fr; }
+  .event-preview-logo { width: 72px; height: 72px; }
+}
+
+/* Icônes navigation/jeux teintées et décorées pendant l'événement. */
+:root[data-event] .bottom-nav,
+:root[data-event] .nav-bar { border-top-color: var(--event-accent); }
+:root[data-event] .icon3d { filter: drop-shadow(0 0 7px var(--event-accent)); }
+:root[data-event="noel"] .game-btn { border-color: rgba(250,204,21,.55); box-shadow: 0 12px 30px rgba(0,0,0,.35), 0 0 18px rgba(22,163,74,.35); }
+.game-btn-img-box { position: relative; }
+/* Halo événementiel : renforce le halo de base, cadre équipé prioritaire. */
+:root[data-event="noel"] .avatar-halo { box-shadow: 0 0 0 2px rgba(250,204,21,.85), 0 0 18px rgba(220,38,38,.75), 0 0 28px rgba(22,163,74,.55); }
+:root[data-event] .sect-title { text-shadow: 0 2px 14px rgba(0,0,0,.65); }
+
+/* Événements : mode en trois positions, aperçu local signalé */
+.event-mode-switch {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  width: 100%; margin-top: 8px;
+}
+.event-mode-btn {
+  min-height: 44px; padding: 8px 6px; border-radius: 12px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.07);
+  color: rgba(255,255,255,.82); font-size: 12px; font-weight: 900; line-height: 1.15;
+}
+.event-mode-btn.is-current {
+  background: #facc15; border-color: #fde68a; color: #1c1203;
+  box-shadow: 0 0 0 2px rgba(250,204,21,.35), 0 6px 18px rgba(0,0,0,.35);
+  opacity: 1; cursor: default;
+}
+.event-mode-btn:disabled:not(.is-current) { opacity: .55; cursor: wait; }
+.event-preview-admin-note {
+  margin-bottom: 12px; padding: 10px 12px; border-radius: 12px;
+  background: rgba(250,204,21,.14); border: 1px solid rgba(250,204,21,.55);
+  color: #fef3c7; font-size: 13px; font-weight: 800; line-height: 1.35;
+}
+.event-preview-banner {
+  position: fixed; z-index: 80; left: 10px; right: 10px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 14px; color: #1c1203;
+  background: #facc15; border: 1px solid #fde68a;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45); font-size: 13px; font-weight: 900;
+}
+.event-preview-banner button {
+  flex-shrink: 0; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px;
+  background: #1c1203; color: #fde68a; font-weight: 1000; cursor: pointer;
+}
