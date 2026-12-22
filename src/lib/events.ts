@@ -138,9 +138,9 @@ export function defaultNoelEvent(now = Date.now(), shopVisible = true): AppEvent
 
 export function defaultSaintValentinEvent(now = Date.now()): AppEvent {
   const year = new Date(now).getUTCFullYear();
-  let startsAt = Date.UTC(year, 1, 7, -1, 0, 0); // 7 fév. 00:00 Paris
+  let startsAt = Date.UTC(year, 0, 18, -1, 0, 0); // 18 janv. 00:00 Paris, presque un mois pour gagner des étoiles
   let endsAt = Date.UTC(year, 1, 16, -1, 0, 0); // 16 fév. 00:00 Paris, 15 inclus
-  if (now >= endsAt) { startsAt = Date.UTC(year + 1, 1, 7, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 16, -1, 0, 0); }
+  if (now >= endsAt) { startsAt = Date.UTC(year + 1, 0, 18, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 16, -1, 0, 0); }
   return { id:'saint-valentin', name:'Saint-Valentin', theme:'saint-valentin', startsAt, endsAt, manual:'auto', priority:20,
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'saint-valentin', categorySlug:'saint-valentin', createdAt:startsAt, updatedAt:startsAt };
 }

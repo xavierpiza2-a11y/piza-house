@@ -10,15 +10,15 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 describe('kit Saint-Valentin', () => {
-  test('programmé 7–15 février 2027, Noël reste actif en décembre 2026', () => {
+  test('programmé 18 janvier–15 février 2027, Noël reste actif en décembre 2026', () => {
     const now = Date.UTC(2026, 11, 22, 12);
     const noel = defaultNoelEvent(now);
     const valentin = defaultSaintValentinEvent(now);
     expect(valentin).toMatchObject({ id: 'saint-valentin', theme: 'saint-valentin', manual: 'auto', priority: 20, collectionSlug: 'saint-valentin', categorySlug: 'saint-valentin' });
-    expect(valentin.startsAt).toBe(Date.UTC(2027, 1, 7, -1));
+    expect(valentin.startsAt).toBe(Date.UTC(2027, 0, 18, -1));
     expect(valentin.endsAt).toBe(Date.UTC(2027, 1, 16, -1));
     expect(resolveActiveEvent([noel, valentin], now)?.id).toBe('noel');
-    expect(resolveActiveEvent([noel, valentin], Date.UTC(2027, 1, 7, -1))?.id).toBe('saint-valentin');
+    expect(resolveActiveEvent([noel, valentin], Date.UTC(2027, 0, 18, -1))?.id).toBe('saint-valentin');
     expect(resolveActiveEvent([noel, valentin], Date.UTC(2027, 1, 15, 22, 59))?.id).toBe('saint-valentin');
     expect(resolveActiveEvent([noel, valentin], Date.UTC(2027, 1, 16, -1))).toBeNull();
   });

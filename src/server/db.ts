@@ -513,6 +513,20 @@ function normalizeAdminState(raw: any): AdminState {
       if (!state.events.some((e) => e.id === 'saint-valentin')) state.events.push(defaultSaintValentinEvent());
       state.seededEventIds.push('saint-valentin');
     }
+    // Élargissement Saint-Valentin (décision Xavier) : l'ancien défaut
+    // 7–15 février devient 18 janvier–15 février, presque un mois pour
+    // gagner des étoiles. Seul l'ancien défaut exact est migré, toute
+    // date personnalisée par l'admin est respectée. Idempotent.
+    for (const event of state.events) {
+      if (event.id !== 'saint-valentin' || event.startsAt === null || event.endsAt === null) continue;
+      const startParis = new Date(event.startsAt + 3600_000);
+      const endParis = new Date(event.endsAt + 3600_000);
+      if (startParis.getUTCMonth() === 1 && startParis.getUTCDate() === 7
+        && endParis.getUTCMonth() === 1 && endParis.getUTCDate() === 16
+        && startParis.getUTCFullYear() === endParis.getUTCFullYear()) {
+        event.startsAt = Date.UTC(startParis.getUTCFullYear(), 0, 18, -1, 0, 0);
+      }
+    }
     if (Array.isArray(raw.trash?.users)) {
       state.trash.users = raw.trash.users.filter(
         (e: any) => e && typeof e.uid === 'string' && e.user && typeof e.user === 'object'
