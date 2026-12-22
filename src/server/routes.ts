@@ -101,7 +101,8 @@ import {
   areEventCategoriesOpen,
   eventAssetVersion,
   eventStatus,
-  isCollectionOnSale,
+  SEASONAL_SHOP_COLLECTION_SLUGS,
+  shopCollectionState,
   normalizeEvent,
   resolveActiveEvent,
 } from '../lib/events';
@@ -224,6 +225,10 @@ const AVATAR_PRICES: Record<string, number> = {
   avatar_paques_pizza: 600, avatar_paques_renard: 750, avatar_paques_licorne: 900,
   avatar_halloween_chat: 350, avatar_halloween_fantome: 400, avatar_halloween_citrouille: 500,
   avatar_halloween_pizza: 600, avatar_halloween_hibou: 750, avatar_halloween_licorne: 900,
+  avatar_ete_chat: 350, avatar_ete_pingouin: 400, avatar_ete_renard: 500,
+  avatar_ete_pizza: 600, avatar_ete_hibou: 750, avatar_ete_licorne: 900,
+  avatar_anniversaire_chat: 350, avatar_anniversaire_pingouin: 400, avatar_anniversaire_renard: 500,
+  avatar_anniversaire_pizza: 600, avatar_anniversaire_hibou: 750, avatar_anniversaire_licorne: 900,
 };
 
 function cleanCount(value: unknown, max = 10_000_000): number {
@@ -254,7 +259,7 @@ const STAT_COUNT_KEYS = [
   'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
   'quines','doubles','cartons','firstBonuses','challengeWins','originalWins',
   'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
-  'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','halloweenGames','purchases','avatarPurchases',
+  'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','halloweenGames','eteGames','anniversaireGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
 ] as const;
 const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'];
@@ -310,7 +315,7 @@ function progressionMetrics(user: StoredUser): MetricBag {
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: Math.max(stats.seasonalPurchases || 0,
       cosmetics.some((id) => isSeasonalCosmeticId(id)) || cleanUnlockedAvatars(user.unlockedAvatars).some((id) => isSeasonalAvatarId(id)) ? 1 : 0),
-    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0, halloweenGames: stats.halloweenGames || 0,
+    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0, halloweenGames: stats.halloweenGames || 0, eteGames: stats.eteGames || 0, anniversaireGames: stats.anniversaireGames || 0,
   };
 }
 
@@ -547,7 +552,16 @@ async function activeEvent(now = Date.now()): Promise<AppEvent | null> {
 
 async function isShopCollectionVisible(slug: string): Promise<boolean> {
   const state = await getAdminState();
-  return isCollectionOnSale(state.events, slug);
+  return shopCollectionState(state.events, slug, state.shopCollectionOverrides).visible;
+}
+
+function shopCollectionsPayload(state: Awaited<ReturnType<typeof getAdminState>>, now = Date.now()) {
+  return Object.fromEntries(
+    SEASONAL_SHOP_COLLECTION_SLUGS.map((slug) => [
+      slug,
+      shopCollectionState(state.events, slug, state.shopCollectionOverrides, now),
+    ]),
+  );
 }
 async function isNoelShopVisible(): Promise<boolean> { return isShopCollectionVisible('noel'); }
 async function areSeasonalCategoriesOpen(category: PlaylistCategory): Promise<boolean> {
@@ -2692,6 +2706,8 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         if (currentEvent.theme === 'saint-valentin') stats.saintValentinGames = (stats.saintValentinGames || 0) + 1;
         if (currentEvent.theme === 'paques') stats.paquesGames = (stats.paquesGames || 0) + 1;
         if (currentEvent.theme === 'halloween') stats.halloweenGames = (stats.halloweenGames || 0) + 1;
+        if (currentEvent.theme === 'ete') stats.eteGames = (stats.eteGames || 0) + 1;
+        if (currentEvent.theme === 'anniversaire') stats.anniversaireGames = (stats.anniversaireGames || 0) + 1;
       }
       const usedJokers = cleanJokersUsed(me.jokersUsed, me.jokerUsed);
       const successfulJokers = usedJokers.filter((id) =>
@@ -4930,9 +4946,11 @@ apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res:
         saintValentin: seasonalStats('saint-valentin'),
         paques: seasonalStats('paques'),
         halloween: seasonalStats('halloween'),
+        ete: seasonalStats('ete'),
+        anniversaire: seasonalStats('anniversaire'),
       },
       ai: aiProviderStatus(),
-      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) }, 'saint-valentin': { visible: isCollectionOnSale(adminState.events, 'saint-valentin', now) }, paques: { visible: isCollectionOnSale(adminState.events, 'paques', now) }, halloween: { visible: isCollectionOnSale(adminState.events, 'halloween', now) } },
+      shopCollections: shopCollectionsPayload(adminState, now),
       events: {
         total: adminState.events.length,
         active: resolveActiveEvent(adminState.events, now)?.name || null,
@@ -5002,19 +5020,19 @@ apiRouter.get('/events/active', async (_req: Request, res: Response) => {
 // Android/iOS n'est pas garantie de changer sans réinstallation.
 apiRouter.get('/events/manifest.json', async (_req: Request, res: Response) => {
   const active = await activeEvent();
-  const theme = active?.toggles.theme && (active.theme === 'noel' || active.theme === 'saint-valentin' || active.theme === 'paques' || active.theme === 'halloween') ? active.theme : null; const noel = theme === 'noel';
+  const theme = active?.toggles.theme && (active.theme === 'noel' || active.theme === 'saint-valentin' || active.theme === 'paques' || active.theme === 'halloween' || active.theme === 'ete' || active.theme === 'anniversaire') ? active.theme : null; const noel = theme === 'noel';
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     id: '/',
-    name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘' : theme === 'paques' ? 'Piza-House 🐣' : theme === 'halloween' ? 'Piza-House 🎃' : 'Piza-House',
+    name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘' : theme === 'paques' ? 'Piza-House 🐣' : theme === 'halloween' ? 'Piza-House 🎃' : theme === 'ete' ? 'Piza-House ☀️' : theme === 'anniversaire' ? 'Piza-House 🎂' : 'Piza-House',
     short_name: 'Piza-House',
     description: 'Soirée jeux en famille : blind test, bingo et plus encore',
     start_url: `/?event=${encodeURIComponent(eventAssetVersion(active))}`,
     scope: '/',
     display: 'standalone',
     orientation: 'any',
-    background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : theme === 'paques' ? '#16240d' : theme === 'halloween' ? '#17082b' : '#0d0f1d',
-    theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : theme === 'paques' ? '#365314' : theme === 'halloween' ? '#3b0764' : '#0d0f1d',
+    background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : theme === 'paques' ? '#16240d' : theme === 'halloween' ? '#17082b' : theme === 'ete' ? '#082f49' : theme === 'anniversaire' ? '#2b0a1a' : '#0d0f1d',
+    theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : theme === 'paques' ? '#365314' : theme === 'halloween' ? '#3b0764' : theme === 'ete' ? '#075985' : theme === 'anniversaire' ? '#831843' : '#0d0f1d',
     icons: [
       { src: `/icons/icon${theme ? `-${theme}` : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
       { src: `/icons/icon${theme ? `-${theme}` : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
@@ -5070,8 +5088,19 @@ apiRouter.put('/admin/events/:id', requireAdmin, async (req: AuthedRequest, res:
     if (merged.startsAt !== null && merged.endsAt !== null && merged.endsAt <= merged.startsAt) {
       return 'dates' as const;
     }
+    const previous = state.events[index];
     state.events[index] = merged;
     updated = merged;
+    // Modifier l'interrupteur boutique de l'événement rend la main
+    // au fonctionnement automatique : un ancien forçage Boutique
+    // admin ne doit pas contredire ce nouveau réglage.
+    if (previous.toggles.shop !== merged.toggles.shop || previous.collectionSlug !== merged.collectionSlug) {
+      for (const slug of [previous.collectionSlug, merged.collectionSlug]) {
+        if (slug && (SEASONAL_SHOP_COLLECTION_SLUGS as readonly string[]).includes(slug)) {
+          delete state.shopCollectionOverrides[slug as keyof typeof state.shopCollectionOverrides];
+        }
+      }
+    }
     if (merged.collectionSlug === 'noel') state.shopCollections.noel = merged.toggles.shop;
     return 'ok' as const;
   });
@@ -5090,17 +5119,23 @@ apiRouter.delete('/admin/events/:id', requireAdmin, async (req: AuthedRequest, r
   if (!confirmNameMatches(req, event.name)) return confirmNameError(res, event.name);
   await mutateAdminState((state) => {
     state.events = state.events.filter((e) => e.id !== id);
+    if (event.collectionSlug && (SEASONAL_SHOP_COLLECTION_SLUGS as readonly string[]).includes(event.collectionSlug)) {
+      delete state.shopCollectionOverrides[event.collectionSlug as keyof typeof state.shopCollectionOverrides];
+    }
     return true;
   });
   const state = await getAdminState();
   res.json(adminEventsPayload(state.events));
 });
 
-// État public de la collection boutique Noël : la boutique masque les
-// articles non possédés quand elle est masquée. Aucune donnée sensible.
+// État public des collections boutique : état réel côté joueur.
+// Activer dans Boutique admin force l'apparition même hors
+// événement ; désactiver retire le forçage et remet l'automatique.
 apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
   try {
-    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') }, paques: { visible: await isShopCollectionVisible('paques') }, halloween: { visible: await isShopCollectionVisible('halloween') } } });
+    const state = await getAdminState();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ collections: shopCollectionsPayload(state) });
   } catch {
     res.status(500).json({ error: 'Collections boutique indisponibles.' });
   }
@@ -5108,17 +5143,32 @@ apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
 
 apiRouter.put('/admin/shop-collections/:slug', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
-    if (typeof req.body?.visible !== 'boolean') {
-      return res.status(400).json({ error: 'visible (true/false) requis.' });
+    if (typeof req.body?.visible !== 'boolean' && req.body?.visible !== null) {
+      return res.status(400).json({ error: 'visible requis : true pour forcer l’activation, false ou null pour revenir en automatique.' });
     }
-    const visible = req.body.visible; const slug = getParam(req.params.slug); if (!['noel','saint-valentin','paques','halloween'].includes(slug)) return res.status(404).json({error:'Collection inconnue.'});
+    const visible = req.body.visible as boolean | null;
+    const slug = getParam(req.params.slug);
+    if (!(SEASONAL_SHOP_COLLECTION_SLUGS as readonly string[]).includes(slug)) {
+      return res.status(404).json({ error: 'Collection inconnue.' });
+    }
     await mutateAdminState((state) => {
-      if (slug === 'noel') state.shopCollections.noel = visible;
-      const event = state.events.find((e) => e.collectionSlug === slug);
-      if (event) { event.toggles.shop = visible; event.updatedAt = Date.now(); }
+      if (visible === true) {
+        // Activation Boutique admin = forçage d'apparition et
+        // d'achat, même hors événement ou pendant un autre événement.
+        // L'interrupteur boutique de l'événement n'est pas modifié :
+        // il doit retrouver son rôle dès le retour en automatique.
+        state.shopCollectionOverrides[slug as keyof typeof state.shopCollectionOverrides] = true;
+      } else {
+        // Désactivation (false ou null) = retrait du forçage et
+        // retour au fonctionnement automatique normal. Aucun
+        // forçage masqué : visible seulement si l'événement est actif.
+        delete state.shopCollectionOverrides[slug as keyof typeof state.shopCollectionOverrides];
+      }
       return true;
     });
-    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') }, paques: { visible: await isShopCollectionVisible('paques') }, halloween: { visible: await isShopCollectionVisible('halloween') } } });
+    const state = await getAdminState();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ collections: shopCollectionsPayload(state) });
   } catch {
     res.status(500).json({ error: 'Modification impossible pour le moment.' });
   }

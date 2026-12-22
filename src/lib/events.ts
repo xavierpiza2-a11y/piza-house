@@ -90,10 +90,10 @@ export function normalizeEvent(raw: any, now = Date.now()): AppEvent | null {
     },
     collectionSlug: typeof raw.collectionSlug === 'string' && raw.collectionSlug.trim()
       ? slugify(raw.collectionSlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete' || theme === 'anniversaire' ? theme : null,
     categorySlug: typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
       ? slugify(raw.categorySlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete' || theme === 'anniversaire' ? theme : null,
     createdAt: tsOrNull(raw.createdAt) || now,
     updatedAt: tsOrNull(raw.updatedAt) || now,
   };
@@ -170,6 +170,28 @@ export function defaultHalloweenEvent(now = Date.now()): AppEvent {
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'halloween', categorySlug:'halloween', createdAt:startsAt, updatedAt:startsAt };
 }
 
+export function defaultEteEvent(now = Date.now()): AppEvent {
+  // 1er juillet au 2 août inclus, presque un mois au cœur des
+  // vacances pour gagner des étoiles. Heure d'été (UTC+2) :
+  // 1er juillet 00:00 Paris = 30 juin 22:00 UTC, fin
+  // 3 août 00:00 Paris = 2 août 22:00 UTC.
+  let year = new Date(now).getUTCFullYear();
+  let startsAt = Date.UTC(year, 5, 30, 22, 0, 0);
+  let endsAt = Date.UTC(year, 7, 2, 22, 0, 0);
+  if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 5, 30, 22, 0, 0); endsAt = Date.UTC(year, 7, 2, 22, 0, 0); }
+  return { id:'ete', name:'Été', theme:'ete', startsAt, endsAt, manual:'auto', priority:50,
+    toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'ete', categorySlug:'ete', createdAt:startsAt, updatedAt:startsAt };
+}
+
+export function defaultAnniversaireEvent(): AppEvent {
+  // Activation manuelle uniquement, désactivé par défaut : Xavier
+  // l'active depuis l'admin le jour d'un anniversaire de famille,
+  // priorité haute pour passer devant un événement de saison.
+  const at = Date.UTC(2026, 11, 22, 12, 0, 0);
+  return { id:'anniversaire', name:'Anniversaire', theme:'anniversaire', startsAt:null, endsAt:null, manual:'off', priority:60,
+    toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'anniversaire', categorySlug:'anniversaire', createdAt:at, updatedAt:at };
+}
+
 export function isEventScheduledActive(event: AppEvent, now = Date.now()): boolean {
   if (event.startsAt !== null && now < event.startsAt) return false;
   if (event.endsAt !== null && now >= event.endsAt) return false;
@@ -208,6 +230,53 @@ export function eventStatus(event: AppEvent, activeId: string | null, now = Date
 export function isCollectionOnSale(events: AppEvent[], slug: string, now = Date.now()): boolean {
   const active = resolveActiveEvent(events, now);
   return !!active && active.collectionSlug === slug && active.toggles.shop;
+}
+
+export const SEASONAL_SHOP_COLLECTION_SLUGS = [
+  'noel', 'saint-valentin', 'paques', 'halloween', 'ete', 'anniversaire',
+] as const;
+export type SeasonalShopCollectionSlug = typeof SEASONAL_SHOP_COLLECTION_SLUGS[number];
+/**
+ * Forçage d'activation Boutique admin uniquement : `true` force
+ * l'apparition et l'achat. Absent = automatique selon l'événement.
+ * Il n'existe pas de forçage masqué.
+ */
+export type ShopCollectionOverrides = Partial<Record<SeasonalShopCollectionSlug, true>>;
+
+export interface ShopCollectionState {
+  /** État réel côté joueur : affichage boutique et nouveaux achats. */
+  visible: boolean;
+  /** true si l'admin Boutique force l'activation, null en automatique. */
+  forced: boolean | null;
+  /** Ce que donnerait l'événement actif sans forçage admin. */
+  eventVisible: boolean;
+  source: 'admin' | 'event' | 'hidden';
+}
+
+/**
+ * Source de vérité boutique : activer une collection dans Boutique
+ * admin force son apparition et son achat, même hors événement ou
+ * pendant un autre événement. La désactiver retire seulement ce
+ * forçage et remet le fonctionnement automatique normal : visible
+ * uniquement si l'événement est actif (dates, activation manuelle,
+ * priorité et interrupteur boutique de l'événement), sinon masquée.
+ * Un ancien `false` stocké est donc ignoré, jamais un forçage masqué.
+ */
+export function shopCollectionState(
+  events: AppEvent[],
+  slug: string,
+  overrides: ShopCollectionOverrides | null | undefined = {},
+  now = Date.now(),
+): ShopCollectionState {
+  const eventVisible = isCollectionOnSale(events, slug, now);
+  const forced = overrides?.[slug as SeasonalShopCollectionSlug] === true ? true : null;
+  const visible = forced === true || eventVisible;
+  return {
+    visible,
+    forced,
+    eventVisible,
+    source: forced !== null ? 'admin' : visible ? 'event' : 'hidden',
+  };
 }
 
 /** Les catégories playlists d'un slug sont-elles proposées aux joueurs ? */

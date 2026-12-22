@@ -18,21 +18,21 @@ export function applyEventDocumentTheme(event: AppEvent | null, assetVersion: st
     delete root.dataset.eventId;
   }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = themed && event?.theme === 'noel' ? '#7f1d1d' : themed && event?.theme === 'saint-valentin' ? '#831843' : themed && event?.theme === 'paques' ? '#365314' : themed && event?.theme === 'halloween' ? '#3b0764' : '#0d0f1d';
+  if (meta) meta.content = themed && event?.theme === 'noel' ? '#7f1d1d' : themed && event?.theme === 'saint-valentin' ? '#831843' : themed && event?.theme === 'paques' ? '#365314' : themed && event?.theme === 'halloween' ? '#3b0764' : themed && event?.theme === 'ete' ? '#075985' : themed && event?.theme === 'anniversaire' ? '#831843' : '#0d0f1d';
   const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
   if (manifest) manifest.href = `/api/events/manifest.json?v=${encodeURIComponent(assetVersion)}`;
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (icon) {
     icon.type = 'image/png';
     const theme = eventThemeActive(event);
-    icon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween'
+    icon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete'
       ? `/icons/icon-${theme}-192.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/icon-192.png';
   }
   const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIcon) {
     const theme = eventThemeActive(event);
-    appleIcon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween'
+    appleIcon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete'
       ? `/icons/apple-touch-icon-${theme}.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/apple-touch-icon.png';
   }
@@ -67,8 +67,8 @@ export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boole
   return (
     <>
       <div className={`event-theme-overlay event-theme-${event.theme}`} aria-hidden="true" />
-      {animated && (event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween') && (
-        <div className={event.theme === 'saint-valentin' ? 'event-hearts' : event.theme === 'paques' ? 'event-eggs' : event.theme === 'halloween' ? 'event-bats' : 'event-snow'} aria-hidden="true">
+      {animated && (event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' || event.theme === 'ete' || event.theme === 'anniversaire') && (
+        <div className={event.theme === 'saint-valentin' ? 'event-hearts' : event.theme === 'paques' ? 'event-eggs' : event.theme === 'halloween' ? 'event-bats' : event.theme === 'ete' ? 'event-bubbles' : event.theme === 'anniversaire' ? 'event-confetti' : 'event-snow'} aria-hidden="true">
           {flakes.map((flake, i) => (
             <span
               key={i}
@@ -77,11 +77,11 @@ export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boole
                 width: flake.size,
                 height: flake.size,
                 opacity: flake.opacity,
-                fontSize: event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' ? flake.size + 8 : undefined,
+                fontSize: event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' || event.theme === 'ete' || event.theme === 'anniversaire' ? flake.size + 8 : undefined,
                 animationDelay: `${flake.delay}s`,
                 animationDuration: `${flake.duration}s`,
               }}
-            >{event.theme === 'saint-valentin' ? (flake.size % 2 ? '💘' : '🌸') : event.theme === 'paques' ? (flake.size % 2 ? '🥚' : '🌸') : event.theme === 'halloween' ? (flake.size % 2 ? '🦇' : '🍂') : null}</span>
+            >{event.theme === 'saint-valentin' ? (flake.size % 2 ? '💘' : '🌸') : event.theme === 'paques' ? (flake.size % 2 ? '🥚' : '🌸') : event.theme === 'halloween' ? (flake.size % 2 ? '🦇' : '🍂') : event.theme === 'ete' ? (flake.size % 3 === 0 ? '☀️' : flake.size % 2 ? '🫧' : '🌊') : event.theme === 'anniversaire' ? (flake.size % 3 === 0 ? '🎉' : flake.size % 2 ? '🎈' : '🎂') : null}</span>
           ))}
         </div>
       )}

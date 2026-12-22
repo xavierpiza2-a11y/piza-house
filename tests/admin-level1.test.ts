@@ -149,7 +149,7 @@ describe('administration — helpers purs', () => {
 });
 
 describe('administration — serveur', () => {
-  test('tableau de bord admin : comptes, salles, 40 catégories, IA sans clés, sauvegarde datée', async () => {
+  test('tableau de bord admin : comptes, salles, 48 catégories, IA sans clés, sauvegarde datée', async () => {
     expect((await req('GET', '/api/admin/dashboard')).status).toBe(401);
     expect((await req('GET', '/api/admin/dashboard', leaToken)).status).toBe(403);
     const res = await req('GET', '/api/admin/dashboard', adminToken);
@@ -159,8 +159,8 @@ describe('administration — serveur', () => {
     const dash = await res.json();
     expect(dash.accounts).toEqual({ total: 4, admins: 1 });
     expect(dash.rooms).toEqual({ total: 2, active: 1, finished: 1 });
-    expect(dash.library.categories).toBe(40);
-    expect(dash.library.visibleCategories).toBe(40);
+    expect(dash.library.categories).toBe(48);
+    expect(dash.library.visibleCategories).toBe(48);
     expect(dash.library.playlists).toBe(3);
     expect(dash.library.tracks).toBe(80);
     expect(dash.library.noel).toEqual({ categories: 4, visibleCategories: 4, playlists: 2, tracks: 60 });
@@ -219,7 +219,7 @@ describe('administration — serveur', () => {
     expect(adminPlayerCats.some((c: any) => c.id === 'blindtest:noel')).toBe(false);
     expect((await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', leaToken)).status).toBe(403);
     const adminCats = await (await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', adminToken)).json();
-    expect(adminCats).toHaveLength(10);
+    expect(adminCats).toHaveLength(12);
     expect(adminCats.find((c: any) => c.id === 'blindtest:noel')).toMatchObject({ visible: false, playlistCount: 1 });
 
     const roomPayload = {
@@ -245,11 +245,27 @@ describe('administration — serveur', () => {
     expect(after.some((c: any) => c.id === 'blindtest:noel')).toBe(true);
   });
 
-  test('boutique Noël masquée : achat refusé serveur, possédés/équipés conservés', async () => {
+  test('boutique Noël : désactiver remet l’automatique, aucun masquage forcé', async () => {
     expect((await req('PUT', '/api/admin/shop-collections/noel', leaToken, { visible: false })).status).toBe(403);
+    // Noël est actif : désactiver le forçage ne masque pas la collection,
+    // tout se remet normalement en automatique visible par l'événement.
     expect((await req('PUT', '/api/admin/shop-collections/noel', adminToken, { visible: false })).status).toBe(200);
-    const pub = await (await req('GET', '/api/shop/collections')).json();
-    expect(pub.collections.noel.visible).toBe(false);
+    let pub = await (await req('GET', '/api/shop/collections')).json();
+    expect(pub.collections.noel).toEqual({
+      visible: true, forced: null, eventVisible: true, source: 'event',
+    });
+
+    // Pour obtenir le masquage automatique, c'est la boutique de
+    // l'événement lui-même qui doit être coupée.
+    const events = await (await req('GET', '/api/admin/events', adminToken)).json();
+    const noel = events.events.find((e: any) => e.id === 'noel');
+    expect((await req('PUT', '/api/admin/events/noel', adminToken, {
+      toggles: { ...noel.toggles, shop: false },
+    })).status).toBe(200);
+    pub = await (await req('GET', '/api/shop/collections')).json();
+    expect(pub.collections.noel).toEqual({
+      visible: false, forced: null, eventVisible: false, source: 'hidden',
+    });
 
     const buyCosmetic = await req('POST', '/api/users/u_lea/buy-cosmetic', leaToken, { itemId: 'frame_noel_garland' });
     expect(buyCosmetic.status).toBe(403);
@@ -272,11 +288,35 @@ describe('administration — serveur', () => {
     const other = await req('POST', '/api/users/u_lea/buy-cosmetic', leaToken, { itemId: 'stamp_pizza' });
     expect(other.status).toBe(200);
 
+    // Activer dans Boutique admin force l'apparition et l'achat, même
+    // boutique de l'événement coupée.
     expect((await req('PUT', '/api/admin/shop-collections/noel', adminToken, { visible: true })).status).toBe(200);
+    pub = await (await req('GET', '/api/shop/collections')).json();
+    expect(pub.collections.noel).toEqual({
+      visible: true, forced: true, eventVisible: false, source: 'admin',
+    });
     const afterShow = await req('POST', '/api/users/u_lea/buy-cosmetic', leaToken, { itemId: 'frame_noel_garland' });
     expect(afterShow.status).toBe(200);
-  });
 
+    // Désactiver retire le forçage : retour automatique masqué tant
+    // que la boutique de l'événement reste coupée.
+    expect((await req('PUT', '/api/admin/shop-collections/noel', adminToken, { visible: false })).status).toBe(200);
+    pub = await (await req('GET', '/api/shop/collections')).json();
+    expect(pub.collections.noel).toEqual({
+      visible: false, forced: null, eventVisible: false, source: 'hidden',
+    });
+    expect((await req('POST', '/api/users/u_lea/buy-cosmetic', leaToken, { itemId: 'frame_noel_snow' })).status).toBe(403);
+
+    // Remise en état pour la suite : boutique événement réactivée,
+    // collection de nouveau visible en automatique.
+    const eventsAfter = await (await req('GET', '/api/admin/events', adminToken)).json();
+    const noelAfter = eventsAfter.events.find((e: any) => e.id === 'noel');
+    expect((await req('PUT', '/api/admin/events/noel', adminToken, {
+      toggles: { ...noelAfter.toggles, shop: true },
+    })).status).toBe(200);
+    pub = await (await req('GET', '/api/shop/collections')).json();
+    expect(pub.collections.noel).toMatchObject({ visible: true, forced: null, source: 'event' });
+  });
   test('joueur : suppression nom exact, corbeille, restauration, conflit e-mail sans écrasement', async () => {
     expect((await req('DELETE', '/api/users/u_hugo', leaToken, { confirmName: 'Hugo' })).status).toBe(403);
     expect((await req('DELETE', '/api/users/u_hugo', adminToken, { confirmName: 'hugo' })).status).toBe(400);
@@ -431,7 +471,8 @@ describe('administration — interface', () => {
     expect(admin).toContain('Boutique</span>');
     expect(admin).toContain("tab === 'shop'");
     expect(admin).toContain('Collection saisonnière Noël');
-    expect(admin).toContain('aria-label="Collection saisonnière Noël activée"');
+    expect(admin).toContain("'Forcer l’activation de la collection Noël'");
+    expect(admin).toContain('aria-label={ariaLabel}');
     expect(admin).toContain('handleToggleShopCollection');
     expect(admin).toContain('Collection saisonnière Saint-Valentin');
     expect(admin).toContain('Collection saisonnière Pâques');

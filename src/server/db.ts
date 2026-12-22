@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import type { AdminGameHistoryEntry } from '../lib/admin';
-import { AppEvent, defaultHalloweenEvent, defaultNoelEvent, defaultPaquesEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
+import { AppEvent, defaultAnniversaireEvent, defaultEteEvent, defaultHalloweenEvent, defaultNoelEvent, defaultPaquesEvent, defaultSaintValentinEvent, normalizeEvents, SEASONAL_SHOP_COLLECTION_SLUGS, ShopCollectionOverrides } from '../lib/events';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -485,6 +485,8 @@ export interface AdminJournalEntry {
 
 export interface AdminState {
   shopCollections: { noel: boolean };
+  /** Forçage d'activation Boutique admin ; absent = automatique événement. */
+  shopCollectionOverrides: ShopCollectionOverrides;
   /** Moteur d'événements : Noël branché par défaut sur l'existant. */
   events: AppEvent[];
   seededEventIds?: string[];
@@ -494,7 +496,7 @@ export interface AdminState {
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent()], seededEventIds: ['noel','saint-valentin','paques','halloween'], trash: { users: [], playlists: [] }, history: [], journal: [] };
+  return { shopCollections: { noel: true }, shopCollectionOverrides: {}, events: [defaultNoelEvent(), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent(), defaultEteEvent(), defaultAnniversaireEvent()], seededEventIds: ['noel','saint-valentin','paques','halloween','ete','anniversaire'], trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -503,12 +505,21 @@ function normalizeAdminState(raw: any): AdminState {
     if (raw.shopCollections && typeof raw.shopCollections.noel === 'boolean') {
       state.shopCollections.noel = raw.shopCollections.noel;
     }
+    if (raw.shopCollectionOverrides && typeof raw.shopCollectionOverrides === 'object') {
+      for (const slug of SEASONAL_SHOP_COLLECTION_SLUGS) {
+        // Seul true est un forçage d'activation. Un ancien false
+        // est purgé : désactiver remet l'automatique, sans masquage forcé.
+        if (raw.shopCollectionOverrides[slug] === true) {
+          state.shopCollectionOverrides[slug] = true;
+        }
+      }
+    }
     if (Array.isArray(raw.events)) {
       state.events = normalizeEvents(raw.events);
     } else {
       // Migration : l'ancien interrupteur boutique Noël devient
       // l'événement Noël par défaut (dates décembre → début janvier).
-      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent()];
+      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent(), defaultEteEvent(), defaultAnniversaireEvent()];
     }
     const seeded = Array.isArray(raw.seededEventIds) ? raw.seededEventIds.filter((x:any)=>typeof x==='string') : ['noel'];
     state.seededEventIds = Array.from(new Set(seeded));
@@ -523,6 +534,14 @@ function normalizeAdminState(raw: any): AdminState {
     if (!state.seededEventIds.includes('halloween')) {
       if (!state.events.some((e) => e.id === 'halloween')) state.events.push(defaultHalloweenEvent());
       state.seededEventIds.push('halloween');
+    }
+    if (!state.seededEventIds.includes('ete')) {
+      if (!state.events.some((e) => e.id === 'ete')) state.events.push(defaultEteEvent());
+      state.seededEventIds.push('ete');
+    }
+    if (!state.seededEventIds.includes('anniversaire')) {
+      if (!state.events.some((e) => e.id === 'anniversaire')) state.events.push(defaultAnniversaireEvent());
+      state.seededEventIds.push('anniversaire');
     }
     // Durées événements (décisions Xavier) : presque un mois et
     // quelques jours après l'événement, pour gagner des étoiles et

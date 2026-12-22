@@ -306,6 +306,56 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
     id: 'avatar_halloween_licorne', name: 'Licorne sombre 🦄', price: 900, desc: 'Licorne sombre aux platines d’Halloween.', image: NEW_AVATAR_IMAGES.avatar_halloween_licorne,
     svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#3b0764"/><circle cx="50" cy="55" r="30" fill="#a855f7"/></svg>`,
   },
+  // Collection Été ☀️
+  avatar_ete_chat: {
+    id: 'avatar_ete_chat', name: 'Chat en vacances 🐱', price: 350, desc: 'Le chat de la maison en vacances, lunettes de soleil et glace à la main.', image: NEW_AVATAR_IMAGES.avatar_ete_chat,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#facc15"/></svg>`,
+  },
+  avatar_ete_pingouin: {
+    id: 'avatar_ete_pingouin', name: 'Pingouin surfeur 🐧', price: 400, desc: 'Le pingouin qui surfe dès les premières vagues de l’été.', image: NEW_AVATAR_IMAGES.avatar_ete_pingouin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#38bdf8"/></svg>`,
+  },
+  avatar_ete_renard: {
+    id: 'avatar_ete_renard', name: 'Renard campeur 🦊', price: 500, desc: 'Le renard campeur, tente montée et guitare au coin du feu.', image: NEW_AVATAR_IMAGES.avatar_ete_renard,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#fb923c"/></svg>`,
+  },
+  avatar_ete_pizza: {
+    id: 'avatar_ete_pizza', name: 'Pizza soleil 🍕', price: 600, desc: 'La part de pizza soleil, rayons dorés et fromage fondant.', image: NEW_AVATAR_IMAGES.avatar_ete_pizza,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#facc15"/></svg>`,
+  },
+  avatar_ete_hibou: {
+    id: 'avatar_ete_hibou', name: 'Hibou lifeguard 🦉', price: 750, desc: 'Le hibou sauveteur qui veille sur la plage en musique.', image: NEW_AVATAR_IMAGES.avatar_ete_hibou,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#f87171"/></svg>`,
+  },
+  avatar_ete_licorne: {
+    id: 'avatar_ete_licorne', name: 'Licorne plage 🦄', price: 900, desc: 'Licorne plage aux platines de la soirée d’été.', image: NEW_AVATAR_IMAGES.avatar_ete_licorne,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#075985"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  // Collection Anniversaire 🎂
+  avatar_anniversaire_chat: {
+    id: 'avatar_anniversaire_chat', name: 'Chat de fête 🐱', price: 350, desc: 'Le chat de la maison avec son chapeau de fête.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_chat,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f472b6"/></svg>`,
+  },
+  avatar_anniversaire_pingouin: {
+    id: 'avatar_anniversaire_pingouin', name: 'Pingouin cadeau 🐧', price: 400, desc: 'Le pingouin qui apporte le cadeau en musique.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_pingouin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#facc15"/></svg>`,
+  },
+  avatar_anniversaire_renard: {
+    id: 'avatar_anniversaire_renard', name: 'Renard confettis 🦊', price: 500, desc: 'Le renard confettis, roi de la piste de danse.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_renard,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#fb923c"/></svg>`,
+  },
+  avatar_anniversaire_pizza: {
+    id: 'avatar_anniversaire_pizza', name: 'Pizza gâteau 🍕', price: 600, desc: 'La part de pizza gâteau, bougies allumées.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_pizza,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#fde68a"/></svg>`,
+  },
+  avatar_anniversaire_hibou: {
+    id: 'avatar_anniversaire_hibou', name: 'Hibou de fête 🦉', price: 750, desc: 'Le hibou animateur qui lance la soirée d’anniversaire.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_hibou,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#a855f7"/></svg>`,
+  },
+  avatar_anniversaire_licorne: {
+    id: 'avatar_anniversaire_licorne', name: 'Licorne ballon 🦄', price: 900, desc: 'Licorne ballon aux platines de la fête.', image: NEW_AVATAR_IMAGES.avatar_anniversaire_licorne,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
 };
 
 export const BADGES: Badge[] = BADGE_DEFINITIONS.map((b) => ({
@@ -342,7 +392,7 @@ export function genCode(): string {
 
 export function randAvatar(): string {
   // Avatar invité tiré au hasard, hors collection Noël (boutique).
-  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_') && !id.startsWith('avatar_valentin_') && !id.startsWith('avatar_paques_') && !id.startsWith('avatar_halloween_'));
+  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_') && !id.startsWith('avatar_valentin_') && !id.startsWith('avatar_paques_') && !id.startsWith('avatar_halloween_') && !id.startsWith('avatar_ete_') && !id.startsWith('avatar_anniversaire_'));
   return keys[Math.floor(Math.random() * keys.length)] || 'avatar_rockstar';
 }
 

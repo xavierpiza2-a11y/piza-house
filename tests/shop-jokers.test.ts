@@ -240,7 +240,7 @@ const useJoker = (code: string, token: string | undefined, playerId: string, jok
 
 describe('catalogue boutique', () => {
   test('cosmétiques et prix du contrat', () => {
-    expect(SHOP_COSMETICS).toHaveLength(66);
+    expect(SHOP_COSMETICS).toHaveLength(86);
     const prices = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.price]));
     expect(prices).toEqual({
       frame_neon: 150, frame_gold: 250, frame_pizza: 350, frame_flames: 450, frame_rainbow: 600,
@@ -265,6 +265,14 @@ describe('catalogue boutique', () => {
       title_halloween_king: 300, title_halloween_queen: 400, title_halloween_terror: 550,
       stamp_halloween_pumpkin: 250, stamp_halloween_ghost: 300, stamp_halloween_bat: 350, stamp_halloween_candy: 400,
       victory_halloween: 700,
+      frame_ete_waves: 450, frame_ete_palms: 600,
+      title_ete_king: 300, title_ete_queen: 400, title_ete_terror: 550,
+      stamp_ete_sun: 250, stamp_ete_icecream: 300, stamp_ete_buoy: 350, stamp_ete_palm: 400,
+      victory_ete: 700,
+      frame_anniversaire_balloons: 450, frame_anniversaire_confetti: 600,
+      title_anniversaire_king: 300, title_anniversaire_queen: 400, title_anniversaire_terror: 550,
+      stamp_anniversaire_cake: 250, stamp_anniversaire_candle: 300, stamp_anniversaire_balloon: 350, stamp_anniversaire_gift: 400,
+      victory_anniversaire: 700,
       frame_level10: 0, title_level10: 0, victory_level20: 0,
       frame_level30: 0, title_level30: 0,
     });

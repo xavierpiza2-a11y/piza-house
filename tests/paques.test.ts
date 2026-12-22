@@ -76,7 +76,7 @@ describe('kit Pâques', () => {
   });
 
   test('badge événement générique sans année, 3 parties complètes', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(45);
+    expect(BADGE_DEFINITIONS).toHaveLength(47);
     expect(BADGE_BY_ID.paques).toMatchObject({ name: 'Pâques', metric: 'paquesGames', target: 3 });
     expect(`${BADGE_BY_ID.paques.name} ${BADGE_BY_ID.paques.desc}`).not.toMatch(/20\d\d/);
     expect(read('src/server/routes.ts')).toContain("stats.paquesGames = (stats.paquesGames || 0) + 1");
@@ -102,14 +102,14 @@ describe('kit Pâques', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="paques"]');
     expect(css).toContain('.event-eggs');
-    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats { display:none; }');
+    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats,.event-bubbles,.event-confetti { display:none; }');
     const routes = read('src/server/routes.ts');
     expect(routes).toContain("theme === 'paques' ? 'Piza-House 🐣'");
     for (const icon of ['icon-paques-192.png', 'icon-paques-512.png', 'apple-touch-icon-paques.png']) {
       expect(fs.existsSync(path.join(root, 'public/icons', icon))).toBe(true);
     }
     const panel = read('src/components/AdminEventsPanel.tsx');
-    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween'");
+    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' || event.theme === 'ete'");
     expect(panel).toContain('logoImageForEvent(previewEvent)');
     expect(panel).toContain('backgroundImageForEvent(kind, previewEvent)');
   });

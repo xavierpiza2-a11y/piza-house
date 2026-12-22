@@ -64,7 +64,7 @@ describe('kit Saint-Valentin', () => {
   });
 
   test('badges événements génériques sans année', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(45);
+    expect(BADGE_DEFINITIONS).toHaveLength(47);
     expect(BADGE_BY_ID.noel_2026).toMatchObject({ name: 'Noël', metric: 'noel2026Games', target: 3 });
     expect(BADGE_BY_ID.saint_valentin).toMatchObject({ name: 'Saint-Valentin', metric: 'saintValentinGames', target: 3 });
     for (const badge of [BADGE_BY_ID.noel_2026, BADGE_BY_ID.saint_valentin]) {
@@ -93,7 +93,7 @@ describe('kit Saint-Valentin', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="saint-valentin"]');
     expect(css).toContain('.event-hearts');
-    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats { display:none; }');
+    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats,.event-bubbles,.event-confetti { display:none; }');
     const routes = read('src/server/routes.ts');
     expect(routes).toContain("name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘'");
     expect(routes).toContain('/icons/icon${theme ? `-${theme}` : \'\'}-192.png');
@@ -102,7 +102,7 @@ describe('kit Saint-Valentin', () => {
       expect(fs.existsSync(path.join(root, 'public/icons', icon))).toBe(true);
     }
     const panel = read('src/components/AdminEventsPanel.tsx');
-    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween'");
+    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' || event.theme === 'ete'");
     expect(panel).toContain('logoImageForEvent(previewEvent)');
     expect(panel).toContain('backgroundImageForEvent(kind, previewEvent)');
   });

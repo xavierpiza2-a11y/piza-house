@@ -151,6 +151,59 @@ import bgQuizHalloween from '../assets/images/3d/bg-game-quiz-halloween.webp';
 import bgArcadeHalloween from '../assets/images/3d/bg-game-arcade-halloween.webp';
 import badgeHalloween from '../assets/images/3d/badge-halloween.webp';
 import victoryHalloween from '../assets/images/3d/victory-halloween.webp';
+import stampEteSun from '../assets/images/3d/stamp-ete-sun.webp';
+import stampEteIcecream from '../assets/images/3d/stamp-ete-icecream.webp';
+import stampEteBuoy from '../assets/images/3d/stamp-ete-buoy.webp';
+import stampEtePalm from '../assets/images/3d/stamp-ete-palm.webp';
+import frameEteWaves from '../assets/images/3d/frame-ete-waves.webp';
+import frameEtePalms from '../assets/images/3d/frame-ete-palms.webp';
+import avatarEteChat from '../assets/images/3d/avatar-ete-chat.webp';
+import avatarEtePingouin from '../assets/images/3d/avatar-ete-pingouin.webp';
+import avatarEteRenard from '../assets/images/3d/avatar-ete-renard.webp';
+import avatarEtePizza from '../assets/images/3d/avatar-ete-pizza.webp';
+import avatarEteHibou from '../assets/images/3d/avatar-ete-hibou.webp';
+import avatarEteLicorne from '../assets/images/3d/avatar-ete-licorne.webp';
+import categoryEte from '../assets/images/3d/category-ete.webp';
+import logoEte from '../assets/images/3d/logo-piza-house-ete.webp';
+import logoEteBanner from '../assets/images/3d/logo-piza-house-ete-banner.webp';
+import gameBlindtestEte from '../assets/images/3d/game-blindtest-ete.webp';
+import gameClassiqueEte from '../assets/images/3d/game-bingo-classique-ete.webp';
+import gameExpressEte from '../assets/images/3d/game-bingo-express-ete.webp';
+import gameDefiEte from '../assets/images/3d/game-bingo-defi-ete.webp';
+import gameOriginalEte from '../assets/images/3d/game-bingo-original-ete.webp';
+import bgMenuEte from '../assets/images/3d/bg-menu-pizahouse-ete.webp';
+import bgBlindEte from '../assets/images/3d/bg-game-blindtest-ete.webp';
+import bgQuizEte from '../assets/images/3d/bg-game-quiz-ete.webp';
+import bgArcadeEte from '../assets/images/3d/bg-game-arcade-ete.webp';
+import badgeEte from '../assets/images/3d/badge-ete.webp';
+import victoryEte from '../assets/images/3d/victory-ete.webp';
+import stampAnniversaireCake from '../assets/images/3d/stamp-anniversaire-cake.webp';
+import stampAnniversaireCandle from '../assets/images/3d/stamp-anniversaire-candle.webp';
+import stampAnniversaireBalloon from '../assets/images/3d/stamp-anniversaire-balloon.webp';
+import stampAnniversaireGift from '../assets/images/3d/stamp-anniversaire-gift.webp';
+import frameAnniversaireBalloons from '../assets/images/3d/frame-anniversaire-balloons.webp';
+import frameAnniversaireConfetti from '../assets/images/3d/frame-anniversaire-confetti.webp';
+import avatarAnniversaireChat from '../assets/images/3d/avatar-anniversaire-chat.webp';
+import avatarAnniversairePingouin from '../assets/images/3d/avatar-anniversaire-pingouin.webp';
+import avatarAnniversaireRenard from '../assets/images/3d/avatar-anniversaire-renard.webp';
+import avatarAnniversairePizza from '../assets/images/3d/avatar-anniversaire-pizza.webp';
+import avatarAnniversaireHibou from '../assets/images/3d/avatar-anniversaire-hibou.webp';
+import avatarAnniversaireLicorne from '../assets/images/3d/avatar-anniversaire-licorne.webp';
+import categoryAnniversaire from '../assets/images/3d/category-anniversaire.webp';
+import logoAnniversaire from '../assets/images/3d/logo-piza-house-anniversaire.webp';
+import logoAnniversaireBanner from '../assets/images/3d/logo-piza-house-anniversaire-banner.webp';
+import gameBlindtestAnniversaire from '../assets/images/3d/game-blindtest-anniversaire.webp';
+import gameClassiqueAnniversaire from '../assets/images/3d/game-bingo-classique-anniversaire.webp';
+import gameExpressAnniversaire from '../assets/images/3d/game-bingo-express-anniversaire.webp';
+import gameDefiAnniversaire from '../assets/images/3d/game-bingo-defi-anniversaire.webp';
+import gameOriginalAnniversaire from '../assets/images/3d/game-bingo-original-anniversaire.webp';
+import bgMenuAnniversaire from '../assets/images/3d/bg-menu-pizahouse-anniversaire.webp';
+import bgBlindAnniversaire from '../assets/images/3d/bg-game-blindtest-anniversaire.webp';
+import bgQuizAnniversaire from '../assets/images/3d/bg-game-quiz-anniversaire.webp';
+import bgArcadeAnniversaire from '../assets/images/3d/bg-game-arcade-anniversaire.webp';
+import badgeAnniversaire from '../assets/images/3d/badge-anniversaire.webp';
+import victoryAnniversaire from '../assets/images/3d/victory-anniversaire.webp';
+
 
 import badgeParcours from '../assets/images/3d/badge-parcours.webp';
 import badgeOreille from '../assets/images/3d/badge-oreille.webp';
@@ -192,6 +245,8 @@ export const LOGO_IMAGES = {
   'saint-valentin': logoSaintValentin,
   paques: logoPaques,
   halloween: logoHalloween,
+  ete: logoEte,
+  anniversaire: logoAnniversaire,
 } as const;
 
 /** Visuels 3D des tuiles de jeux de l'accueil. */
@@ -219,12 +274,16 @@ export function isSaintValentinThemeActive(event?: AppEvent|null): boolean { ret
 export function isPaquesThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='paques'; }
 export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween };
 export function isHalloweenThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='halloween'; }
+export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte };
+export function isEteThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='ete'; }
+export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire };
+export function isAnniversaireThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='anniversaire'; }
 export function isNoelThemeActive(event?: AppEvent | null): boolean {
   return !!event && event.theme === 'noel' && event.toggles.theme;
 }
 
 export function logoImageForEvent(event?: AppEvent | null): string {
-  const t=eventThemeActive(event); return t==='noel'?LOGO_IMAGES.noel:t==='saint-valentin'?LOGO_IMAGES['saint-valentin']:t==='paques'?LOGO_IMAGES.paques:t==='halloween'?LOGO_IMAGES.halloween:LOGO_IMAGES.normal;
+  const t=eventThemeActive(event); return t==='noel'?LOGO_IMAGES.noel:t==='saint-valentin'?LOGO_IMAGES['saint-valentin']:t==='paques'?LOGO_IMAGES.paques:t==='halloween'?LOGO_IMAGES.halloween:t==='ete'?LOGO_IMAGES.ete:t==='anniversaire'?LOGO_IMAGES.anniversaire:LOGO_IMAGES.normal;
 }
 
 /** Bandeau accueil pleine largeur : fond harmonisé, P/casque/nom entiers. */
@@ -234,10 +293,12 @@ export const LOGO_BANNER_IMAGES = {
   'saint-valentin': logoSaintValentinBanner,
   paques: logoPaquesBanner,
   halloween: logoHalloweenBanner,
+  ete: logoEteBanner,
+  anniversaire: logoAnniversaireBanner,
 } as const;
 
 export function logoBannerImageForEvent(event?: AppEvent | null): string {
-  const t=eventThemeActive(event); return t==='noel'?LOGO_BANNER_IMAGES.noel:t==='saint-valentin'?LOGO_BANNER_IMAGES['saint-valentin']:t==='paques'?LOGO_BANNER_IMAGES.paques:t==='halloween'?LOGO_BANNER_IMAGES.halloween:LOGO_BANNER_IMAGES.normal;
+  const t=eventThemeActive(event); return t==='noel'?LOGO_BANNER_IMAGES.noel:t==='saint-valentin'?LOGO_BANNER_IMAGES['saint-valentin']:t==='paques'?LOGO_BANNER_IMAGES.paques:t==='halloween'?LOGO_BANNER_IMAGES.halloween:t==='ete'?LOGO_BANNER_IMAGES.ete:t==='anniversaire'?LOGO_BANNER_IMAGES.anniversaire:LOGO_BANNER_IMAGES.normal;
 }
 
 export type BackgroundKind = 'menu' | 'blindtest' | 'quiz' | 'arcade';
@@ -256,7 +317,9 @@ export const BACKGROUND_IMAGES_NOEL: Record<BackgroundKind, string> = {
 export const BACKGROUND_IMAGES_SAINT_VALENTIN: Record<BackgroundKind,string>={menu:bgMenuValentin,blindtest:bgBlindValentin,quiz:bgQuizValentin,arcade:bgArcadeValentin};
 export const BACKGROUND_IMAGES_PAQUES: Record<BackgroundKind,string>={menu:bgMenuPaques,blindtest:bgBlindPaques,quiz:bgQuizPaques,arcade:bgArcadePaques};
 export const BACKGROUND_IMAGES_HALLOWEEN: Record<BackgroundKind,string>={menu:bgMenuHalloween,blindtest:bgBlindHalloween,quiz:bgQuizHalloween,arcade:bgArcadeHalloween};
-export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent | null): string { const t=eventThemeActive(event); return (t==='noel'?BACKGROUND_IMAGES_NOEL[kind]:t==='saint-valentin'?BACKGROUND_IMAGES_SAINT_VALENTIN[kind]:t==='paques'?BACKGROUND_IMAGES_PAQUES[kind]:t==='halloween'?BACKGROUND_IMAGES_HALLOWEEN[kind]:undefined)||BACKGROUND_IMAGES[kind]; }
+export const BACKGROUND_IMAGES_ETE: Record<BackgroundKind,string>={menu:bgMenuEte,blindtest:bgBlindEte,quiz:bgQuizEte,arcade:bgArcadeEte};
+export const BACKGROUND_IMAGES_ANNIVERSAIRE: Record<BackgroundKind,string>={menu:bgMenuAnniversaire,blindtest:bgBlindAnniversaire,quiz:bgQuizAnniversaire,arcade:bgArcadeAnniversaire};
+export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent | null): string { const t=eventThemeActive(event); return (t==='noel'?BACKGROUND_IMAGES_NOEL[kind]:t==='saint-valentin'?BACKGROUND_IMAGES_SAINT_VALENTIN[kind]:t==='paques'?BACKGROUND_IMAGES_PAQUES[kind]:t==='halloween'?BACKGROUND_IMAGES_HALLOWEEN[kind]:t==='ete'?BACKGROUND_IMAGES_ETE[kind]:t==='anniversaire'?BACKGROUND_IMAGES_ANNIVERSAIRE[kind]:undefined)||BACKGROUND_IMAGES[kind]; }
 
 /**
  * Fond TV selon l'écran : attente/appairage et salon en fond menu,
@@ -272,7 +335,7 @@ export function backgroundKindForTv(gameType?: string | null, phase?: string | n
 }
 
 export function gameImageForEvent(gameType: string, event?: AppEvent | null): string | undefined {
-  const t=eventThemeActive(event); return (t==='noel'?GAME_IMAGES_NOEL[gameType]:t==='saint-valentin'?GAME_IMAGES_SAINT_VALENTIN[gameType]:t==='paques'?GAME_IMAGES_PAQUES[gameType]:t==='halloween'?GAME_IMAGES_HALLOWEEN[gameType]:undefined)||GAME_IMAGES[gameType];
+  const t=eventThemeActive(event); return (t==='noel'?GAME_IMAGES_NOEL[gameType]:t==='saint-valentin'?GAME_IMAGES_SAINT_VALENTIN[gameType]:t==='paques'?GAME_IMAGES_PAQUES[gameType]:t==='halloween'?GAME_IMAGES_HALLOWEEN[gameType]:t==='ete'?GAME_IMAGES_ETE[gameType]:t==='anniversaire'?GAME_IMAGES_ANNIVERSAIRE[gameType]:undefined)||GAME_IMAGES[gameType];
 }
 
 export const STAMP_IMAGES: Record<string, string> = {
@@ -287,7 +350,7 @@ export const STAMP_IMAGES: Record<string, string> = {
   stamp_noel_tree: stampNoelTree,
   stamp_noel_gift: stampNoelGift,
   stamp_noel_snowflake: stampNoelSnowflake,
-  stamp_noel_hat: stampNoelHat, stamp_valentin_heart:stampValentinHeart, stamp_valentin_rose:stampValentinRose, stamp_valentin_cupidon:stampValentinCupidon, stamp_valentin_letter:stampValentinLetter, stamp_paques_egg:stampPaquesEgg, stamp_paques_chick:stampPaquesChick, stamp_paques_bunny:stampPaquesBunny, stamp_paques_carrot:stampPaquesCarrot, stamp_halloween_pumpkin:stampHalloweenPumpkin, stamp_halloween_ghost:stampHalloweenGhost, stamp_halloween_bat:stampHalloweenBat, stamp_halloween_candy:stampHalloweenCandy,
+  stamp_noel_hat: stampNoelHat, stamp_valentin_heart:stampValentinHeart, stamp_valentin_rose:stampValentinRose, stamp_valentin_cupidon:stampValentinCupidon, stamp_valentin_letter:stampValentinLetter, stamp_paques_egg:stampPaquesEgg, stamp_paques_chick:stampPaquesChick, stamp_paques_bunny:stampPaquesBunny, stamp_paques_carrot:stampPaquesCarrot, stamp_halloween_pumpkin:stampHalloweenPumpkin, stamp_halloween_ghost:stampHalloweenGhost, stamp_halloween_bat:stampHalloweenBat, stamp_halloween_candy:stampHalloweenCandy, stamp_ete_sun:stampEteSun, stamp_ete_icecream:stampEteIcecream, stamp_ete_buoy:stampEteBuoy, stamp_ete_palm:stampEtePalm, stamp_anniversaire_cake:stampAnniversaireCake, stamp_anniversaire_candle:stampAnniversaireCandle, stamp_anniversaire_balloon:stampAnniversaireBalloon, stamp_anniversaire_gift:stampAnniversaireGift,
 };
 
 /** Tampon par défaut, lui aussi plein case. */
@@ -308,7 +371,7 @@ export const FRAME_IMAGES: Record<string, string> = {
   frame_flames: frameFlames,
   frame_rainbow: frameRainbow,
   frame_noel_garland: frameNoelGarland,
-  frame_noel_snow: frameNoelSnow, frame_valentin_hearts:frameValentinHearts, frame_valentin_roses:frameValentinRoses, frame_paques_eggs:framePaquesEggs, frame_paques_flowers:framePaquesFlowers, frame_halloween_webs:frameHalloweenWebs, frame_halloween_pumpkins:frameHalloweenPumpkins,
+  frame_noel_snow: frameNoelSnow, frame_valentin_hearts:frameValentinHearts, frame_valentin_roses:frameValentinRoses, frame_paques_eggs:framePaquesEggs, frame_paques_flowers:framePaquesFlowers, frame_halloween_webs:frameHalloweenWebs, frame_halloween_pumpkins:frameHalloweenPumpkins, frame_ete_waves:frameEteWaves, frame_ete_palms:frameEtePalms, frame_anniversaire_balloons:frameAnniversaireBalloons, frame_anniversaire_confetti:frameAnniversaireConfetti,
 };
 
 export const NEW_AVATAR_IMAGES = {
@@ -323,7 +386,7 @@ export const NEW_AVATAR_IMAGES = {
   avatar_noel_lutin: avatarNoelLutin,
   avatar_noel_bonhomme: avatarNoelBonhomme,
   avatar_noel_renne: avatarNoelRenne,
-  avatar_noel_pizza: avatarNoelPizza, avatar_valentin_chat:avatarValentinChat, avatar_valentin_pingouins:avatarValentinPingouins, avatar_valentin_renard:avatarValentinRenard, avatar_valentin_pizza:avatarValentinPizza, avatar_valentin_cupidon:avatarValentinCupidon, avatar_valentin_licorne:avatarValentinLicorne, avatar_paques_lapin:avatarPaquesLapin, avatar_paques_poussin:avatarPaquesPoussin, avatar_paques_chat:avatarPaquesChat, avatar_paques_pizza:avatarPaquesPizza, avatar_paques_renard:avatarPaquesRenard, avatar_paques_licorne:avatarPaquesLicorne, avatar_halloween_chat:avatarHalloweenChat, avatar_halloween_fantome:avatarHalloweenFantome, avatar_halloween_citrouille:avatarHalloweenCitrouille, avatar_halloween_pizza:avatarHalloweenPizza, avatar_halloween_hibou:avatarHalloweenHibou, avatar_halloween_licorne:avatarHalloweenLicorne,
+  avatar_noel_pizza: avatarNoelPizza, avatar_valentin_chat:avatarValentinChat, avatar_valentin_pingouins:avatarValentinPingouins, avatar_valentin_renard:avatarValentinRenard, avatar_valentin_pizza:avatarValentinPizza, avatar_valentin_cupidon:avatarValentinCupidon, avatar_valentin_licorne:avatarValentinLicorne, avatar_paques_lapin:avatarPaquesLapin, avatar_paques_poussin:avatarPaquesPoussin, avatar_paques_chat:avatarPaquesChat, avatar_paques_pizza:avatarPaquesPizza, avatar_paques_renard:avatarPaquesRenard, avatar_paques_licorne:avatarPaquesLicorne, avatar_halloween_chat:avatarHalloweenChat, avatar_halloween_fantome:avatarHalloweenFantome, avatar_halloween_citrouille:avatarHalloweenCitrouille, avatar_halloween_pizza:avatarHalloweenPizza, avatar_halloween_hibou:avatarHalloweenHibou, avatar_halloween_licorne:avatarHalloweenLicorne, avatar_ete_chat:avatarEteChat, avatar_ete_pingouin:avatarEtePingouin, avatar_ete_renard:avatarEteRenard, avatar_ete_pizza:avatarEtePizza, avatar_ete_hibou:avatarEteHibou, avatar_ete_licorne:avatarEteLicorne, avatar_anniversaire_chat:avatarAnniversaireChat, avatar_anniversaire_pingouin:avatarAnniversairePingouin, avatar_anniversaire_renard:avatarAnniversaireRenard, avatar_anniversaire_pizza:avatarAnniversairePizza, avatar_anniversaire_hibou:avatarAnniversaireHibou, avatar_anniversaire_licorne:avatarAnniversaireLicorne,
 } as const;
 
 /** Éléments 3D transparents des effets de victoire (confettis). */
@@ -331,7 +394,7 @@ export const VICTORY_IMAGES: Record<string, string> = {
   victory_pizza: victoryPizza,
   victory_stars: victoryStars,
   victory_neon: victoryNeon,
-  victory_noel: victoryNoel, victory_valentin: victoryValentin, victory_paques: victoryPaques, victory_halloween: victoryHalloween,
+  victory_noel: victoryNoel, victory_valentin: victoryValentin, victory_paques: victoryPaques, victory_halloween: victoryHalloween, victory_ete: victoryEte, victory_anniversaire: victoryAnniversaire,
 };
 
 /** Image 3D d'une catégorie, retrouvée par slug, id ou nom. */
@@ -349,6 +412,8 @@ export function categoryImage(category: { id?: string; name?: string; slug?: str
   if (/saint-valentin|saint valentin/.test(text)) return categorySaintValentin;
   if (/paques/.test(text)) return categoryPaques;
   if (/halloween/.test(text)) return categoryHalloween;
+  if (/(^|[: ])ete($|[: ])/.test(text)) return categoryEte;
+  if (/anniversaire/.test(text)) return categoryAnniversaire;
   if (/noel/.test(text)) return categoryNoel;
   return null;
 }
@@ -390,4 +455,4 @@ export const BADGE_FAMILY_IMAGES: Record<string, string> = {
   evenements: badgeNoel,
 };
 
-export const BADGE_IMAGES: Record<string,string> = { noel_2026: badgeNoel, saint_valentin: badgeSaintValentin, paques: badgePaques, halloween: badgeHalloween };
+export const BADGE_IMAGES: Record<string,string> = { noel_2026: badgeNoel, saint_valentin: badgeSaintValentin, paques: badgePaques, halloween: badgeHalloween, ete: badgeEte, anniversaire: badgeAnniversaire };

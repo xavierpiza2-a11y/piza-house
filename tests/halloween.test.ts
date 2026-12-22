@@ -97,7 +97,7 @@ describe('kit Halloween', () => {
   });
 
   test('badge événement générique sans année, 3 parties complètes', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(45);
+    expect(BADGE_DEFINITIONS).toHaveLength(47);
     expect(BADGE_BY_ID.halloween).toMatchObject({ name: 'Halloween', metric: 'halloweenGames', target: 3 });
     expect(`${BADGE_BY_ID.halloween.name} ${BADGE_BY_ID.halloween.desc}`).not.toMatch(/20\d\d/);
     expect(read('src/server/routes.ts')).toContain("stats.halloweenGames = (stats.halloweenGames || 0) + 1");
@@ -123,14 +123,14 @@ describe('kit Halloween', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="halloween"]');
     expect(css).toContain('.event-bats');
-    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats { display:none; }');
+    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats,.event-bubbles,.event-confetti { display:none; }');
     const routes = read('src/server/routes.ts');
     expect(routes).toContain("theme === 'halloween' ? 'Piza-House 🎃'");
     for (const icon of ['icon-halloween-192.png', 'icon-halloween-512.png', 'apple-touch-icon-halloween.png']) {
       expect(fs.existsSync(path.join(root, 'public/icons', icon))).toBe(true);
     }
     const panel = read('src/components/AdminEventsPanel.tsx');
-    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween'");
+    expect(panel).toContain("event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween' || event.theme === 'ete'");
     expect(panel).toContain('logoImageForEvent(previewEvent)');
     expect(panel).toContain('backgroundImageForEvent(kind, previewEvent)');
   });

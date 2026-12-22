@@ -1,7 +1,8 @@
 import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
 import type { AdminPlaylistSummary } from './admin';
-import type { AppEvent, EventStatus } from './events';
+import type { AppEvent, EventStatus, ShopCollectionState } from './events';
+export type { ShopCollectionState } from './events';
 import { LEGAL_VERSION } from './legal';
 export type { AppEvent, EventStatus } from './events';
 
@@ -1330,9 +1331,11 @@ export interface AdminDashboard {
     saintValentin: { categories: number; visibleCategories: number; playlists: number; tracks: number };
     paques: { categories: number; visibleCategories: number; playlists: number; tracks: number };
     halloween: { categories: number; visibleCategories: number; playlists: number; tracks: number };
+    ete: { categories: number; visibleCategories: number; playlists: number; tracks: number };
+    anniversaire: { categories: number; visibleCategories: number; playlists: number; tracks: number };
   };
   ai: Record<'claude' | 'gemini', { configured: boolean; model: string }>;
-  shopCollections: { noel: { visible: boolean }; 'saint-valentin': { visible: boolean }; paques: { visible: boolean }; halloween: { visible: boolean } };
+  shopCollections: Record<string, ShopCollectionState>;
   events?: { total: number; active: string | null };
   trash: { users: number; playlists: number; expiringWithin7Days: number };
   backup: { detected: boolean; at: number | null };
@@ -1379,25 +1382,41 @@ export async function deleteRoomAdmin(
   return { ok: false, error: err.error };
 }
 
-export async function getShopCollections(): Promise<{ noelVisible: boolean; collections: Record<string, boolean> }> {
+export async function getShopCollections(): Promise<{
+  noelVisible: boolean;
+  collections: Record<string, boolean>;
+  details: Record<string, ShopCollectionState>;
+}> {
   try {
-    const res = await apiFetch(`${API_BASE}/shop/collections`);
-    if (!res.ok) return { noelVisible: false, collections: {} };
+    const res = await apiFetch(`${API_BASE}/shop/collections`, { cache: 'no-store' });
+    if (!res.ok) return { noelVisible: false, collections: {}, details: {} };
     const data = await res.json();
-    const collections = Object.fromEntries(Object.entries(data?.collections || {}).map(([k,v]:any)=>[k, v?.visible === true]));
-    return { noelVisible: collections.noel === true, collections };
-  } catch { return { noelVisible: false, collections: {} }; }
+    const details = Object.fromEntries(
+      Object.entries(data?.collections || {}).map(([k, v]: [string, any]) => [k, {
+        visible: v?.visible === true,
+        forced: v?.forced === true ? true : null,
+        eventVisible: v?.eventVisible === true,
+        source: v?.source === 'admin' || v?.source === 'event' ? v.source : 'hidden',
+      } as ShopCollectionState]),
+    );
+    const collections = Object.fromEntries(Object.entries(details).map(([k, v]) => [k, v.visible]));
+    return { noelVisible: collections.noel === true, collections, details };
+  } catch { return { noelVisible: false, collections: {}, details: {} }; }
 }
 
-export async function setShopCollectionVisible(slug: string, visible: boolean): Promise<{ ok: boolean; error?: string }> {
+export async function setShopCollectionVisible(
+  slug: string,
+  visible: boolean | null,
+): Promise<{ ok: boolean; error?: string; collections?: Record<string, ShopCollectionState> }> {
   const res = await apiFetch(`${API_BASE}/admin/shop-collections/${encodeURIComponent(slug)}`, {
     method: 'PUT',
+    cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ visible }),
   });
-  if (res.ok) return { ok: true };
-  const err = await res.json().catch(() => ({}));
-  return { ok: false, error: err.error };
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, collections: data.collections };
+  return { ok: false, error: data.error };
 }
 
 

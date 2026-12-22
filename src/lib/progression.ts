@@ -89,6 +89,8 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('saint_valentin','evenements','💘','Saint-Valentin','Jouer 3 parties pendant l’événement Saint-Valentin.','saintValentinGames',3,'or','Événement'),
   B('paques','evenements','🐣','Pâques','Jouer 3 parties pendant l’événement Pâques.','paquesGames',3,'or','Événement'),
   B('halloween','evenements','🎃','Halloween','Jouer 3 parties pendant l’événement Halloween.','halloweenGames',3,'or','Événement'),
+  B('ete','evenements','☀️','Été','Jouer 3 parties pendant l’événement Été.','eteGames',3,'or','Événement'),
+  B('anniversaire','evenements','🎂','Anniversaire','Jouer 3 parties pendant l’événement Anniversaire.','anniversaireGames',3,'or','Événement'),
 ];
 
 export const BADGE_BY_ID: Record<string, BadgeDefinition> = Object.fromEntries(
@@ -299,6 +301,6 @@ export function profileMetrics(profile: {
     starsEarnedTotal: profile.progression?.starsEarnedTotal ?? profile.stars ?? 0,
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: stats.seasonalPurchases || 0,
-    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0, halloweenGames: stats.halloweenGames || 0,
+    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0, halloweenGames: stats.halloweenGames || 0, eteGames: stats.eteGames || 0, anniversaireGames: stats.anniversaireGames || 0,
   };
 }

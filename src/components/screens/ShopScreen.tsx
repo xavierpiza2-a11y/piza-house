@@ -3,6 +3,7 @@ import { UserProfile } from '../../types';
 import { DESIGN_AVATARS } from '../../lib/constants';
 import { collectionSlugForAvatarId, collectionSlugForCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
 import { getShopCollections } from '../../lib/api';
+import { EVENT_REFRESH_EVENT } from '../../lib/events';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Icon3D } from '../Icon3D';
 import {
@@ -54,15 +55,27 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  // Collection Noël masquée par l'admin : les articles non possédés
+  // Collection masquée (événement ou désactivation admin) : les non possédés
   // disparaissent de la boutique, les possédés/équipés restent.
   const [collections, setCollections] = useState<Record<string,boolean>>({}); const collectionVisible=(slug:string|null)=>!slug||collections[slug]===true;
   useEffect(() => {
     let cancelled = false;
-    getShopCollections().then(({ collections: visible }) => {
-      if (!cancelled) setCollections(visible);
-    });
-    return () => { cancelled = true; };
+    const refresh = () => {
+      getShopCollections().then(({ collections: visible }) => {
+        if (!cancelled) setCollections(visible);
+      });
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh();
+    window.addEventListener(EVENT_REFRESH_EVENT, refresh);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(EVENT_REFRESH_EVENT, refresh);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   if (!profile) {
