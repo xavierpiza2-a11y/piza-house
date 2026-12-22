@@ -72,6 +72,34 @@ import bgGameQuizNoel from '../assets/images/3d/bg-game-quiz-noel.webp';
 import bgGameArcadeNoel from '../assets/images/3d/bg-game-arcade-noel.webp';
 import type { AppEvent } from './events';
 
+
+import stampValentinHeart from '../assets/images/3d/stamp-valentin-heart.webp';
+import stampValentinRose from '../assets/images/3d/stamp-valentin-rose.webp';
+import stampValentinCupidon from '../assets/images/3d/stamp-valentin-cupidon.webp';
+import stampValentinLetter from '../assets/images/3d/stamp-valentin-letter.webp';
+import frameValentinHearts from '../assets/images/3d/frame-valentin-hearts.webp';
+import frameValentinRoses from '../assets/images/3d/frame-valentin-roses.webp';
+import avatarValentinChat from '../assets/images/3d/avatar-valentin-chat.webp';
+import avatarValentinPingouins from '../assets/images/3d/avatar-valentin-pingouins.webp';
+import avatarValentinRenard from '../assets/images/3d/avatar-valentin-renard.webp';
+import avatarValentinPizza from '../assets/images/3d/avatar-valentin-pizza.webp';
+import avatarValentinCupidon from '../assets/images/3d/avatar-valentin-cupidon.webp';
+import avatarValentinLicorne from '../assets/images/3d/avatar-valentin-licorne.webp';
+import categorySaintValentin from '../assets/images/3d/category-saint-valentin.webp';
+import logoSaintValentin from '../assets/images/3d/logo-piza-house-saint-valentin.webp';
+import logoSaintValentinBanner from '../assets/images/3d/logo-piza-house-saint-valentin-banner.webp';
+import gameBlindtestValentin from '../assets/images/3d/game-blindtest-saint-valentin.webp';
+import gameClassiqueValentin from '../assets/images/3d/game-bingo-classique-saint-valentin.webp';
+import gameExpressValentin from '../assets/images/3d/game-bingo-express-saint-valentin.webp';
+import gameDefiValentin from '../assets/images/3d/game-bingo-defi-saint-valentin.webp';
+import gameOriginalValentin from '../assets/images/3d/game-bingo-original-saint-valentin.webp';
+import bgMenuValentin from '../assets/images/3d/bg-menu-pizahouse-saint-valentin.webp';
+import bgBlindValentin from '../assets/images/3d/bg-game-blindtest-saint-valentin.webp';
+import bgQuizValentin from '../assets/images/3d/bg-game-quiz-saint-valentin.webp';
+import bgArcadeValentin from '../assets/images/3d/bg-game-arcade-saint-valentin.webp';
+import badgeSaintValentin from '../assets/images/3d/badge-saint-valentin.webp';
+import victoryValentin from '../assets/images/3d/victory-valentin.webp';
+
 import badgeParcours from '../assets/images/3d/badge-parcours.webp';
 import badgeOreille from '../assets/images/3d/badge-oreille.webp';
 import badgeRapidite from '../assets/images/3d/badge-rapidite.webp';
@@ -109,6 +137,7 @@ import victoryNoel from '../assets/images/3d/victory-noel.webp';
 export const LOGO_IMAGES = {
   normal: logoPizaHouse,
   noel: logoPizaHouseNoel,
+  'saint-valentin': logoSaintValentin,
 } as const;
 
 /** Visuels 3D des tuiles de jeux de l'accueil. */
@@ -129,22 +158,26 @@ export const GAME_IMAGES_NOEL: Record<string, string> = {
   bingo_original: gameBingoOriginalNoel,
 };
 
+export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin };
+export function eventThemeActive(event?: AppEvent|null): string|null { return event && event.toggles.theme ? event.theme : null; }
+export function isSaintValentinThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='saint-valentin'; }
 export function isNoelThemeActive(event?: AppEvent | null): boolean {
   return !!event && event.theme === 'noel' && event.toggles.theme;
 }
 
 export function logoImageForEvent(event?: AppEvent | null): string {
-  return isNoelThemeActive(event) ? LOGO_IMAGES.noel : LOGO_IMAGES.normal;
+  const t=eventThemeActive(event); return t==='noel'?LOGO_IMAGES.noel:t==='saint-valentin'?LOGO_IMAGES['saint-valentin']:LOGO_IMAGES.normal;
 }
 
 /** Bandeau accueil pleine largeur : fond harmonisé, P/casque/nom entiers. */
 export const LOGO_BANNER_IMAGES = {
   normal: logoPizaHouseBanner,
   noel: logoPizaHouseNoelBanner,
+  'saint-valentin': logoSaintValentinBanner,
 } as const;
 
 export function logoBannerImageForEvent(event?: AppEvent | null): string {
-  return isNoelThemeActive(event) ? LOGO_BANNER_IMAGES.noel : LOGO_BANNER_IMAGES.normal;
+  const t=eventThemeActive(event); return t==='noel'?LOGO_BANNER_IMAGES.noel:t==='saint-valentin'?LOGO_BANNER_IMAGES['saint-valentin']:LOGO_BANNER_IMAGES.normal;
 }
 
 export type BackgroundKind = 'menu' | 'blindtest' | 'quiz' | 'arcade';
@@ -160,9 +193,8 @@ export const BACKGROUND_IMAGES_NOEL: Record<BackgroundKind, string> = {
   quiz: bgGameQuizNoel,
   arcade: bgGameArcadeNoel,
 };
-export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent | null): string {
-  return (isNoelThemeActive(event) ? BACKGROUND_IMAGES_NOEL[kind] : undefined) || BACKGROUND_IMAGES[kind];
-}
+export const BACKGROUND_IMAGES_SAINT_VALENTIN: Record<BackgroundKind,string>={menu:bgMenuValentin,blindtest:bgBlindValentin,quiz:bgQuizValentin,arcade:bgArcadeValentin};
+export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent | null): string { const t=eventThemeActive(event); return (t==='noel'?BACKGROUND_IMAGES_NOEL[kind]:t==='saint-valentin'?BACKGROUND_IMAGES_SAINT_VALENTIN[kind]:undefined)||BACKGROUND_IMAGES[kind]; }
 
 /**
  * Fond TV selon l'écran : attente/appairage et salon en fond menu,
@@ -178,7 +210,7 @@ export function backgroundKindForTv(gameType?: string | null, phase?: string | n
 }
 
 export function gameImageForEvent(gameType: string, event?: AppEvent | null): string | undefined {
-  return (isNoelThemeActive(event) ? GAME_IMAGES_NOEL[gameType] : undefined) || GAME_IMAGES[gameType];
+  const t=eventThemeActive(event); return (t==='noel'?GAME_IMAGES_NOEL[gameType]:t==='saint-valentin'?GAME_IMAGES_SAINT_VALENTIN[gameType]:undefined)||GAME_IMAGES[gameType];
 }
 
 export const STAMP_IMAGES: Record<string, string> = {
@@ -193,7 +225,7 @@ export const STAMP_IMAGES: Record<string, string> = {
   stamp_noel_tree: stampNoelTree,
   stamp_noel_gift: stampNoelGift,
   stamp_noel_snowflake: stampNoelSnowflake,
-  stamp_noel_hat: stampNoelHat,
+  stamp_noel_hat: stampNoelHat, stamp_valentin_heart:stampValentinHeart, stamp_valentin_rose:stampValentinRose, stamp_valentin_cupidon:stampValentinCupidon, stamp_valentin_letter:stampValentinLetter,
 };
 
 /** Tampon par défaut, lui aussi plein case. */
@@ -214,7 +246,7 @@ export const FRAME_IMAGES: Record<string, string> = {
   frame_flames: frameFlames,
   frame_rainbow: frameRainbow,
   frame_noel_garland: frameNoelGarland,
-  frame_noel_snow: frameNoelSnow,
+  frame_noel_snow: frameNoelSnow, frame_valentin_hearts:frameValentinHearts, frame_valentin_roses:frameValentinRoses,
 };
 
 export const NEW_AVATAR_IMAGES = {
@@ -229,7 +261,7 @@ export const NEW_AVATAR_IMAGES = {
   avatar_noel_lutin: avatarNoelLutin,
   avatar_noel_bonhomme: avatarNoelBonhomme,
   avatar_noel_renne: avatarNoelRenne,
-  avatar_noel_pizza: avatarNoelPizza,
+  avatar_noel_pizza: avatarNoelPizza, avatar_valentin_chat:avatarValentinChat, avatar_valentin_pingouins:avatarValentinPingouins, avatar_valentin_renard:avatarValentinRenard, avatar_valentin_pizza:avatarValentinPizza, avatar_valentin_cupidon:avatarValentinCupidon, avatar_valentin_licorne:avatarValentinLicorne,
 } as const;
 
 /** Éléments 3D transparents des effets de victoire (confettis). */
@@ -237,7 +269,7 @@ export const VICTORY_IMAGES: Record<string, string> = {
   victory_pizza: victoryPizza,
   victory_stars: victoryStars,
   victory_neon: victoryNeon,
-  victory_noel: victoryNoel,
+  victory_noel: victoryNoel, victory_valentin: victoryValentin,
 };
 
 /** Image 3D d'une catégorie, retrouvée par slug, id ou nom. */
@@ -252,6 +284,7 @@ export function categoryImage(category: { id?: string; name?: string; slug?: str
   if (/annees-2000|annees 2000/.test(text)) return category2000s;
   if (/chanson-francaise|chanson francaise/.test(text)) return categoryFrench;
   if (/films-disney|films, disney|generiques/.test(text)) return categoryFilms;
+  if (/saint-valentin|saint valentin/.test(text)) return categorySaintValentin;
   if (/noel/.test(text)) return categoryNoel;
   return null;
 }
@@ -292,3 +325,5 @@ export const BADGE_FAMILY_IMAGES: Record<string, string> = {
   collection: badgeCollection,
   evenements: badgeNoel,
 };
+
+export const BADGE_IMAGES: Record<string,string> = { noel_2026: badgeNoel, saint_valentin: badgeSaintValentin };

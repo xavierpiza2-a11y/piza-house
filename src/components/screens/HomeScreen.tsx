@@ -95,7 +95,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="wrap">
-      <div className={`home-logo-banner${isNoelThemeActive(activeEvent) ? ' is-noel' : ''}`}>
+      <div className={`home-logo-banner${activeEvent?.toggles.theme && (activeEvent.theme === 'noel' || activeEvent.theme === 'saint-valentin') ? ` is-${activeEvent.theme}` : ''}`}>
         <img src={logoBannerImageForEvent(activeEvent)} alt="Piza-House" loading="eager" decoding="async" />
       </div>
       {/* Header */}

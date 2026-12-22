@@ -3,7 +3,7 @@
 // Europe/Paris, activation manuelle prioritaire, priorité en cas de
 // chevauchement (un seul thème visuel actif à la fois).
 
-export type EventTheme = 'noel' | 'halloween' | 'paques' | 'ete' | 'anniversaire' | 'generique';
+export type EventTheme = 'noel' | 'saint-valentin' | 'halloween' | 'paques' | 'ete' | 'anniversaire' | 'generique';
 export type EventManualMode = 'auto' | 'on' | 'off';
 export type EventStatus = 'active' | 'scheduled' | 'ended' | 'disabled' | 'standby';
 
@@ -39,6 +39,7 @@ export interface AppEvent {
 
 export const EVENT_THEMES: { id: EventTheme; label: string; emoji: string }[] = [
   { id: 'noel', label: 'Noël', emoji: '🎄' },
+  { id: 'saint-valentin', label: 'Saint-Valentin', emoji: '💘' },
   { id: 'halloween', label: 'Halloween', emoji: '🎃' },
   { id: 'paques', label: 'Pâques', emoji: '🐣' },
   { id: 'ete', label: 'Été', emoji: '☀️' },
@@ -89,10 +90,10 @@ export function normalizeEvent(raw: any, now = Date.now()): AppEvent | null {
     },
     collectionSlug: typeof raw.collectionSlug === 'string' && raw.collectionSlug.trim()
       ? slugify(raw.collectionSlug) || null
-      : theme === 'noel' ? 'noel' : null,
+      : theme === 'noel' || theme === 'saint-valentin' ? theme : null,
     categorySlug: typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
       ? slugify(raw.categorySlug) || null
-      : theme === 'noel' ? 'noel' : null,
+      : theme === 'noel' || theme === 'saint-valentin' ? theme : null,
     createdAt: tsOrNull(raw.createdAt) || now,
     updatedAt: tsOrNull(raw.updatedAt) || now,
   };
@@ -133,6 +134,15 @@ export function defaultNoelEvent(now = Date.now(), shopVisible = true): AppEvent
     createdAt: startsAt,
     updatedAt: startsAt,
   };
+}
+
+export function defaultSaintValentinEvent(now = Date.now()): AppEvent {
+  const year = new Date(now).getUTCFullYear();
+  let startsAt = Date.UTC(year, 1, 7, -1, 0, 0); // 7 fév. 00:00 Paris
+  let endsAt = Date.UTC(year, 1, 16, -1, 0, 0); // 16 fév. 00:00 Paris, 15 inclus
+  if (now >= endsAt) { startsAt = Date.UTC(year + 1, 1, 7, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 16, -1, 0, 0); }
+  return { id:'saint-valentin', name:'Saint-Valentin', theme:'saint-valentin', startsAt, endsAt, manual:'auto', priority:20,
+    toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'saint-valentin', categorySlug:'saint-valentin', createdAt:startsAt, updatedAt:startsAt };
 }
 
 export function isEventScheduledActive(event: AppEvent, now = Date.now()): boolean {

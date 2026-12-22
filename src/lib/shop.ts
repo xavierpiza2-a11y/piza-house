@@ -33,6 +33,8 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   // Collection Noël 🎄
   { id: 'frame_noel_garland', kind: 'frame', name: 'Cadre guirlande de Noël', desc: 'Une guirlande lumineuse de Noël autour de ton avatar.', price: 450, icon: '🎄' },
   { id: 'frame_noel_snow', kind: 'frame', name: 'Cadre neige de Noël', desc: 'Un anneau de neige et de flocons autour de ton avatar.', price: 600, icon: '❄️' },
+  { id: 'frame_valentin_hearts', kind: 'frame', name: 'Cadre cœurs Saint-Valentin', desc: 'Une guirlande de cœurs autour de ton avatar.', price: 450, icon: '💘' },
+  { id: 'frame_valentin_roses', kind: 'frame', name: 'Cadre roses Saint-Valentin', desc: 'Un anneau de roses autour de ton avatar.', price: 600, icon: '🌹' },
   // Titres
   { id: 'title_blind_king', kind: 'title', name: 'Roi du Blind Test', desc: 'Le titre des oreilles les plus rapides.', price: 200, icon: '🎧' },
   { id: 'title_bingo_queen', kind: 'title', name: 'Reine du Bingo', desc: 'Le titre de celles qui tamponnent juste.', price: 300, icon: '👸' },
@@ -42,6 +44,9 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'title_noel_king', kind: 'title', name: 'Roi de Noël', desc: 'Le roi incontesté des fêtes de fin d’année.', price: 300, icon: '👑' },
   { id: 'title_noel_queen', kind: 'title', name: 'Reine des neiges', desc: 'La reine des neiges et des soirées d’hiver.', price: 400, icon: '❄️' },
   { id: 'title_noel_sleigh', kind: 'title', name: 'Terreur du traîneau', desc: 'Même les rennes tremblent quand tu arrives.', price: 550, icon: '🛷' },
+  { id: 'title_valentin_king', kind: 'title', name: 'Roi des cœurs', desc: 'Le roi incontesté des cœurs de la soirée.', price: 300, icon: '👑' },
+  { id: 'title_valentin_queen', kind: 'title', name: 'Reine de la Saint-Valentin', desc: 'La reine des soirées romantiques.', price: 400, icon: '💘' },
+  { id: 'title_valentin_terror', kind: 'title', name: 'Terreur des cœurs', desc: 'Même Cupidon tremble quand tu arrives.', price: 550, icon: '🏹' },
   // Tampons bingo
   { id: 'stamp_pizza', kind: 'stamp', name: 'Tampon pizza', desc: 'Tamponne tes cases avec une part de pizza.', price: 100, icon: '🍕' },
   { id: 'stamp_star', kind: 'stamp', name: 'Tampon étoile', desc: 'Une étoile brillante sur chaque case juste.', price: 175, icon: '⭐' },
@@ -55,11 +60,16 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'stamp_noel_gift', kind: 'stamp', name: 'Tampon cadeau', desc: 'Un cadeau de Noël plein case, à déballer en gagnant.', price: 300, icon: '🎁' },
   { id: 'stamp_noel_snowflake', kind: 'stamp', name: 'Tampon flocon', desc: 'Un flocon de neige plein case qui couvre la case.', price: 350, icon: '❄️' },
   { id: 'stamp_noel_hat', kind: 'stamp', name: 'Tampon bonnet de Noël', desc: 'Le bonnet du père Noël plein case sur tes cases justes.', price: 400, icon: '🎅' },
+  { id: 'stamp_valentin_heart', kind: 'stamp', name: 'Tampon cœur', desc: 'Un cœur plein case sur chaque case juste.', price: 250, icon: '💘' },
+  { id: 'stamp_valentin_rose', kind: 'stamp', name: 'Tampon rose', desc: 'Une rose plein case, à offrir en gagnant.', price: 300, icon: '🌹' },
+  { id: 'stamp_valentin_cupidon', kind: 'stamp', name: 'Tampon Cupidon', desc: 'La flèche de Cupidon plein case qui couvre la case.', price: 350, icon: '🏹' },
+  { id: 'stamp_valentin_letter', kind: 'stamp', name: 'Tampon lettre d’amour', desc: 'Une lettre d’amour plein case sur tes cases justes.', price: 400, icon: '💌' },
   // Effets de victoire
   { id: 'victory_pizza', kind: 'victory', name: 'Confettis pizza', desc: 'Une pluie de confettis pizza quand tu gagnes.', price: 300, icon: '🍕' },
   { id: 'victory_stars', kind: 'victory', name: "Pluie d'étoiles", desc: "Une pluie d'étoiles pour célébrer ta victoire.", price: 500, icon: '🌟' },
   { id: 'victory_neon', kind: 'victory', name: "Feu d'artifice néon", desc: "Un feu d'artifice néon digne d'une grande finale.", price: 700, icon: '🎆' },
   { id: 'victory_noel', kind: 'victory', name: 'Neige et cadeaux de Noël', desc: 'Une pluie de neige et de cadeaux quand tu gagnes.', price: 700, icon: '🎁' },
+  { id: 'victory_valentin', kind: 'victory', name: 'Pluie de cœurs et pétales', desc: 'Une pluie de cœurs et de pétales quand tu gagnes.', price: 700, icon: '💘' },
   // Récompenses de niveaux : jamais achetables, attribuées par le serveur.
   { id: 'frame_level10', kind: 'frame', name: 'Cadre As de la soirée', desc: 'Cadre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
   { id: 'title_level10', kind: 'title', name: 'As de la soirée', desc: 'Titre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
@@ -132,16 +142,27 @@ export const NOEL_AVATAR_IDS = [
   'avatar_noel_chat', 'avatar_noel_pingouin', 'avatar_noel_lutin',
   'avatar_noel_bonhomme', 'avatar_noel_renne', 'avatar_noel_pizza',
 ] as const;
-
-export function isNoelAvatarId(id: unknown): boolean {
-  return typeof id === 'string' && (NOEL_AVATAR_IDS as readonly string[]).includes(id);
+export const VALENTIN_AVATAR_IDS = [
+  'avatar_valentin_chat', 'avatar_valentin_pingouins', 'avatar_valentin_renard',
+  'avatar_valentin_pizza', 'avatar_valentin_cupidon', 'avatar_valentin_licorne',
+] as const;
+export type SeasonalCollectionSlug = 'noel' | 'saint-valentin';
+export function collectionSlugForAvatarId(id: unknown): SeasonalCollectionSlug | null {
+  if (typeof id !== 'string') return null;
+  if ((NOEL_AVATAR_IDS as readonly string[]).includes(id)) return 'noel';
+  if ((VALENTIN_AVATAR_IDS as readonly string[]).includes(id)) return 'saint-valentin';
+  return null;
 }
-
-export function isNoelCosmeticId(id: unknown): boolean {
-  return typeof id === 'string' && SHOP_COSMETICS.some(
-    (c) => c.id === id && (c.id.includes('_noel_') || c.id === 'victory_noel')
-  );
+export function collectionSlugForCosmeticId(id: unknown): SeasonalCollectionSlug | null {
+  if (typeof id !== 'string' || !SHOP_COSMETICS.some((c) => c.id === id)) return null;
+  if (id.includes('_noel_') || id === 'victory_noel') return 'noel';
+  if (id.includes('_valentin_') || id === 'victory_valentin') return 'saint-valentin';
+  return null;
 }
+export function isSeasonalAvatarId(id: unknown): boolean { return collectionSlugForAvatarId(id) !== null; }
+export function isSeasonalCosmeticId(id: unknown): boolean { return collectionSlugForCosmeticId(id) !== null; }
+export function isNoelAvatarId(id: unknown): boolean { return collectionSlugForAvatarId(id) === 'noel'; }
+export function isNoelCosmeticId(id: unknown): boolean { return collectionSlugForCosmeticId(id) === 'noel'; }
 
 export function cosmeticById(id: unknown): ShopCosmetic | undefined {
   return typeof id === 'string' ? SHOP_COSMETICS.find((c) => c.id === id) : undefined;

@@ -231,6 +231,31 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
     image: NEW_AVATAR_IMAGES.avatar_noel_pizza,
     svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#78350f"/><polygon points="50,22 18,82 82,82" fill="#f59e0b"/></svg>`,
   },
+  // Collection Saint-Valentin 💘
+  avatar_valentin_chat: {
+    id: 'avatar_valentin_chat', name: 'Chat amoureux 🐱', price: 350, desc: 'Le chat de la maison, cœur et air malicieux.', image: NEW_AVATAR_IMAGES.avatar_valentin_chat,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_valentin_pingouins: {
+    id: 'avatar_valentin_pingouins', name: 'Pingouins en couple 🐧', price: 400, desc: 'Deux pingouins amoureux, prêts pour la soirée.', image: NEW_AVATAR_IMAGES.avatar_valentin_pingouins,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_valentin_renard: {
+    id: 'avatar_valentin_renard', name: 'Renard romantique 🦊', price: 500, desc: 'Le renard charmeur qui prépare la soirée en musique.', image: NEW_AVATAR_IMAGES.avatar_valentin_renard,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_valentin_pizza: {
+    id: 'avatar_valentin_pizza', name: 'Pizza cœur 🍕', price: 600, desc: 'La part de pizza des amoureux, cœur fondant.', image: NEW_AVATAR_IMAGES.avatar_valentin_pizza,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_valentin_cupidon: {
+    id: 'avatar_valentin_cupidon', name: 'Cupidon DJ 🏹', price: 750, desc: 'Cupidon aux platines, flèches et tubes d’amour.', image: NEW_AVATAR_IMAGES.avatar_valentin_cupidon,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_valentin_licorne: {
+    id: 'avatar_valentin_licorne', name: 'Licorne rose 🦄', price: 900, desc: 'Licorne rose aux platines de la Saint-Valentin.', image: NEW_AVATAR_IMAGES.avatar_valentin_licorne,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
 };
 
 export const BADGES: Badge[] = BADGE_DEFINITIONS.map((b) => ({
@@ -267,7 +292,7 @@ export function genCode(): string {
 
 export function randAvatar(): string {
   // Avatar invité tiré au hasard, hors collection Noël (boutique).
-  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_'));
+  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_') && !id.startsWith('avatar_valentin_'));
   return keys[Math.floor(Math.random() * keys.length)] || 'avatar_rockstar';
 }
 

@@ -5,7 +5,7 @@ import { PlaylistGameType, SavedGame, UserProfile } from '../types';
 import {
   announcedPlaylistSize,
   DEFAULT_CATEGORY_SLUGS,
-  isNoelCategory,
+  isSeasonalCategory,
   mixNumberForTitle,
   PLAYLISTS_PER_CATEGORY,
 } from './categories';
@@ -243,6 +243,7 @@ export function categoryQualitySlug(categoryId?: string, categoryName?: string):
   if (name.includes('annees 2000')) return 'annees-2000';
   if (name.includes('chanson francaise')) return 'chanson-francaise';
   if (name.includes('film') || name.includes('disney') || name.includes('generique')) return 'films-disney-generiques';
+  if (name.includes('saint valentin') || name.includes('saint-valentin')) return 'saint-valentin';
   if (name.includes('noel')) return 'noel';
   if (name.includes('tubes')) return 'tubes-ultra-connus';
   return suffix;
@@ -268,6 +269,7 @@ function likelyNonFrenchTitle(title: string): boolean {
   return english >= 2 && french === 0;
 }
 
+const VALENTIN_MARKERS=['amour','love','coeur','heart','romantique','valentin','cupidon','rose','baiser','toujours','forever'];
 const NOEL_MARKERS = [
   'noel', 'christmas', 'santa', 'jingle', 'pere noel', 'bonhomme de neige', 'neige', 'hiver',
   'sapin', 'renne', 'traineau', 'vive le vent', 'douce nuit', 'petit papa', 'feliz navidad',
@@ -373,7 +375,7 @@ export function buildAdminQualityIssues(
     // Nom / taille annoncée / thème : hors Noël, « Catégorie — Mix N »
     // sans suffixe de taille ni thème étranger ; Noël garde ses
     // sous-thèmes, seule une taille annoncée fausse y est signalée.
-    const noel = !!playlist.categoryId && isNoelCategory({
+    const noel = !!playlist.categoryId && isSeasonalCategory({
       id: playlist.categoryId,
       name: playlist.categoryName || '',
     });
@@ -514,6 +516,10 @@ export function buildAdminQualityIssues(
             trackId
           );
         }
+      }
+      if (slug === 'saint-valentin') {
+        const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
+        if (!VALENTIN_MARKERS.some((marker) => haystack.includes(marker))) push(playlist,'category-check','warning','Lien avec la Saint-Valentin non évident depuis le titre et l’album : à vérifier.',index,trackId);
       }
       if (slug === 'tubes-ultra-connus' && typeof metadata.rank === 'number' && metadata.rank > 0 && metadata.rank < 80000) {
         push(

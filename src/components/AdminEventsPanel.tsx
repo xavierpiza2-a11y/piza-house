@@ -10,7 +10,7 @@ import {
   updateAdminEvent,
 } from '../lib/api';
 import { AppEvent, EVENT_PREVIEW_KEY, EVENT_REFRESH_EVENT, EVENT_THEMES, EventManualMode, EventTheme, eventStateSentence, eventThemeMeta } from '../lib/events';
-import { BACKGROUND_IMAGES_NOEL, GAME_IMAGES_NOEL, LOGO_IMAGES } from '../lib/assets3d';
+import { backgroundImageForEvent, gameImageForEvent, logoImageForEvent } from '../lib/assets3d';
 
 const statusLabel: Record<string, string> = {
   active: '🟢 Actif maintenant',
@@ -89,8 +89,8 @@ export const AdminEventsPanel: React.FC = () => {
       manual: draft.manual,
       priority: draft.priority,
       toggles: draft.toggles,
-      collectionSlug: draft.theme === 'noel' ? 'noel' : null,
-      categorySlug: draft.theme === 'noel' ? 'noel' : null,
+      collectionSlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' ? draft.theme : null,
+      categorySlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' ? draft.theme : null,
     };
     const ok = await act(() => draft.id ? updateAdminEvent(draft.id, payload) : createAdminEvent(payload));
     if (ok) setDraft(null);
@@ -169,22 +169,22 @@ export const AdminEventsPanel: React.FC = () => {
                   event.toggles.categories && 'catégories',
                 ].filter(Boolean).join(' · ') || 'aucun élément activé'}
               </div>
-              {previewId === event.id && event.theme === 'noel' && (
-                <div className="event-preview-assets" aria-label="Aperçu local du logo, des pastilles et des fonds Noël">
-                  <img className="event-preview-logo" src={LOGO_IMAGES.noel} alt="Logo Piza-House Édition Noël" />
+              {previewId === event.id && (event.theme === 'noel' || event.theme === 'saint-valentin') && (() => { const previewEvent = { ...event, toggles: { ...event.toggles, theme: true } }; return (
+                <div className="event-preview-assets" aria-label={`Aperçu local du logo, des pastilles et des fonds ${event.name}`}>
+                  <img className="event-preview-logo" src={logoImageForEvent(previewEvent)} alt={`Logo Piza-House ${event.name}`} />
                   <div className="event-preview-games">
-                    {Object.entries(GAME_IMAGES_NOEL).map(([gameType, src]) => (
-                      <img key={gameType} src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+                    {['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'].map((gameType) => (
+                      <img key={gameType} src={gameImageForEvent(gameType, previewEvent)} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                     ))}
                   </div>
                   <div className="event-preview-backgrounds">
-                    {Object.entries(BACKGROUND_IMAGES_NOEL).map(([kind, src]) => (
-                      <img key={kind} src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+                    {(['menu','blindtest','quiz','arcade'] as const).map((kind) => (
+                      <img key={kind} src={backgroundImageForEvent(kind, previewEvent)} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                     ))}
                   </div>
-                  <span>👁️ Aperçu local · logo, pastilles et fonds Noël</span>
+                  <span>👁️ Aperçu local · logo, pastilles et fonds {event.name}</span>
                 </div>
-              )}
+              ); })()}
               <div className="pack-actions">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => preview(event)}>👁️ Aperçu</button>
                 <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setDraft({

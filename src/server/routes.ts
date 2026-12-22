@@ -69,8 +69,10 @@ import {
   defaultJokerInventory,
   isCosmeticKind,
   isJokerId,
-  isNoelAvatarId,
-  isNoelCosmeticId,
+  collectionSlugForAvatarId,
+  collectionSlugForCosmeticId,
+  isSeasonalAvatarId,
+  isSeasonalCosmeticId,
   jokerById,
   SHOP_COSMETICS,
 } from '../lib/shop';
@@ -85,7 +87,9 @@ import {
   categoryCounts,
   categoryMoveImbalanceWarning,
   isCategoryVisible,
+  categorySlug,
   isNoelCategory,
+  isSeasonalCategory,
   mixNumberForTitle,
   mixTitle,
   nextMixTitle,
@@ -214,6 +218,8 @@ const AVATAR_PRICES: Record<string, number> = {
   avatar_noel_bonhomme: 600,
   avatar_noel_renne: 750,
   avatar_noel_pizza: 900,
+  avatar_valentin_chat: 350, avatar_valentin_pingouins: 400, avatar_valentin_renard: 500,
+  avatar_valentin_pizza: 600, avatar_valentin_cupidon: 750, avatar_valentin_licorne: 900,
 };
 
 function cleanCount(value: unknown, max = 10_000_000): number {
@@ -244,7 +250,7 @@ const STAT_COUNT_KEYS = [
   'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
   'quines','doubles','cartons','firstBonuses','challengeWins','originalWins',
   'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
-  'eventGames','eventWins','noel2026Games','purchases','avatarPurchases',
+  'eventGames','eventWins','noel2026Games','saintValentinGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
 ] as const;
 const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'];
@@ -299,8 +305,8 @@ function progressionMetrics(user: StoredUser): MetricBag {
     starsEarnedTotal: progression.starsEarnedTotal,
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: Math.max(stats.seasonalPurchases || 0,
-      cosmetics.some((id) => isNoelCosmeticId(id)) || cleanUnlockedAvatars(user.unlockedAvatars).some((id) => isNoelAvatarId(id)) ? 1 : 0),
-    noel2026Games: stats.noel2026Games || 0,
+      cosmetics.some((id) => isSeasonalCosmeticId(id)) || cleanUnlockedAvatars(user.unlockedAvatars).some((id) => isSeasonalAvatarId(id)) ? 1 : 0),
+    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0,
   };
 }
 
@@ -535,15 +541,16 @@ async function activeEvent(now = Date.now()): Promise<AppEvent | null> {
   return resolveActiveEvent(state.events, now);
 }
 
-async function isNoelShopVisible(): Promise<boolean> {
+async function isShopCollectionVisible(slug: string): Promise<boolean> {
   const state = await getAdminState();
-  // L'événement actif contrôle la vente ; objets possédés conservés.
-  return isCollectionOnSale(state.events, 'noel');
+  return isCollectionOnSale(state.events, slug);
 }
-
-async function areNoelCategoriesOpen(): Promise<boolean> {
+async function isNoelShopVisible(): Promise<boolean> { return isShopCollectionVisible('noel'); }
+async function areSeasonalCategoriesOpen(category: PlaylistCategory): Promise<boolean> {
+  const slug = categorySlug(category);
+  if (!isSeasonalCategory(category)) return true;
   const state = await getAdminState();
-  return areEventCategoriesOpen(state.events, 'noel');
+  return areEventCategoriesOpen(state.events, slug);
 }
 
 async function recordFinishedRoom(code: string, room: Room | null | undefined): Promise<void> {
@@ -1285,12 +1292,13 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
     }
     // Collection Noël masquée par l'admin : aucun nouvel achat, mais un
     // avatar déjà possédé reste portable (objets conservés).
-    if (isNoelAvatarId(avatarId) && !(await isNoelShopVisible())) {
+    const avatarCollection = collectionSlugForAvatarId(avatarId);
+    if (avatarCollection && !(await isShopCollectionVisible(avatarCollection))) {
       const owner = (await getUser(uid)) as StoredUser | null;
       const owned = owner ? cleanUnlockedAvatars(owner.unlockedAvatars).includes(avatarId) : false;
       if (!owned) {
         return res.status(403).json({
-          error: 'La collection Noël est masquée pour le moment : cet avatar ne peut pas être acheté.',
+          error: 'Cette collection saisonnière est masquée pour le moment : cet avatar ne peut pas être acheté.',
           code: 'shop_collection_hidden',
         });
       }
@@ -1310,7 +1318,7 @@ apiRouter.post('/users/:uid/buy-avatar', requireAuth, async (req: AuthedRequest,
         user.stats = cleanStats(user.stats);
         user.stats.purchases = (user.stats.purchases || 0) + 1;
         user.stats.avatarPurchases = (user.stats.avatarPurchases || 0) + 1;
-        if (isNoelAvatarId(avatarId)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
+        if (collectionSlugForAvatarId(avatarId)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
         migrateProgression(user);
       }
       user.avatar = avatarId;
@@ -1384,12 +1392,13 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
     if (item.exclusive) return res.status(403).json({ error: 'Cet article exclusif se gagne en montant de niveau.' });
     // Collection Noël masquée : nouvel achat refusé côté serveur.
     // Déjà possédé : l'équipement reste possible via equip-cosmetic.
-    if (isNoelCosmeticId(item.id) && !(await isNoelShopVisible())) {
+    const itemCollection = collectionSlugForCosmeticId(item.id);
+    if (itemCollection && !(await isShopCollectionVisible(itemCollection))) {
       const owner = (await getUser(uid)) as StoredUser | null;
       const owned = owner ? cleanUnlockedCosmetics(owner.unlockedCosmetics).includes(item.id) : false;
       if (!owned) {
         return res.status(403).json({
-          error: 'La collection Noël est masquée pour le moment : cet article ne peut pas être acheté.',
+          error: 'Cette collection saisonnière est masquée pour le moment : cet article ne peut pas être acheté.',
           code: 'shop_collection_hidden',
         });
       }
@@ -1410,7 +1419,7 @@ apiRouter.post('/users/:uid/buy-cosmetic', requireAuth, async (req: AuthedReques
       user.stats = cleanStats(user.stats);
       user.stats.purchases = (user.stats.purchases || 0) + 1;
       user.stats.cosmeticPurchases = (user.stats.cosmeticPurchases || 0) + 1;
-      if (isNoelCosmeticId(item.id)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
+      if (collectionSlugForCosmeticId(item.id)) user.stats.seasonalPurchases = (user.stats.seasonalPurchases || 0) + 1;
       migrateProgression(user);
       return { next: user as UserProfile, result: { status: 200, purchased: true, profile: publicUser(user) } };
     });
@@ -1680,8 +1689,8 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       }
       // Événement terminé ou catégories coupées : aucune nouvelle partie
       // Noël, mais une partie déjà créée continue sans changement.
-      if (isNoelCategory(category) && !req.auth?.isAdmin && !(await areNoelCategoriesOpen())) {
-        return res.status(403).json({ error: "L'événement Noël n'est pas actif pour le moment." });
+      if (isSeasonalCategory(category) && !req.auth?.isAdmin && !(await areSeasonalCategoriesOpen(category))) {
+        return res.status(403).json({ error: `L'événement ${category.name} n'est pas actif pour le moment.` });
       }
       const key = `${room.gameType}:${category.id}`;
       const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
@@ -2109,8 +2118,8 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
     if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
       return res.status(403).json({ error: 'Cette catégorie est masquée : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer.' });
     }
-    if (isNoelCategory(category) && !req.auth?.isAdmin && !(await areNoelCategoriesOpen())) {
-      return res.status(403).json({ error: "L'événement Noël est terminé : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer." });
+    if (isSeasonalCategory(category) && !req.auth?.isAdmin && !(await areSeasonalCategoriesOpen(category))) {
+      return res.status(403).json({ error: `L'événement ${category.name} est terminé : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer.` });
     }
     const key = `${existing.gameType}:${category.id}`;
     const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
@@ -2675,9 +2684,8 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       if (completed && currentEvent) {
         stats.eventGames = (stats.eventGames || 0) + 1;
         if (countedRanking && rank === 0) stats.eventWins = (stats.eventWins || 0) + 1;
-        if (currentEvent.theme === 'noel' && new Date().getFullYear() <= 2027) {
-          stats.noel2026Games = (stats.noel2026Games || 0) + 1;
-        }
+        if (currentEvent.theme === 'noel') stats.noel2026Games = (stats.noel2026Games || 0) + 1;
+        if (currentEvent.theme === 'saint-valentin') stats.saintValentinGames = (stats.saintValentinGames || 0) + 1;
       }
       const usedJokers = cleanJokersUsed(me.jokersUsed, me.jokerUsed);
       const successfulJokers = usedJokers.filter((id) =>
@@ -3669,11 +3677,12 @@ apiRouter.get('/playlist-categories', async (req: AuthedRequest, res: Response) 
     }
     const state = await ensurePlaylistCategoriesMigrated();
     const packs = Object.values(await getAllSavedGames());
-    const noelOpen = includeHidden || (await areNoelCategoriesOpen());
+    const seasonalOpen = new Map<string, boolean>();
+    for (const c of state.categories) if (isSeasonalCategory(c)) seasonalOpen.set(c.id, includeHidden || await areSeasonalCategoriesOpen(c));
     const categories = categoryCounts(
       state.categories.filter(
         (c) => c.gameType === gameType && (includeHidden || isCategoryVisible(c)) &&
-          (noelOpen || !isNoelCategory(c))
+          (!isSeasonalCategory(c) || seasonalOpen.get(c.id))
       ),
       packs
     )
@@ -3713,8 +3722,8 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
   if (hasName && name !== beforeCat.name) {
     // « Noël » est réservé à la catégorie Noël (sous-thèmes) ; hors Noël,
     // un nom en double rendrait les « Catégorie — Mix N » ambigus.
-    if (!isNoelCategory(beforeCat) && name.toLowerCase() === 'noël') {
-      return res.status(400).json({ error: 'Le nom « Noël » est réservé à la catégorie Noël.' });
+    if (!isSeasonalCategory(beforeCat) && ['noël','saint-valentin'].includes(name.toLowerCase())) {
+      return res.status(400).json({ error: `Le nom « ${name} » est réservé à sa catégorie saisonnière.` });
     }
     if (beforeState.categories.some(
       (c) => c.id !== id && c.gameType === beforeCat.gameType && c.name.toLowerCase() === name.toLowerCase()
@@ -3737,7 +3746,7 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
   // devient « Nouveau — Mix N », thème aligné), sinon la règle de
   // nommage serait cassée par le seul renommage de la catégorie.
   let renamedPlaylists = 0;
-  if (hasName && name !== beforeCat.name && !isNoelCategory(beforeCat)) {
+  if (hasName && name !== beforeCat.name && !isSeasonalCategory(beforeCat)) {
     for (const pack of Object.values(await getAllSavedGames())) {
       if (pack.categoryId !== id) continue;
       const n = mixNumberForTitle(pack.title, beforeCat.name);
@@ -3850,7 +3859,7 @@ apiRouter.post('/saved', requireAdmin, async (req: AuthedRequest, res: Response)
     if (!category) return res.status(400).json({ error: 'Catégorie invalide pour ce jeu.' });
     // Règle de nommage : hors Noël « Catégorie — Mix N », taille du jeu,
     // thème = catégorie, numéro Mix unique dans la catégorie.
-    if (!isNoelCategory(category) && !toSave.theme) toSave.theme = category.name;
+    if (!isSeasonalCategory(category) && !toSave.theme) toSave.theme = category.name;
     const siblingTitles = Object.values(await getAllSavedGames())
       .filter((pack) => pack.id !== toSave.id && pack.categoryId === category.id)
       .map((pack) => pack.title);
@@ -3926,11 +3935,11 @@ apiRouter.put('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Respon
         category.name,
         siblings.length
       );
-      if (!hasTitle && !isNoelCategory(category)) {
+      if (!hasTitle && !isSeasonalCategory(category)) {
         title = nextMixTitle(siblings.map((pack) => pack.title), category.name);
       }
     }
-    const theme = isNoelCategory(category)
+    const theme = isSeasonalCategory(category)
       ? existing.theme
       : category.name;
     const namingError = validatePlaylistNaming({
@@ -3977,7 +3986,7 @@ apiRouter.post('/saved/:id/duplicate', requireAdmin, async (req: AuthedRequest, 
       (c) => c.id === existing.categoryId && c.gameType === existing.gameType
     );
     let warning: string | null = null;
-    if (category && !isNoelCategory(category)) {
+    if (category && !isSeasonalCategory(category)) {
       const siblings = Object.values(await getAllSavedGames())
         .filter((pack) => pack.categoryId === category.id);
       copy.title = nextMixTitle(siblings.map((pack) => pack.title), category.name);
@@ -4887,9 +4896,7 @@ apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res:
         };
       }
     );
-    const noelCats = catState.categories.filter(isNoelCategory);
-    const noelIds = new Set(noelCats.map((c) => c.id));
-    const noelPacks = packs.filter((pack) => pack.categoryId && noelIds.has(pack.categoryId));
+    const seasonalStats = (slug: string) => { const cats=catState.categories.filter(c=>categorySlug(c)===slug); const ids=new Set(cats.map(c=>c.id)); const list=packs.filter(p=>p.categoryId&&ids.has(p.categoryId)); return {categories:cats.length,visibleCategories:cats.filter(isCategoryVisible).length,playlists:list.length,tracks:tracksOf(list)}; };
     const roomList = Object.values(rooms);
     const now = Date.now();
     const trashEntries = [...adminState.trash.users, ...adminState.trash.playlists];
@@ -4913,15 +4920,11 @@ apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res:
         playlists: packs.length,
         tracks: tracksOf(packs),
         byGame,
-        noel: {
-          categories: noelCats.length,
-          visibleCategories: noelCats.filter(isCategoryVisible).length,
-          playlists: noelPacks.length,
-          tracks: tracksOf(noelPacks),
-        },
+        noel: seasonalStats('noel'),
+        saintValentin: seasonalStats('saint-valentin'),
       },
       ai: aiProviderStatus(),
-      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) } },
+      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) }, 'saint-valentin': { visible: isCollectionOnSale(adminState.events, 'saint-valentin', now) } },
       events: {
         total: adminState.events.length,
         active: resolveActiveEvent(adminState.events, now)?.name || null,
@@ -4991,23 +4994,23 @@ apiRouter.get('/events/active', async (_req: Request, res: Response) => {
 // Android/iOS n'est pas garantie de changer sans réinstallation.
 apiRouter.get('/events/manifest.json', async (_req: Request, res: Response) => {
   const active = await activeEvent();
-  const noel = active?.theme === 'noel' && active.toggles.theme;
+  const theme = active?.toggles.theme && (active.theme === 'noel' || active.theme === 'saint-valentin') ? active.theme : null; const noel = theme === 'noel';
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     id: '/',
-    name: noel ? 'Piza-House 🎄' : 'Piza-House',
+    name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘' : 'Piza-House',
     short_name: 'Piza-House',
     description: 'Soirée jeux en famille : blind test, bingo et plus encore',
     start_url: `/?event=${encodeURIComponent(eventAssetVersion(active))}`,
     scope: '/',
     display: 'standalone',
     orientation: 'any',
-    background_color: noel ? '#071a12' : '#0d0f1d',
-    theme_color: noel ? '#7f1d1d' : '#0d0f1d',
+    background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : '#0d0f1d',
+    theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : '#0d0f1d',
     icons: [
-      { src: `/icons/icon${noel ? '-noel' : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-      { src: `/icons/icon${noel ? '-noel' : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-      { src: `/icons/apple-touch-icon${noel ? '-noel' : ''}.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '180x180', type: 'image/png' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+      { src: `/icons/apple-touch-icon${theme ? `-${theme}` : ''}.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '180x180', type: 'image/png' },
     ],
   });
 });
@@ -5089,28 +5092,25 @@ apiRouter.delete('/admin/events/:id', requireAdmin, async (req: AuthedRequest, r
 // articles non possédés quand elle est masquée. Aucune donnée sensible.
 apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
   try {
-    res.json({ collections: { noel: { visible: await isNoelShopVisible() } } });
+    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') } } });
   } catch {
     res.status(500).json({ error: 'Collections boutique indisponibles.' });
   }
 });
 
-apiRouter.put('/admin/shop-collections/noel', requireAdmin, async (req: AuthedRequest, res: Response) => {
+apiRouter.put('/admin/shop-collections/:slug', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     if (typeof req.body?.visible !== 'boolean') {
       return res.status(400).json({ error: 'visible (true/false) requis.' });
     }
-    const visible = req.body.visible;
+    const visible = req.body.visible; const slug = getParam(req.params.slug); if (!['noel','saint-valentin'].includes(slug)) return res.status(404).json({error:'Collection inconnue.'});
     await mutateAdminState((state) => {
-      state.shopCollections.noel = visible;
-      const noel = state.events.find((e) => e.collectionSlug === 'noel');
-      if (noel) {
-        noel.toggles.shop = visible;
-        noel.updatedAt = Date.now();
-      }
+      if (slug === 'noel') state.shopCollections.noel = visible;
+      const event = state.events.find((e) => e.collectionSlug === slug);
+      if (event) { event.toggles.shop = visible; event.updatedAt = Date.now(); }
       return true;
     });
-    res.json({ collections: { noel: { visible: await isNoelShopVisible() } } });
+    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') } } });
   } catch {
     res.status(500).json({ error: 'Modification impossible pour le moment.' });
   }
@@ -5243,7 +5243,7 @@ apiRouter.post('/admin/trash/playlists/:id/restore', requireAdmin, async (req: A
     // Restauration conforme : hors Noël, un ancien nom non conforme ou
     // un numéro Mix déjà repris est renommé au premier Mix libre.
     let restoreWarning: string | null = null;
-    if (!isNoelCategory(category)) {
+    if (!isSeasonalCategory(category)) {
       const siblings = Object.values(await getAllSavedGames())
         .filter((pack) => pack.categoryId === category.id);
       const namingError = validatePlaylistNaming({

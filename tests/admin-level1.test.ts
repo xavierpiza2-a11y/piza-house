@@ -149,7 +149,7 @@ describe('administration — helpers purs', () => {
 });
 
 describe('administration — serveur', () => {
-  test('tableau de bord admin : comptes, salles, 28 catégories, IA sans clés, sauvegarde datée', async () => {
+  test('tableau de bord admin : comptes, salles, 32 catégories, IA sans clés, sauvegarde datée', async () => {
     expect((await req('GET', '/api/admin/dashboard')).status).toBe(401);
     expect((await req('GET', '/api/admin/dashboard', leaToken)).status).toBe(403);
     const res = await req('GET', '/api/admin/dashboard', adminToken);
@@ -159,8 +159,8 @@ describe('administration — serveur', () => {
     const dash = await res.json();
     expect(dash.accounts).toEqual({ total: 4, admins: 1 });
     expect(dash.rooms).toEqual({ total: 2, active: 1, finished: 1 });
-    expect(dash.library.categories).toBe(28);
-    expect(dash.library.visibleCategories).toBe(28);
+    expect(dash.library.categories).toBe(32);
+    expect(dash.library.visibleCategories).toBe(32);
     expect(dash.library.playlists).toBe(3);
     expect(dash.library.tracks).toBe(80);
     expect(dash.library.noel).toEqual({ categories: 4, visibleCategories: 4, playlists: 2, tracks: 60 });
@@ -219,7 +219,7 @@ describe('administration — serveur', () => {
     expect(adminPlayerCats.some((c: any) => c.id === 'blindtest:noel')).toBe(false);
     expect((await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', leaToken)).status).toBe(403);
     const adminCats = await (await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', adminToken)).json();
-    expect(adminCats).toHaveLength(7);
+    expect(adminCats).toHaveLength(8);
     expect(adminCats.find((c: any) => c.id === 'blindtest:noel')).toMatchObject({ visible: false, playlistCount: 1 });
 
     const roomPayload = {
@@ -397,7 +397,7 @@ describe('administration — interface', () => {
     expect(admin.indexOf('État de l’IA')).toBeLessThan(admin.indexOf('Paramètres'));
     const configStart = admin.indexOf("État de l’IA");
     expect(admin.slice(configStart)).not.toContain('Collection saisonnière Noël');
-    expect(admin.slice(configStart)).not.toContain('handleToggleNoelShop');
+    expect(admin.slice(configStart)).not.toContain('handleToggleShopCollection');
   });
 
   test('playlists : visibilité compacte en haut, recherche, filtres et libellés neutres', () => {
@@ -432,12 +432,13 @@ describe('administration — interface', () => {
     expect(admin).toContain("tab === 'shop'");
     expect(admin).toContain('Collection saisonnière Noël');
     expect(admin).toContain('aria-label="Collection saisonnière Noël activée"');
-    expect(admin).toContain('handleToggleNoelShop');
+    expect(admin).toContain('handleToggleShopCollection');
+    expect(admin).toContain('Collection saisonnière Saint-Valentin');
     for (const family of ['🎭 Avatars', '🖼️ Cadres', '🏷️ Titres', '🟠 Tampons', '🎉 Effets de victoire', '🃏 Jokers']) {
       expect(admin).toContain(family);
     }
     expect(admin).toContain('Catalogue et prix en lecture seule');
-    expect(admin).toContain('🎄 Saisonnière');
+    expect(admin).toContain('>Saisonnière</span>');
     expect(admin).toContain('{item.price} ⭐');
     for (const internal of ['Noël d’abord', "Noël d'abord", 'niveau 1', 'chantier', 'consigne']) {
       expect(admin).not.toContain(internal);

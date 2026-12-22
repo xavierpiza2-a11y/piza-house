@@ -1,5 +1,5 @@
 import React from 'react';
-import { BADGE_FAMILY_IMAGES } from '../lib/assets3d';
+import { BADGE_FAMILY_IMAGES, BADGE_IMAGES } from '../lib/assets3d';
 import type { BadgeDefinition } from '../lib/progression';
 
 export const BadgeMedallion: React.FC<{
@@ -10,7 +10,7 @@ export const BadgeMedallion: React.FC<{
     style={{ width: size, height: size }}
     aria-label={`${def.name}${unlocked ? ' débloqué' : ' verrouillé'}`}
   >
-    <img src={BADGE_FAMILY_IMAGES[def.family]} alt="" aria-hidden="true" draggable={false} />
+    <img src={BADGE_IMAGES[def.id] || BADGE_FAMILY_IMAGES[def.family]} alt="" aria-hidden="true" draggable={false} />
     {!unlocked && <span className="badge-lock" aria-hidden="true">🔒</span>}
   </span>
 );

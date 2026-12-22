@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import type { AdminGameHistoryEntry } from '../lib/admin';
-import { AppEvent, defaultNoelEvent, normalizeEvents } from '../lib/events';
+import { AppEvent, defaultNoelEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -484,13 +484,14 @@ export interface AdminState {
   shopCollections: { noel: boolean };
   /** Moteur d'événements : Noël branché par défaut sur l'existant. */
   events: AppEvent[];
+  seededEventIds?: string[];
   trash: { users: TrashedUser[]; playlists: TrashedPlaylist[] };
   history: AdminGameHistoryEntry[];
   journal: AdminJournalEntry[];
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, events: [defaultNoelEvent()], trash: { users: [], playlists: [] }, history: [], journal: [] };
+  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent()], seededEventIds: ['noel','saint-valentin'], trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -504,7 +505,13 @@ function normalizeAdminState(raw: any): AdminState {
     } else {
       // Migration : l'ancien interrupteur boutique Noël devient
       // l'événement Noël par défaut (dates décembre → début janvier).
-      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel)];
+      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent()];
+    }
+    const seeded = Array.isArray(raw.seededEventIds) ? raw.seededEventIds.filter((x:any)=>typeof x==='string') : ['noel'];
+    state.seededEventIds = Array.from(new Set(seeded));
+    if (!state.seededEventIds.includes('saint-valentin')) {
+      if (!state.events.some((e) => e.id === 'saint-valentin')) state.events.push(defaultSaintValentinEvent());
+      state.seededEventIds.push('saint-valentin');
     }
     if (Array.isArray(raw.trash?.users)) {
       state.trash.users = raw.trash.users.filter(

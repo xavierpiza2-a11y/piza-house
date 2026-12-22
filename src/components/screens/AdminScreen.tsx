@@ -15,11 +15,11 @@ import {
   purgeTrashUser,
   restoreTrashPlaylist,
   restoreTrashUser,
-  setNoelShopVisible,
+  setShopCollectionVisible,
   USERS_REF,
 } from '../../lib/api';
 import { DESIGN_AVATARS, GAMES, levelFor } from '../../lib/constants';
-import { isNoelAvatarId, isNoelCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
+import { isSeasonalAvatarId, isSeasonalCosmeticId, SHOP_COSMETICS, SHOP_JOKERS } from '../../lib/shop';
 import {
   filterAndSortPlayers,
   isLikelyTestAccount,
@@ -83,7 +83,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   const [playerFilter, setPlayerFilter] = useState<'all' | 'test' | 'real'>('all');
   const [trash, setTrash] = useState<AdminTrash | null>(null);
   const [aiStatus, setAiStatus] = useState<AdminDashboard['ai'] | null>(null);
-  const [noelShopVisible, setNoelShopVisibleState] = useState<boolean | null>(null);
+  const [shopCollections, setShopCollections] = useState<Record<string,boolean>|null>(null); const noelShopVisible=shopCollections?.noel ?? null; const valentinShopVisible=shopCollections?.['saint-valentin'] ?? null;
 
   const [config, setConfig] = useState<AppConfig>({
     timer: 15,
@@ -113,7 +113,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
         setProfiles(data ? Object.values(data) : []);
       } else if (tab === 'shop') {
         const shop = await getShopCollections();
-        setNoelShopVisibleState(shop.noelVisible);
+        setShopCollections(shop.collections);
       } else if (tab === 'trash') {
         setTrash(await getAdminTrash());
       } else if (tab === 'config') {
@@ -212,20 +212,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     await dbSet(CONFIG_REF, updated);
   };
 
-  const handleToggleNoelShop = async () => {
-    if (noelShopVisible === null || busy) return;
-    const next = !noelShopVisible;
-    setBusy('shop-noel');
-    const r = await setNoelShopVisible(next);
+  const handleToggleShopCollection = async (slug: string) => {
+    const current = shopCollections?.[slug];
+    if (current === undefined || busy) return;
+    const next = !current;
+    setBusy(`shop-${slug}`);
+    const r = await setShopCollectionVisible(slug, next);
     setBusy('');
     if (!r.ok) {
       alert(r.error || 'Modification impossible.');
       return;
     }
-    setNoelShopVisibleState(next);
+    setShopCollections(prev=>({...(prev||{}),[slug]:next}));
     setDashboard((prev) => prev ? {
       ...prev,
-      shopCollections: { ...prev.shopCollections, noel: { visible: next } },
+      shopCollections: { ...prev.shopCollections, [slug]: { visible: next } } as AdminDashboard['shopCollections'],
     } : prev);
   };
 
@@ -266,7 +267,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     {
       title: '🎭 Avatars',
       items: Object.values(DESIGN_AVATARS).map((item) => ({
-        id: item.id, name: item.name, desc: item.desc, price: item.price, seasonal: isNoelAvatarId(item.id),
+        id: item.id, name: item.name, desc: item.desc, price: item.price, seasonal: isSeasonalAvatarId(item.id),
       })),
     },
     ...([
@@ -277,7 +278,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     ] as const).map(([kind, title]) => ({
       title,
       items: SHOP_COSMETICS.filter((item) => item.kind === kind).map((item) => ({
-        id: item.id, name: `${item.icon} ${item.name}`, desc: item.desc, price: item.price, seasonal: isNoelCosmeticId(item.id),
+        id: item.id, name: `${item.icon} ${item.name}`, desc: item.desc, price: item.price, seasonal: isSeasonalCosmeticId(item.id),
       })),
     })),
     {
@@ -337,6 +338,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                   {statCard('Salles actives', dashboard.rooms.active, `${dashboard.rooms.total} au total · ${dashboard.rooms.finished} terminée(s)`)}
                   {statCard('Catégories', dashboard.library.categories, `${dashboard.library.visibleCategories} visible(s) · ${dashboard.library.hiddenCategories} masquée(s)`)}
                   {statCard('Playlists', dashboard.library.playlists, `${dashboard.library.tracks} titres`)}
+                  {statCard('💘 Saint-Valentin', `${dashboard.library.saintValentin.playlists} playlists`, `${dashboard.library.saintValentin.categories} catégories (${dashboard.library.saintValentin.visibleCategories} visible(s)) · ${dashboard.library.saintValentin.tracks} titres`)}
                   {statCard('🎄 Noël', `${dashboard.library.noel.playlists} playlists`, `${dashboard.library.noel.categories} catégories (${dashboard.library.noel.visibleCategories} visible(s)) · ${dashboard.library.noel.tracks} titres`)}
                   {statCard('🗑️ Corbeille', dashboard.trash.users + dashboard.trash.playlists, `${dashboard.trash.users} joueur(s) · ${dashboard.trash.playlists} playlist(s)${dashboard.trash.expiringWithin7Days ? ` · ⚠️ ${dashboard.trash.expiringWithin7Days} expire(nt) sous 7 jours` : ''}`)}
                 </div>
@@ -383,8 +385,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     </div>
                   </div>
                 </div>
+                <div className="a-item"><div className="text-2xl">💘</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Saint-Valentin</div><div className="a-item-meta">{dashboard.shopCollections['saint-valentin'].visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
               </div>
-
               <div className="admin-section">
                 <div className="admin-section-title">🩺 Santé et sauvegarde</div>
                 <div className="a-item">
@@ -549,13 +551,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     aria-label="Collection saisonnière Noël activée"
                     disabled={noelShopVisible === null || !!busy}
                     className={`cfg-toggle ${noelShopVisible ? 'on' : ''}`}
-                    onClick={handleToggleNoelShop}
+                    onClick={() => handleToggleShopCollection('noel')}
                   />
                 </div>
               </div>
-              <p className="text-xs text-white/70 mt-3">
-                Catalogue et prix en lecture seule. Les articles de la collection saisonnière sont signalés par 🎄.
-              </p>
+              <div className="card dark py-1.5 px-3.5 mt-3"><div className="config-row"><div><div className="config-label">💘 Collection saisonnière Saint-Valentin</div><div className="config-sub">{valentinShopVisible === null ? 'État inconnu pour le moment.' : valentinShopVisible ? 'Activée : les joueurs peuvent acheter les articles Saint-Valentin.' : 'Désactivée : nouveaux achats refusés, articles déjà achetés ou équipés conservés.'}</div></div><button type="button" role="switch" aria-checked={!!valentinShopVisible} aria-label="Collection saisonnière Saint-Valentin activée" disabled={valentinShopVisible === null || !!busy} className={`cfg-toggle ${valentinShopVisible ? 'on' : ''}`} onClick={() => handleToggleShopCollection('saint-valentin')} /></div></div>
+              <p className="text-xs text-white/70 mt-3">Catalogue et prix en lecture seule. Les articles saisonniers sont signalés.</p>
             </div>
 
             {shopFamilies.map((family) => (
@@ -566,7 +567,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="a-item-info">
                       <div className="a-item-name">
                         {item.name}{' '}
-                        {item.seasonal && <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">🎄 Saisonnière</span>}
+                        {item.seasonal && <span className="text-[10px] bg-[var(--dark)] py-0.5 px-1.5 rounded-md">Saisonnière</span>}
                       </div>
                       <div className="a-item-meta">{item.desc}</div>
                     </div>

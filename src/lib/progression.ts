@@ -85,7 +85,8 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('event_game_1','evenements','🎊','Première fête','Jouer 3 parties pendant un événement.','eventGames',3,'bronze','Événement'),
   B('event_win_1','evenements','🏅','Victoire de fête','Gagner 2 parties pendant un événement.','eventWins',2,'argent','Événement'),
   B('seasonal_purchase_1','evenements','🎁','Souvenir de saison','Acheter 2 articles saisonniers.','seasonalPurchases',2,'argent','Événement'),
-  B('noel_2026','evenements','🎄','Noël 2026','Jouer 3 parties pendant l’événement Noël 2026.','noel2026Games',3,'or','Événement'),
+  B('noel_2026','evenements','🎄','Noël','Jouer 3 parties pendant l’événement Noël.','noel2026Games',3,'or','Événement'),
+  B('saint_valentin','evenements','💘','Saint-Valentin','Jouer 3 parties pendant l’événement Saint-Valentin.','saintValentinGames',3,'or','Événement'),
 ];
 
 export const BADGE_BY_ID: Record<string, BadgeDefinition> = Object.fromEntries(
@@ -296,6 +297,6 @@ export function profileMetrics(profile: {
     starsEarnedTotal: profile.progression?.starsEarnedTotal ?? profile.stars ?? 0,
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: stats.seasonalPurchases || 0,
-    noel2026Games: stats.noel2026Games || 0,
+    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0,
   };
 }

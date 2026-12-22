@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { AppEvent, eventThemeMeta } from '../lib/events';
-import { isNoelThemeActive } from '../lib/assets3d';
+import { eventThemeActive } from '../lib/assets3d';
 
 /**
  * Thème événementiel appliqué à l'ouverture de l'app installée :
@@ -18,20 +18,22 @@ export function applyEventDocumentTheme(event: AppEvent | null, assetVersion: st
     delete root.dataset.eventId;
   }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = themed && event?.theme === 'noel' ? '#7f1d1d' : '#0d0f1d';
+  if (meta) meta.content = themed && event?.theme === 'noel' ? '#7f1d1d' : themed && event?.theme === 'saint-valentin' ? '#831843' : '#0d0f1d';
   const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
   if (manifest) manifest.href = `/api/events/manifest.json?v=${encodeURIComponent(assetVersion)}`;
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (icon) {
     icon.type = 'image/png';
-    icon.href = isNoelThemeActive(event)
-      ? `/icons/icon-noel-192.png?v=${encodeURIComponent(assetVersion)}`
+    const theme = eventThemeActive(event);
+    icon.href = theme === 'noel' || theme === 'saint-valentin'
+      ? `/icons/icon-${theme}-192.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/icon-192.png';
   }
   const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIcon) {
-    appleIcon.href = isNoelThemeActive(event)
-      ? `/icons/apple-touch-icon-noel.png?v=${encodeURIComponent(assetVersion)}`
+    const theme = eventThemeActive(event);
+    appleIcon.href = theme === 'noel' || theme === 'saint-valentin'
+      ? `/icons/apple-touch-icon-${theme}.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/apple-touch-icon.png';
   }
   document.title = themed && event ? `${eventThemeMeta(event.theme).emoji} Piza-House · ${event.name}` : 'Piza-House';
@@ -65,8 +67,8 @@ export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boole
   return (
     <>
       <div className={`event-theme-overlay event-theme-${event.theme}`} aria-hidden="true" />
-      {animated && event.theme === 'noel' && (
-        <div className="event-snow" aria-hidden="true">
+      {animated && (event.theme === 'noel' || event.theme === 'saint-valentin') && (
+        <div className={event.theme === 'saint-valentin' ? 'event-hearts' : 'event-snow'} aria-hidden="true">
           {flakes.map((flake, i) => (
             <span
               key={i}
@@ -75,10 +77,11 @@ export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boole
                 width: flake.size,
                 height: flake.size,
                 opacity: flake.opacity,
+                fontSize: event.theme === 'saint-valentin' ? flake.size + 8 : undefined,
                 animationDelay: `${flake.delay}s`,
                 animationDuration: `${flake.duration}s`,
               }}
-            />
+            >{event.theme === 'saint-valentin' ? (flake.size % 2 ? '💘' : '🌸') : null}</span>
           ))}
         </div>
       )}

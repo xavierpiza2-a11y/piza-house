@@ -1327,9 +1327,10 @@ export interface AdminDashboard {
       tracks: number;
     }[];
     noel: { categories: number; visibleCategories: number; playlists: number; tracks: number };
+    saintValentin: { categories: number; visibleCategories: number; playlists: number; tracks: number };
   };
   ai: Record<'claude' | 'gemini', { configured: boolean; model: string }>;
-  shopCollections: { noel: { visible: boolean } };
+  shopCollections: { noel: { visible: boolean }; 'saint-valentin': { visible: boolean } };
   events?: { total: number; active: string | null };
   trash: { users: number; playlists: number; expiringWithin7Days: number };
   backup: { detected: boolean; at: number | null };
@@ -1376,21 +1377,18 @@ export async function deleteRoomAdmin(
   return { ok: false, error: err.error };
 }
 
-export async function getShopCollections(): Promise<{ noelVisible: boolean }> {
+export async function getShopCollections(): Promise<{ noelVisible: boolean; collections: Record<string, boolean> }> {
   try {
     const res = await apiFetch(`${API_BASE}/shop/collections`);
-    if (!res.ok) return { noelVisible: true };
+    if (!res.ok) return { noelVisible: false, collections: {} };
     const data = await res.json();
-    return { noelVisible: data?.collections?.noel?.visible !== false };
-  } catch {
-    return { noelVisible: true };
-  }
+    const collections = Object.fromEntries(Object.entries(data?.collections || {}).map(([k,v]:any)=>[k, v?.visible === true]));
+    return { noelVisible: collections.noel === true, collections };
+  } catch { return { noelVisible: false, collections: {} }; }
 }
 
-export async function setNoelShopVisible(
-  visible: boolean
-): Promise<{ ok: boolean; error?: string }> {
-  const res = await apiFetch(`${API_BASE}/admin/shop-collections/noel`, {
+export async function setShopCollectionVisible(slug: string, visible: boolean): Promise<{ ok: boolean; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/shop-collections/${encodeURIComponent(slug)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ visible }),
@@ -1400,6 +1398,8 @@ export async function setNoelShopVisible(
   return { ok: false, error: err.error };
 }
 
+
+export async function setNoelShopVisible(visible:boolean){return setShopCollectionVisible('noel',visible);}
 
 export interface ActiveEventPayload {
   serverTime: number;

@@ -4,7 +4,7 @@ import { GAMES, ts } from '../lib/constants';
 import {
   categoryMoveImbalanceWarning,
   isCategoryVisible,
-  isNoelCategory,
+  isSeasonalCategory,
   nextMixTitle,
   PLAYLIST_SIZES,
   sortCategoriesForAdmin,
@@ -125,7 +125,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
     const cat = categories.find((c) => c.id === genCategoryId);
     if (!cat) return;
     const genTheme = theme.trim() || cat.name;
-    const noel = isNoelCategory(cat);
+    const noel = isSeasonalCategory(cat);
     // Hors Noël, aucun thème étranger dans le nom ni dans le thème
     // enregistré : la playlist s'appellera « Catégorie — Mix N ».
     if (!noel && genTheme !== cat.name) {
@@ -176,7 +176,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
       dest.name,
       destSiblings.length
     );
-    const renameNote = isNoelCategory(dest)
+    const renameNote = isSeasonalCategory(dest)
       ? ''
       : `\nElle sera renommée « ${nextMixTitle(destSiblings.map((p) => p.title), dest.name)} ».`;
     if (warning && !confirm(`${warning}${renameNote}\n\nDéplacer quand même ?`)) return;
@@ -371,7 +371,7 @@ export const AdminPlaylistsPanel: React.FC = () => {
                     </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
                       const title = prompt(
-                        p.categoryName && !isNoelCategory({ id: p.categoryId || '', name: p.categoryName })
+                        p.categoryName && !isSeasonalCategory({ id: p.categoryId || '', name: p.categoryName })
                           ? `Renommer la playlist (format imposé hors Noël : « ${p.categoryName} — Mix N ») :`
                           : 'Renommer la playlist :',
                         p.title

@@ -79,9 +79,9 @@ describe('moteur événements — résolution', () => {
       expect(fs.existsSync(path.join(root, 'src/assets/images/3d', file))).toBe(true);
       expect(fs.statSync(path.join(root, 'src/assets/images/3d', file)).size).toBeLessThan(140000);
     }
-    expect(assets).toContain('event.theme === \'noel\' && event.toggles.theme');
+    expect(assets).toContain('eventThemeActive');
     expect(assets).toContain('GAME_IMAGES_NOEL[gameType]');
-    expect(assets).toContain('|| GAME_IMAGES[gameType]');
+    expect(assets).toContain('GAME_IMAGES[gameType]');
     const home = read('src/components/screens/HomeScreen.tsx');
     expect(home).toContain('home-logo-banner');
     expect(home).toContain('logoBannerImageForEvent(activeEvent)');
@@ -107,9 +107,9 @@ describe('moteur événements — résolution', () => {
     expect(read('src/components/PersistentTv.tsx')).not.toContain('Édition Noël');
     const panel = read('src/components/AdminEventsPanel.tsx');
     expect(panel).toContain('event-preview-assets');
-    expect(panel).toContain('LOGO_IMAGES.noel');
-    expect(panel).toContain('GAME_IMAGES_NOEL');
-    expect(panel).toContain('BACKGROUND_IMAGES_NOEL');
+    expect(panel).toContain('logoImageForEvent(previewEvent)');
+    expect(panel).toContain('gameImageForEvent(gameType, previewEvent)');
+    expect(panel).toContain('backgroundImageForEvent(kind, previewEvent)');
     for (const file of ['bg-menu-pizahouse-noel.webp','bg-game-blindtest-noel.webp','bg-game-quiz-noel.webp','bg-game-arcade-noel.webp']) {
       expect(assets).toContain(file);
       expect(fs.existsSync(path.join(root, 'src/assets/images/3d', file))).toBe(true);
@@ -117,7 +117,7 @@ describe('moteur événements — résolution', () => {
     }
     expect(assets).toContain('backgroundImageForEvent');
     expect(assets).toContain('BACKGROUND_IMAGES_NOEL[kind]');
-    expect(assets).toContain('|| BACKGROUND_IMAGES[kind]');
+    expect(assets).toContain('BACKGROUND_IMAGES[kind]');
     const appBg = read('src/App.tsx');
     expect(appBg).toContain('backgroundImageForEvent(currentBgKind, activeEvent)');
     expect(appBg).toContain('url(${fallbackBgImage})');
@@ -138,7 +138,7 @@ describe('moteur événements — résolution', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="noel"]');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(css).toContain('.event-snow { display: none; }');
+    expect(css).toContain('.event-snow,.event-hearts { display:none; }');
     expect(read('src/components/AdminEventsPanel.tsx')).toContain('écran d’accueil Android/iOS');
     const admin = read('src/components/screens/AdminScreen.tsx');
     expect(admin).toContain("import { AdminEventsPanel }");

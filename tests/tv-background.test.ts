@@ -22,8 +22,8 @@ describe('fond écran TV et événement', () => {
 
   test('variante Noël événement, repli classique et bascule par activeEvent', () => {
     const assets = read('src/lib/assets3d.ts');
-    expect(assets).toContain('BACKGROUND_IMAGES_NOEL[kind]');
-    expect(assets).toContain('|| BACKGROUND_IMAGES[kind]');
+    expect(assets).toContain('BACKGROUND_IMAGES_SAINT_VALENTIN[kind]');
+    expect(assets).toContain('BACKGROUND_IMAGES[kind]');
     for (const rel of ['src/components/screens/TvScreen.tsx', 'src/components/PersistentTv.tsx']) {
       const src = read(rel);
       expect(src).toContain("'--tvs-bg-image'");

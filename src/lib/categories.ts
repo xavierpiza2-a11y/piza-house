@@ -8,6 +8,7 @@ export const DEFAULT_CATEGORY_DEFS = [
   { slug: 'chanson-francaise', name: 'Chanson française', emoji: '🇫🇷' },
   { slug: 'films-disney-generiques', name: 'Films, Disney et génériques', emoji: '🎬' },
   { slug: 'noel', name: 'Noël', emoji: '🎄' },
+  { slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' },
 ] as const;
 
 export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
@@ -58,7 +59,7 @@ export function ensureDefaultCategories(
 ): { categories: PlaylistCategory[]; seededDefaults: string[]; changed: boolean } {
   const seeded = Array.isArray(seededSlugs)
     ? Array.from(new Set(seededSlugs.filter((s): s is string => typeof s === 'string')))
-    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel');
+    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin');
   const out = [...categories];
   let changed = !Array.isArray(seededSlugs);
   for (const def of DEFAULT_CATEGORY_DEFS) {
@@ -98,6 +99,7 @@ const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\
 export function categorySlugForExistingPack(pack: SavedGame): string | null {
   const text = norm(`${pack.title} ${pack.theme || ''}`);
   if (/noel|christmas|pere noel|jingle/.test(text)) return 'noel';
+  if (/saint[- ]valentin/.test(text)) return 'saint-valentin';
   if (/disney|generique|film|dessins animes/.test(text)) return 'films-disney-generiques';
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';
@@ -148,8 +150,20 @@ export function isCategoryVisible(category: Pick<PlaylistCategory, 'visible'>): 
   return category.visible !== false;
 }
 
+export function categorySlug(category: Pick<PlaylistCategory, 'id' | 'name'>): string {
+  const fromId = category.id.includes(':') ? category.id.split(':').pop() || '' : '';
+  if (fromId) return fromId;
+  const n = norm(category.name);
+  if (n === 'noel') return 'noel';
+  if (n === 'saint-valentin') return 'saint-valentin';
+  return '';
+}
+export const SEASONAL_CATEGORY_SLUGS = ['noel', 'saint-valentin'] as const;
+export function isSeasonalCategory(category: Pick<PlaylistCategory, 'id' | 'name'>): boolean {
+  return (SEASONAL_CATEGORY_SLUGS as readonly string[]).includes(categorySlug(category));
+}
 export function isNoelCategory(category: Pick<PlaylistCategory, 'id' | 'name'>): boolean {
-  return category.id.endsWith(':noel') || norm(category.name) === 'noel';
+  return categorySlug(category) === 'noel';
 }
 
 /** Ordre d'administration : même ordre que l'écran des joueurs. */
@@ -229,13 +243,13 @@ export function validatePlaylistNaming(input: PlaylistNamingInput): string | nul
     if (announced !== null && announced !== expectedSize) {
       return `Taille annoncée incohérente : « ${label} » annonce ${announced}, mais ce jeu attend ${expectedSize} titres.`;
     }
-    if (announced !== null && !isNoelCategory(category)) {
-      return `Suffixe de taille interdit hors Noël : « ${label} ». Nom attendu : « ${category.name} — Mix N ».`;
+    if (announced !== null && !isSeasonalCategory(category)) {
+      return `Suffixe de taille interdit hors événement saisonnier : « ${label} ». Nom attendu : « ${category.name} — Mix N ».`;
     }
   }
-  if (isNoelCategory(category)) return null;
+  if (isSeasonalCategory(category)) return null;
   if (mixNumberForTitle(title, category.name) === null) {
-    return `Nom non conforme hors Noël : « ${title} ». Nom attendu : « ${category.name} — Mix N », sans suffixe de taille ni thème étranger.`;
+    return `Nom non conforme hors événement saisonnier : « ${title} ». Nom attendu : « ${category.name} — Mix N », sans suffixe de taille ni thème étranger.`;
   }
   if (theme !== undefined && theme !== '' && theme !== category.name) {
     return `Thème étranger à la catégorie : « ${theme} ». Le thème enregistré doit être « ${category.name} ».`;
