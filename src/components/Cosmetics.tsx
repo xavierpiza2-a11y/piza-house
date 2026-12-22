@@ -25,7 +25,7 @@ export const TITLE_LABELS: Record<string, string> = {
   title_piza_legend: '🍕 Légende Piza-House',
   title_noel_king: '👑 Roi de Noël',
   title_noel_queen: '❄️ Reine des neiges',
-  title_noel_sleigh: '🛷 Terreur du traîneau', title_valentin_king:'👑 Roi des cœurs', title_valentin_queen:'💘 Reine de la Saint-Valentin', title_valentin_terror:'🏹 Terreur des cœurs', title_paques_king:'👑 Roi de la chasse aux œufs', title_paques_queen:'🌸 Reine du printemps', title_paques_terror:'🐰 Terreur du terrier',
+  title_noel_sleigh: '🛷 Terreur du traîneau', title_valentin_king:'👑 Roi des cœurs', title_valentin_queen:'💘 Reine de la Saint-Valentin', title_valentin_terror:'🏹 Terreur des cœurs', title_paques_king:'👑 Roi de la chasse aux œufs', title_paques_queen:'🌸 Reine du printemps', title_paques_terror:'🐰 Terreur du terrier', title_halloween_king:'👑 Roi des citrouilles', title_halloween_queen:'🌙 Reine de la nuit', title_halloween_terror:'👻 Terreur du manoir',
   title_level10: '🎤 As de la soirée',
   title_level30: '🏆 Légende de la maison',
 };
@@ -42,14 +42,14 @@ export const STAMP_ICONS: Record<string, string> = {
   stamp_noel_tree: '🎄',
   stamp_noel_gift: '🎁',
   stamp_noel_snowflake: '❄️',
-  stamp_noel_hat: '🎅', stamp_valentin_heart:'💘', stamp_valentin_rose:'🌹', stamp_valentin_cupidon:'🏹', stamp_valentin_letter:'💌', stamp_paques_egg:'🥚', stamp_paques_chick:'🐣', stamp_paques_bunny:'🐰', stamp_paques_carrot:'🥕',
+  stamp_noel_hat: '🎅', stamp_valentin_heart:'💘', stamp_valentin_rose:'🌹', stamp_valentin_cupidon:'🏹', stamp_valentin_letter:'💌', stamp_paques_egg:'🥚', stamp_paques_chick:'🐣', stamp_paques_bunny:'🐰', stamp_paques_carrot:'🥕', stamp_halloween_pumpkin:'🎃', stamp_halloween_ghost:'👻', stamp_halloween_bat:'🦇', stamp_halloween_candy:'🍬',
 };
 
 export const VICTORY_ICONS: Record<string, string> = {
   victory_pizza: '🍕',
   victory_stars: '⭐',
   victory_neon: '🎆',
-  victory_noel: '🎁', victory_valentin:'💘', victory_paques:'🐣',
+  victory_noel: '🎁', victory_valentin:'💘', victory_paques:'🐣', victory_halloween:'🎃',
   victory_level20: '💎',
 };
 

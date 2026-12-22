@@ -245,6 +245,7 @@ export function categoryQualitySlug(categoryId?: string, categoryName?: string):
   if (name.includes('film') || name.includes('disney') || name.includes('generique')) return 'films-disney-generiques';
   if (name.includes('saint valentin') || name.includes('saint-valentin')) return 'saint-valentin';
   if (name.includes('paques')) return 'paques';
+  if (name.includes('halloween')) return 'halloween';
   if (name.includes('noel')) return 'noel';
   if (name.includes('tubes')) return 'tubes-ultra-connus';
   return suffix;
@@ -271,6 +272,7 @@ function likelyNonFrenchTitle(title: string): boolean {
 }
 
 const VALENTIN_MARKERS=['amour','love','coeur','heart','romantique','valentin','cupidon','rose','baiser','toujours','forever'];
+const HALLOWEEN_MARKERS=['halloween','citrouille','fantome','ghost','sorcier','witch','monstre','monster','vampire','zombie','squelette','skeleton','nuit','night','dark','horreur','terreur','manoir','lune','moon','bonbon','candy','deguise','masque'];
 const PAQUES_MARKERS=['paques','printemps','soleil','fleur','lapin','poussin','oeuf','famille','disney','bonne humeur','chasse','nature','jardin','arc en ciel','rainbow','sunshine','spring'];
 const NOEL_MARKERS = [
   'noel', 'christmas', 'santa', 'jingle', 'pere noel', 'bonhomme de neige', 'neige', 'hiver',
@@ -526,6 +528,10 @@ export function buildAdminQualityIssues(
       if (slug === 'paques') {
         const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
         if (!PAQUES_MARKERS.some((marker) => haystack.includes(marker))) push(playlist,'category-check','warning','Lien avec Pâques ou le printemps non évident depuis le titre et l’album : à vérifier.',index,trackId);
+      }
+      if (slug === 'halloween') {
+        const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
+        if (!HALLOWEEN_MARKERS.some((marker) => haystack.includes(marker))) push(playlist,'category-check','warning','Lien avec Halloween non évident depuis le titre et l’album : à vérifier.',index,trackId);
       }
       if (slug === 'tubes-ultra-connus' && typeof metadata.rank === 'number' && metadata.rank > 0 && metadata.rank < 80000) {
         push(

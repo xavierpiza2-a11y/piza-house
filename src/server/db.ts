@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import type { AdminGameHistoryEntry } from '../lib/admin';
-import { AppEvent, defaultNoelEvent, defaultPaquesEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
+import { AppEvent, defaultHalloweenEvent, defaultNoelEvent, defaultPaquesEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -494,7 +494,7 @@ export interface AdminState {
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent(), defaultPaquesEvent()], seededEventIds: ['noel','saint-valentin','paques'], trash: { users: [], playlists: [] }, history: [], journal: [] };
+  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent()], seededEventIds: ['noel','saint-valentin','paques','halloween'], trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -508,7 +508,7 @@ function normalizeAdminState(raw: any): AdminState {
     } else {
       // Migration : l'ancien interrupteur boutique Noël devient
       // l'événement Noël par défaut (dates décembre → début janvier).
-      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent(), defaultPaquesEvent()];
+      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent(), defaultPaquesEvent(), defaultHalloweenEvent()];
     }
     const seeded = Array.isArray(raw.seededEventIds) ? raw.seededEventIds.filter((x:any)=>typeof x==='string') : ['noel'];
     state.seededEventIds = Array.from(new Set(seeded));
@@ -519,6 +519,10 @@ function normalizeAdminState(raw: any): AdminState {
     if (!state.seededEventIds.includes('paques')) {
       if (!state.events.some((e) => e.id === 'paques')) state.events.push(defaultPaquesEvent());
       state.seededEventIds.push('paques');
+    }
+    if (!state.seededEventIds.includes('halloween')) {
+      if (!state.events.some((e) => e.id === 'halloween')) state.events.push(defaultHalloweenEvent());
+      state.seededEventIds.push('halloween');
     }
     // Durées événements (décisions Xavier) : presque un mois et
     // quelques jours après l'événement, pour gagner des étoiles et

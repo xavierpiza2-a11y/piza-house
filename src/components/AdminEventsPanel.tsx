@@ -89,8 +89,8 @@ export const AdminEventsPanel: React.FC = () => {
       manual: draft.manual,
       priority: draft.priority,
       toggles: draft.toggles,
-      collectionSlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' || draft.theme === 'paques' ? draft.theme : null,
-      categorySlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' || draft.theme === 'paques' ? draft.theme : null,
+      collectionSlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' || draft.theme === 'paques' || draft.theme === 'halloween' ? draft.theme : null,
+      categorySlug: draft.theme === 'noel' || draft.theme === 'saint-valentin' || draft.theme === 'paques' || draft.theme === 'halloween' ? draft.theme : null,
     };
     const ok = await act(() => draft.id ? updateAdminEvent(draft.id, payload) : createAdminEvent(payload));
     if (ok) setDraft(null);
@@ -169,7 +169,7 @@ export const AdminEventsPanel: React.FC = () => {
                   event.toggles.categories && 'catégories',
                 ].filter(Boolean).join(' · ') || 'aucun élément activé'}
               </div>
-              {previewId === event.id && (event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques') && (() => { const previewEvent = { ...event, toggles: { ...event.toggles, theme: true } }; return (
+              {previewId === event.id && (event.theme === 'noel' || event.theme === 'saint-valentin' || event.theme === 'paques' || event.theme === 'halloween') && (() => { const previewEvent = { ...event, toggles: { ...event.toggles, theme: true } }; return (
                 <div className="event-preview-assets" aria-label={`Aperçu local du logo, des pastilles et des fonds ${event.name}`}>
                   <img className="event-preview-logo" src={logoImageForEvent(previewEvent)} alt={`Logo Piza-House ${event.name}`} />
                   <div className="event-preview-games">

@@ -138,7 +138,7 @@ describe('moteur événements — résolution', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="noel"]');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(css).toContain('.event-snow,.event-hearts,.event-eggs { display:none; }');
+    expect(css).toContain('.event-snow,.event-hearts,.event-eggs,.event-bats { display:none; }');
     expect(read('src/components/AdminEventsPanel.tsx')).toContain('écran d’accueil Android/iOS');
     const admin = read('src/components/screens/AdminScreen.tsx');
     expect(admin).toContain("import { AdminEventsPanel }");
@@ -207,12 +207,12 @@ describe('moteur événements — serveur', () => {
     expect((await req('GET', '/api/admin/events')).status).toBe(401);
     expect((await req('GET', '/api/admin/events', userToken)).status).toBe(403);
     const created = await req('POST', '/api/admin/events', adminToken, {
-      name: 'Halloween', theme: 'halloween', manual: 'auto', priority: 5,
+      name: 'Fête test', theme: 'halloween', manual: 'auto', priority: 5,
       startsAt: Date.now() + 86400000, endsAt: Date.now() + 172800000,
     });
     expect(created.status).toBe(201);
     const payload = await created.json();
-    expect(payload.events.find((e: any) => e.id === 'halloween').status).toBe('scheduled');
+    expect(payload.events.find((e: any) => e.id === 'fete-test').status).toBe('scheduled');
     const manifest = await (await req('GET', '/api/events/manifest.json')).json();
     expect(manifest.name).toContain('🎄');
     expect(manifest.theme_color).toBe('#7f1d1d');

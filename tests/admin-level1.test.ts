@@ -149,7 +149,7 @@ describe('administration — helpers purs', () => {
 });
 
 describe('administration — serveur', () => {
-  test('tableau de bord admin : comptes, salles, 36 catégories, IA sans clés, sauvegarde datée', async () => {
+  test('tableau de bord admin : comptes, salles, 40 catégories, IA sans clés, sauvegarde datée', async () => {
     expect((await req('GET', '/api/admin/dashboard')).status).toBe(401);
     expect((await req('GET', '/api/admin/dashboard', leaToken)).status).toBe(403);
     const res = await req('GET', '/api/admin/dashboard', adminToken);
@@ -159,8 +159,8 @@ describe('administration — serveur', () => {
     const dash = await res.json();
     expect(dash.accounts).toEqual({ total: 4, admins: 1 });
     expect(dash.rooms).toEqual({ total: 2, active: 1, finished: 1 });
-    expect(dash.library.categories).toBe(36);
-    expect(dash.library.visibleCategories).toBe(36);
+    expect(dash.library.categories).toBe(40);
+    expect(dash.library.visibleCategories).toBe(40);
     expect(dash.library.playlists).toBe(3);
     expect(dash.library.tracks).toBe(80);
     expect(dash.library.noel).toEqual({ categories: 4, visibleCategories: 4, playlists: 2, tracks: 60 });
@@ -219,7 +219,7 @@ describe('administration — serveur', () => {
     expect(adminPlayerCats.some((c: any) => c.id === 'blindtest:noel')).toBe(false);
     expect((await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', leaToken)).status).toBe(403);
     const adminCats = await (await req('GET', '/api/playlist-categories?gameType=blindtest&includeHidden=1', adminToken)).json();
-    expect(adminCats).toHaveLength(9);
+    expect(adminCats).toHaveLength(10);
     expect(adminCats.find((c: any) => c.id === 'blindtest:noel')).toMatchObject({ visible: false, playlistCount: 1 });
 
     const roomPayload = {

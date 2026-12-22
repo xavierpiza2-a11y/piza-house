@@ -289,7 +289,7 @@ export interface UserStats {
   challengeWins?: number; originalWins?: number;
   hostedGames?: number; tvGames?: number; rematches?: number; bigGames?: number;
   nightGames?: number; earlyGames?: number;
-  eventGames?: number; eventWins?: number; noel2026Games?: number; saintValentinGames?: number; paquesGames?: number;
+  eventGames?: number; eventWins?: number; noel2026Games?: number; saintValentinGames?: number; paquesGames?: number; halloweenGames?: number;
   purchases?: number; avatarPurchases?: number; cosmeticPurchases?: number;
   jokerPurchases?: number; seasonalPurchases?: number; jokersSuccessful?: number;
 }

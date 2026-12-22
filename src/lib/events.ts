@@ -90,10 +90,10 @@ export function normalizeEvent(raw: any, now = Date.now()): AppEvent | null {
     },
     collectionSlug: typeof raw.collectionSlug === 'string' && raw.collectionSlug.trim()
       ? slugify(raw.collectionSlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' ? theme : null,
     categorySlug: typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
       ? slugify(raw.categorySlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' ? theme : null,
     createdAt: tsOrNull(raw.createdAt) || now,
     updatedAt: tsOrNull(raw.updatedAt) || now,
   };
@@ -155,6 +155,19 @@ export function defaultPaquesEvent(now = Date.now()): AppEvent {
   if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 2, 1, -1, 0, 0); endsAt = Date.UTC(year, 2, 31, 22, 0, 0); }
   return { id:'paques', name:'Pâques', theme:'paques', startsAt, endsAt, manual:'auto', priority:30,
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'paques', categorySlug:'paques', createdAt:startsAt, updatedAt:startsAt };
+}
+
+export function defaultHalloweenEvent(now = Date.now()): AppEvent {
+  // 3 octobre au 3 novembre inclus, presque un mois pour gagner des
+  // étoiles et quelques jours après Halloween. Début en heure d'été
+  // (UTC+2), fin après le retour à l'heure d'hiver du dernier
+  // dimanche d'octobre (UTC+1) : 4 novembre 00:00 Paris.
+  let year = new Date(now).getUTCFullYear();
+  let startsAt = Date.UTC(year, 9, 2, 22, 0, 0);
+  let endsAt = Date.UTC(year, 10, 3, 23, 0, 0);
+  if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 9, 2, 22, 0, 0); endsAt = Date.UTC(year, 10, 3, 23, 0, 0); }
+  return { id:'halloween', name:'Halloween', theme:'halloween', startsAt, endsAt, manual:'auto', priority:40,
+    toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'halloween', categorySlug:'halloween', createdAt:startsAt, updatedAt:startsAt };
 }
 
 export function isEventScheduledActive(event: AppEvent, now = Date.now()): boolean {

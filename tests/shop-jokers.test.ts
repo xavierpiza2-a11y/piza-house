@@ -240,7 +240,7 @@ const useJoker = (code: string, token: string | undefined, playerId: string, jok
 
 describe('catalogue boutique', () => {
   test('cosmétiques et prix du contrat', () => {
-    expect(SHOP_COSMETICS).toHaveLength(56);
+    expect(SHOP_COSMETICS).toHaveLength(66);
     const prices = Object.fromEntries(SHOP_COSMETICS.map((c) => [c.id, c.price]));
     expect(prices).toEqual({
       frame_neon: 150, frame_gold: 250, frame_pizza: 350, frame_flames: 450, frame_rainbow: 600,
@@ -261,6 +261,10 @@ describe('catalogue boutique', () => {
       title_paques_king: 300, title_paques_queen: 400, title_paques_terror: 550,
       stamp_paques_egg: 250, stamp_paques_chick: 300, stamp_paques_bunny: 350, stamp_paques_carrot: 400,
       victory_paques: 700,
+      frame_halloween_webs: 450, frame_halloween_pumpkins: 600,
+      title_halloween_king: 300, title_halloween_queen: 400, title_halloween_terror: 550,
+      stamp_halloween_pumpkin: 250, stamp_halloween_ghost: 300, stamp_halloween_bat: 350, stamp_halloween_candy: 400,
+      victory_halloween: 700,
       frame_level10: 0, title_level10: 0, victory_level20: 0,
       frame_level30: 0, title_level30: 0,
     });

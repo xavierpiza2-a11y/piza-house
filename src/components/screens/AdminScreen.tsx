@@ -83,7 +83,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   const [playerFilter, setPlayerFilter] = useState<'all' | 'test' | 'real'>('all');
   const [trash, setTrash] = useState<AdminTrash | null>(null);
   const [aiStatus, setAiStatus] = useState<AdminDashboard['ai'] | null>(null);
-  const [shopCollections, setShopCollections] = useState<Record<string,boolean>|null>(null); const noelShopVisible=shopCollections?.noel ?? null; const valentinShopVisible=shopCollections?.['saint-valentin'] ?? null; const paquesShopVisible=shopCollections?.paques ?? null;
+  const [shopCollections, setShopCollections] = useState<Record<string,boolean>|null>(null); const noelShopVisible=shopCollections?.noel ?? null; const valentinShopVisible=shopCollections?.['saint-valentin'] ?? null; const paquesShopVisible=shopCollections?.paques ?? null; const halloweenShopVisible=shopCollections?.halloween ?? null;
 
   const [config, setConfig] = useState<AppConfig>({
     timer: 15,
@@ -340,6 +340,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                   {statCard('Playlists', dashboard.library.playlists, `${dashboard.library.tracks} titres`)}
                   {statCard('💘 Saint-Valentin', `${dashboard.library.saintValentin.playlists} playlists`, `${dashboard.library.saintValentin.categories} catégories (${dashboard.library.saintValentin.visibleCategories} visible(s)) · ${dashboard.library.saintValentin.tracks} titres`)}
                   {statCard('🐣 Pâques', `${dashboard.library.paques.playlists} playlists`, `${dashboard.library.paques.categories} catégories (${dashboard.library.paques.visibleCategories} visible(s)) · ${dashboard.library.paques.tracks} titres`)}
+                  {statCard('🎃 Halloween', `${dashboard.library.halloween.playlists} playlists`, `${dashboard.library.halloween.categories} catégories (${dashboard.library.halloween.visibleCategories} visible(s)) · ${dashboard.library.halloween.tracks} titres`)}
                   {statCard('🎄 Noël', `${dashboard.library.noel.playlists} playlists`, `${dashboard.library.noel.categories} catégories (${dashboard.library.noel.visibleCategories} visible(s)) · ${dashboard.library.noel.tracks} titres`)}
                   {statCard('🗑️ Corbeille', dashboard.trash.users + dashboard.trash.playlists, `${dashboard.trash.users} joueur(s) · ${dashboard.trash.playlists} playlist(s)${dashboard.trash.expiringWithin7Days ? ` · ⚠️ ${dashboard.trash.expiringWithin7Days} expire(nt) sous 7 jours` : ''}`)}
                 </div>
@@ -388,6 +389,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 </div>
                 <div className="a-item"><div className="text-2xl">💘</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Saint-Valentin</div><div className="a-item-meta">{dashboard.shopCollections['saint-valentin'].visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
                 <div className="a-item"><div className="text-2xl">🐣</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Pâques</div><div className="a-item-meta">{dashboard.shopCollections.paques.visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
+                <div className="a-item"><div className="text-2xl">🎃</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Halloween</div><div className="a-item-meta">{dashboard.shopCollections.halloween.visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
               </div>
               <div className="admin-section">
                 <div className="admin-section-title">🩺 Santé et sauvegarde</div>
@@ -559,6 +561,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               </div>
               <div className="card dark py-1.5 px-3.5 mt-3"><div className="config-row"><div><div className="config-label">💘 Collection saisonnière Saint-Valentin</div><div className="config-sub">{valentinShopVisible === null ? 'État inconnu pour le moment.' : valentinShopVisible ? 'Activée : les joueurs peuvent acheter les articles Saint-Valentin.' : 'Désactivée : nouveaux achats refusés, articles déjà achetés ou équipés conservés.'}</div></div><button type="button" role="switch" aria-checked={!!valentinShopVisible} aria-label="Collection saisonnière Saint-Valentin activée" disabled={valentinShopVisible === null || !!busy} className={`cfg-toggle ${valentinShopVisible ? 'on' : ''}`} onClick={() => handleToggleShopCollection('saint-valentin')} /></div></div>
               <div className="card dark py-1.5 px-3.5 mt-3"><div className="config-row"><div><div className="config-label">🐣 Collection saisonnière Pâques</div><div className="config-sub">{paquesShopVisible === null ? 'État inconnu pour le moment.' : paquesShopVisible ? 'Activée : les joueurs peuvent acheter les articles Pâques.' : 'Désactivée : nouveaux achats refusés, articles déjà achetés ou équipés conservés.'}</div></div><button type="button" role="switch" aria-checked={!!paquesShopVisible} aria-label="Collection saisonnière Pâques activée" disabled={paquesShopVisible === null || !!busy} className={`cfg-toggle ${paquesShopVisible ? 'on' : ''}`} onClick={() => handleToggleShopCollection('paques')} /></div></div>
+              <div className="card dark py-1.5 px-3.5 mt-3"><div className="config-row"><div><div className="config-label">🎃 Collection saisonnière Halloween</div><div className="config-sub">{halloweenShopVisible === null ? 'État inconnu pour le moment.' : halloweenShopVisible ? 'Activée : les joueurs peuvent acheter les articles Halloween.' : 'Désactivée : nouveaux achats refusés, articles déjà achetés ou équipés conservés.'}</div></div><button type="button" role="switch" aria-checked={!!halloweenShopVisible} aria-label="Collection saisonnière Halloween activée" disabled={halloweenShopVisible === null || !!busy} className={`cfg-toggle ${halloweenShopVisible ? 'on' : ''}`} onClick={() => handleToggleShopCollection('halloween')} /></div></div>
               <p className="text-xs text-white/70 mt-3">Catalogue et prix en lecture seule. Les articles saisonniers sont signalés.</p>
             </div>
 

@@ -37,6 +37,8 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'frame_valentin_roses', kind: 'frame', name: 'Cadre roses Saint-Valentin', desc: 'Un anneau de roses autour de ton avatar.', price: 600, icon: '🌹' },
   { id: 'frame_paques_eggs', kind: 'frame', name: 'Cadre œufs de Pâques', desc: 'Des œufs décorés autour de ton avatar.', price: 450, icon: '🥚' },
   { id: 'frame_paques_flowers', kind: 'frame', name: 'Cadre fleurs de printemps', desc: 'Un anneau de fleurs de printemps autour de ton avatar.', price: 600, icon: '🌸' },
+  { id: 'frame_halloween_webs', kind: 'frame', name: 'Cadre toiles d’araignée', desc: 'Des toiles d’araignée autour de ton avatar.', price: 450, icon: '🕸️' },
+  { id: 'frame_halloween_pumpkins', kind: 'frame', name: 'Cadre citrouilles lumineuses', desc: 'Un anneau de citrouilles lumineuses autour de ton avatar.', price: 600, icon: '🎃' },
   // Titres
   { id: 'title_blind_king', kind: 'title', name: 'Roi du Blind Test', desc: 'Le titre des oreilles les plus rapides.', price: 200, icon: '🎧' },
   { id: 'title_bingo_queen', kind: 'title', name: 'Reine du Bingo', desc: 'Le titre de celles qui tamponnent juste.', price: 300, icon: '👸' },
@@ -52,6 +54,9 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'title_paques_king', kind: 'title', name: 'Roi de la chasse aux œufs', desc: 'Le roi incontesté de la chasse aux œufs.', price: 300, icon: '👑' },
   { id: 'title_paques_queen', kind: 'title', name: 'Reine du printemps', desc: 'La reine du printemps et des soirées en famille.', price: 400, icon: '🌸' },
   { id: 'title_paques_terror', kind: 'title', name: 'Terreur du terrier', desc: 'Même le lapin de Pâques tremble quand tu arrives.', price: 550, icon: '🐰' },
+  { id: 'title_halloween_king', kind: 'title', name: 'Roi des citrouilles', desc: 'Le roi incontesté des citrouilles de la soirée.', price: 300, icon: '👑' },
+  { id: 'title_halloween_queen', kind: 'title', name: 'Reine de la nuit', desc: 'La reine de la nuit et des soirées déguisées.', price: 400, icon: '🌙' },
+  { id: 'title_halloween_terror', kind: 'title', name: 'Terreur du manoir', desc: 'Même les fantômes tremblent quand tu arrives.', price: 550, icon: '👻' },
   // Tampons bingo
   { id: 'stamp_pizza', kind: 'stamp', name: 'Tampon pizza', desc: 'Tamponne tes cases avec une part de pizza.', price: 100, icon: '🍕' },
   { id: 'stamp_star', kind: 'stamp', name: 'Tampon étoile', desc: 'Une étoile brillante sur chaque case juste.', price: 175, icon: '⭐' },
@@ -73,6 +78,10 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'stamp_paques_chick', kind: 'stamp', name: 'Tampon poussin', desc: 'Un poussin plein case, à éclore en gagnant.', price: 300, icon: '🐣' },
   { id: 'stamp_paques_bunny', kind: 'stamp', name: 'Tampon lapin', desc: 'Le lapin de Pâques plein case qui couvre la case.', price: 350, icon: '🐰' },
   { id: 'stamp_paques_carrot', kind: 'stamp', name: 'Tampon carotte', desc: 'Une carotte plein case sur tes cases justes.', price: 400, icon: '🥕' },
+  { id: 'stamp_halloween_pumpkin', kind: 'stamp', name: 'Tampon citrouille', desc: 'Une citrouille pleine case sur chaque case juste.', price: 250, icon: '🎃' },
+  { id: 'stamp_halloween_ghost', kind: 'stamp', name: 'Tampon fantôme', desc: 'Un fantôme plein case, à faire peur en gagnant.', price: 300, icon: '👻' },
+  { id: 'stamp_halloween_bat', kind: 'stamp', name: 'Tampon chauve-souris', desc: 'Une chauve-souris pleine case qui couvre la case.', price: 350, icon: '🦇' },
+  { id: 'stamp_halloween_candy', kind: 'stamp', name: 'Tampon bonbon', desc: 'Un bonbon plein case sur tes cases justes.', price: 400, icon: '🍬' },
   // Effets de victoire
   { id: 'victory_pizza', kind: 'victory', name: 'Confettis pizza', desc: 'Une pluie de confettis pizza quand tu gagnes.', price: 300, icon: '🍕' },
   { id: 'victory_stars', kind: 'victory', name: "Pluie d'étoiles", desc: "Une pluie d'étoiles pour célébrer ta victoire.", price: 500, icon: '🌟' },
@@ -80,6 +89,7 @@ export const SHOP_COSMETICS: ShopCosmetic[] = [
   { id: 'victory_noel', kind: 'victory', name: 'Neige et cadeaux de Noël', desc: 'Une pluie de neige et de cadeaux quand tu gagnes.', price: 700, icon: '🎁' },
   { id: 'victory_valentin', kind: 'victory', name: 'Pluie de cœurs et pétales', desc: 'Une pluie de cœurs et de pétales quand tu gagnes.', price: 700, icon: '💘' },
   { id: 'victory_paques', kind: 'victory', name: 'Pluie d’œufs et de fleurs', desc: 'Une pluie d’œufs décorés et de fleurs quand tu gagnes.', price: 700, icon: '🐣' },
+  { id: 'victory_halloween', kind: 'victory', name: 'Pluie de bonbons et chauves-souris', desc: 'Une pluie de bonbons et de chauves-souris quand tu gagnes.', price: 700, icon: '🎃' },
   // Récompenses de niveaux : jamais achetables, attribuées par le serveur.
   { id: 'frame_level10', kind: 'frame', name: 'Cadre As de la soirée', desc: 'Cadre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
   { id: 'title_level10', kind: 'title', name: 'As de la soirée', desc: 'Titre exclusif du niveau 10.', price: 0, icon: '🎤', exclusive: true },
@@ -160,12 +170,17 @@ export const PAQUES_AVATAR_IDS = [
   'avatar_paques_lapin', 'avatar_paques_poussin', 'avatar_paques_chat',
   'avatar_paques_pizza', 'avatar_paques_renard', 'avatar_paques_licorne',
 ] as const;
-export type SeasonalCollectionSlug = 'noel' | 'saint-valentin' | 'paques';
+export const HALLOWEEN_AVATAR_IDS = [
+  'avatar_halloween_chat', 'avatar_halloween_fantome', 'avatar_halloween_citrouille',
+  'avatar_halloween_pizza', 'avatar_halloween_hibou', 'avatar_halloween_licorne',
+] as const;
+export type SeasonalCollectionSlug = 'noel' | 'saint-valentin' | 'paques' | 'halloween';
 export function collectionSlugForAvatarId(id: unknown): SeasonalCollectionSlug | null {
   if (typeof id !== 'string') return null;
   if ((NOEL_AVATAR_IDS as readonly string[]).includes(id)) return 'noel';
   if ((VALENTIN_AVATAR_IDS as readonly string[]).includes(id)) return 'saint-valentin';
   if ((PAQUES_AVATAR_IDS as readonly string[]).includes(id)) return 'paques';
+  if ((HALLOWEEN_AVATAR_IDS as readonly string[]).includes(id)) return 'halloween';
   return null;
 }
 export function collectionSlugForCosmeticId(id: unknown): SeasonalCollectionSlug | null {
@@ -173,6 +188,7 @@ export function collectionSlugForCosmeticId(id: unknown): SeasonalCollectionSlug
   if (id.includes('_noel_') || id === 'victory_noel') return 'noel';
   if (id.includes('_valentin_') || id === 'victory_valentin') return 'saint-valentin';
   if (id.includes('_paques_') || id === 'victory_paques') return 'paques';
+  if (id.includes('_halloween_') || id === 'victory_halloween') return 'halloween';
   return null;
 }
 export function isSeasonalAvatarId(id: unknown): boolean { return collectionSlugForAvatarId(id) !== null; }

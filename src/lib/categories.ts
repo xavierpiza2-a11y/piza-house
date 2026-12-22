@@ -10,6 +10,7 @@ export const DEFAULT_CATEGORY_DEFS = [
   { slug: 'noel', name: 'Noël', emoji: '🎄' },
   { slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' },
   { slug: 'paques', name: 'Pâques', emoji: '🐣' },
+  { slug: 'halloween', name: 'Halloween', emoji: '🎃' },
 ] as const;
 
 export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
@@ -60,7 +61,7 @@ export function ensureDefaultCategories(
 ): { categories: PlaylistCategory[]; seededDefaults: string[]; changed: boolean } {
   const seeded = Array.isArray(seededSlugs)
     ? Array.from(new Set(seededSlugs.filter((s): s is string => typeof s === 'string')))
-    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques');
+    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques' && slug !== 'halloween');
   const out = [...categories];
   let changed = !Array.isArray(seededSlugs);
   for (const def of DEFAULT_CATEGORY_DEFS) {
@@ -102,6 +103,7 @@ export function categorySlugForExistingPack(pack: SavedGame): string | null {
   if (/noel|christmas|pere noel|jingle/.test(text)) return 'noel';
   if (/saint[- ]valentin/.test(text)) return 'saint-valentin';
   if (/paques|easter|chasse aux oeufs/.test(text)) return 'paques';
+  if (/halloween|citrouille|fantome|sorcier|monstre/.test(text)) return 'halloween';
   if (/disney|generique|film|dessins animes/.test(text)) return 'films-disney-generiques';
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';
@@ -159,9 +161,10 @@ export function categorySlug(category: Pick<PlaylistCategory, 'id' | 'name'>): s
   if (n === 'noel') return 'noel';
   if (n === 'saint-valentin') return 'saint-valentin';
   if (n === 'paques') return 'paques';
+  if (n === 'halloween') return 'halloween';
   return '';
 }
-export const SEASONAL_CATEGORY_SLUGS = ['noel', 'saint-valentin', 'paques'] as const;
+export const SEASONAL_CATEGORY_SLUGS = ['noel', 'saint-valentin', 'paques', 'halloween'] as const;
 export function isSeasonalCategory(category: Pick<PlaylistCategory, 'id' | 'name'>): boolean {
   return (SEASONAL_CATEGORY_SLUGS as readonly string[]).includes(categorySlug(category));
 }

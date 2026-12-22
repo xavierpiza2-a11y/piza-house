@@ -1329,9 +1329,10 @@ export interface AdminDashboard {
     noel: { categories: number; visibleCategories: number; playlists: number; tracks: number };
     saintValentin: { categories: number; visibleCategories: number; playlists: number; tracks: number };
     paques: { categories: number; visibleCategories: number; playlists: number; tracks: number };
+    halloween: { categories: number; visibleCategories: number; playlists: number; tracks: number };
   };
   ai: Record<'claude' | 'gemini', { configured: boolean; model: string }>;
-  shopCollections: { noel: { visible: boolean }; 'saint-valentin': { visible: boolean }; paques: { visible: boolean } };
+  shopCollections: { noel: { visible: boolean }; 'saint-valentin': { visible: boolean }; paques: { visible: boolean }; halloween: { visible: boolean } };
   events?: { total: number; active: string | null };
   trash: { users: number; playlists: number; expiringWithin7Days: number };
   backup: { detected: boolean; at: number | null };

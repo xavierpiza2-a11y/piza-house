@@ -37,7 +37,7 @@ export const VictoryEffect: React.FC<VictoryEffectProps> = ({ effectId, winnerNa
   const pieces = useMemo(() => {
     if (!effectId) return [];
     const icon = VICTORY_ICONS[effectId] || '🎉';
-    const count = effectId === 'victory_neon' ? 14 : effectId === 'victory_noel' || effectId === 'victory_valentin' ? 32 : 26;
+    const count = effectId === 'victory_neon' ? 14 : effectId === 'victory_noel' || effectId === 'victory_valentin' || effectId === 'victory_halloween' ? 32 : 26;
     return Array.from({ length: count }, (_, i) => ({
       id: i,
       icon:
@@ -47,6 +47,8 @@ export const VictoryEffect: React.FC<VictoryEffectProps> = ({ effectId, winnerNa
             ? ['❄️', '🎁', '🎄', '⭐'][i % 4]
             : effectId === 'victory_valentin'
               ? ['💘', '🌹', '💌', '✨'][i % 4]
+              : effectId === 'victory_halloween'
+                ? ['🎃', '🦇', '🍬', '👻'][i % 4]
             : icon,
       left: (i * 37 + 11) % 100,
       top: (i * 23 + 7) % 55,
