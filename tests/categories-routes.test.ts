@@ -38,7 +38,7 @@ describe('catégories et bibliothèque admin', () => {
     const cats = await req('GET','/api/playlist-categories?gameType=blindtest');
     expect(cats.status).toBe(200);
     const list = await cats.json();
-    expect(list).toHaveLength(7);
+    expect(list).toHaveLength(14);
     expect(list.find((c:any)=>c.id==='blindtest:noel')).toMatchObject({ name: 'Noël', emoji: '🎄', playlistCount: 0 });
     expect(list.find((c:any)=>c.id==='blindtest:annees-80').playlistCount).toBe(2);
     expect((await req('GET','/api/saved?gameType=blindtest')).status).toBe(401);
@@ -64,7 +64,7 @@ describe('catégories et bibliothèque admin', () => {
     expect((await req('DELETE',`/api/playlist-categories/${encodeURIComponent('bingo_defi:noel')}`,adminToken,{confirmName:'Noël en famille'})).status).toBe(200);
     const after = await (await req('GET','/api/playlist-categories?gameType=bingo_defi')).json();
     expect(after.some((c:any)=>c.id==='bingo_defi:noel')).toBe(false);
-    expect(after).toHaveLength(6);
+    expect(after).toHaveLength(13);
   });
   test('tirage catégorie puis reroll différent, nom visible', async () => {
     const room = { title:'Blind', gameType:'blindtest', categoryId:'blindtest:annees-80', hostPlays:true, hostId:'h1', questions:[], phase:'lobby', currentQ:0, players:{h1:{id:'h1',name:'Hôte',avatar:'x'}}, answers:{}, scores:{}, musicStartedAt:null, createdAt:Date.now() };

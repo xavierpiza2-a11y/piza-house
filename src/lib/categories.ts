@@ -7,6 +7,13 @@ export const DEFAULT_CATEGORY_DEFS = [
   { slug: 'annees-2000', name: "Années 2000 à aujourd'hui", emoji: '📱' },
   { slug: 'chanson-francaise', name: 'Chanson française', emoji: '🇫🇷' },
   { slug: 'films-disney-generiques', name: 'Films, Disney et génériques', emoji: '🎬' },
+  { slug: 'musique-du-moment', name: 'Musique du moment', emoji: '🔥' },
+  { slug: 'annees-60-70', name: 'Années 60-70', emoji: '🪩' },
+  { slug: 'rap-rnb-francais', name: 'Rap et R&B français', emoji: '🎤' },
+  { slug: 'disney-100', name: 'Disney 100 %', emoji: '🏰' },
+  { slug: 'rock-legende', name: 'Rock de légende', emoji: '🎸' },
+  { slug: 'generiques-tv', name: 'Génériques TV et dessins animés', emoji: '📺' },
+  { slug: 'duos-celebres', name: 'Duos célèbres', emoji: '🎙️' },
   { slug: 'noel', name: 'Noël', emoji: '🎄' },
   { slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' },
   { slug: 'paques', name: 'Pâques', emoji: '🐣' },
@@ -63,7 +70,7 @@ export function ensureDefaultCategories(
 ): { categories: PlaylistCategory[]; seededDefaults: string[]; changed: boolean } {
   const seeded = Array.isArray(seededSlugs)
     ? Array.from(new Set(seededSlugs.filter((s): s is string => typeof s === 'string')))
-    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques' && slug !== 'halloween' && slug !== 'ete' && slug !== 'anniversaire');
+    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques' && slug !== 'halloween' && slug !== 'ete' && slug !== 'anniversaire' && slug !== 'musique-du-moment' && slug !== 'annees-60-70' && slug !== 'rap-rnb-francais' && slug !== 'disney-100' && slug !== 'rock-legende' && slug !== 'generiques-tv' && slug !== 'duos-celebres');
   const out = [...categories];
   let changed = !Array.isArray(seededSlugs);
   for (const def of DEFAULT_CATEGORY_DEFS) {
@@ -108,6 +115,13 @@ export function categorySlugForExistingPack(pack: SavedGame): string | null {
   if (/halloween|citrouille|fantome|sorcier|monstre/.test(text)) return 'halloween';
   if (/^ete\b|ete —|vacances|barbecue|camping/.test(text)) return 'ete';
   if (/anniversaire|birthday/.test(text)) return 'anniversaire';
+  if (/musique du moment|hits du moment/.test(text)) return 'musique-du-moment';
+  if (/annees 60|annees 70|60s|70s/.test(text)) return 'annees-60-70';
+  if (/rap et r&b|rap francais|rnb francais/.test(text)) return 'rap-rnb-francais';
+  if (/disney 100/.test(text)) return 'disney-100';
+  if (/rock de legende|rock legend/.test(text)) return 'rock-legende';
+  if (/generiques tv/.test(text)) return 'generiques-tv';
+  if (/duos celebres/.test(text)) return 'duos-celebres';
   if (/disney|generique|film|dessins animes/.test(text)) return 'films-disney-generiques';
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';

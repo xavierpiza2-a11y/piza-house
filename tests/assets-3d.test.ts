@@ -8,12 +8,12 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('223 images optimisées présentes (dont Anniversaire et médaillons badges), poids mobile raisonnable', () => {
+  test('230 images optimisées présentes (dont Anniversaire et médaillons badges), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(223);
+    expect(files).toHaveLength(230);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    expect(total).toBeLessThan(12_200_000);
+    expect(total).toBeLessThan(12_500_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
@@ -22,7 +22,7 @@ describe('images 3D Piza-House', () => {
     expect(byPrefix('joker-')).toBe(5);
     expect(byPrefix('frame-')).toBe(17);
     expect(byPrefix('avatar-')).toBe(42);
-    expect(byPrefix('category-')).toBe(12);
+    expect(byPrefix('category-')).toBe(19);
     expect(byPrefix('victory-')).toBe(9);
     for (const file of [
       'avatar-noel-chat.webp', 'avatar-noel-pingouin.webp', 'avatar-noel-lutin.webp',

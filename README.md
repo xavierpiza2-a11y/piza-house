@@ -45,7 +45,7 @@ Dans le salon d'attente, le QR code, le partage et la copie du lien sont en avan
 
 ## Catégories et playlists
 
-Les jeux musicaux utilisent des catégories de playlists. Les six catégories de base sont :
+Les jeux musicaux utilisent des catégories de playlists. Les treize catégories permanentes sont :
 
 - Tubes ultra connus
 - Années 80
@@ -53,6 +53,15 @@ Les jeux musicaux utilisent des catégories de playlists. Les six catégories de
 - Années 2000 à aujourd'hui
 - Chanson française
 - Films, Disney et génériques
+- Musique du moment
+- Années 60-70
+- Rap et R&B français
+- Disney 100 %
+- Rock de légende
+- Génériques TV et dessins animés
+- Duos célèbres
+
+Musique du moment est entretenue chaque mois depuis les charts récents : la procédure, les critères Deezer (extrait présent, aucun titre explicite) et l'historique sont documentés dans `scripts/MUSIQUE-DU-MOMENT.md`, avec régénération par `scripts/generate-nouvelles-categories.mjs --refresh musique-du-moment` après validation des entrées et sorties. Années 60-70 est strictement limitée aux années d'origine 1960 à 1979, Rap et R&B français aux titres chantés en français et non explicites, Disney 100 % répond par le titre du film, Génériques TV et dessins animés par le titre de la série ou du dessin animé, et Duos célèbres par les deux artistes.
 
 Le joueur choisit un jeu puis une catégorie. Le serveur tire ensuite une playlist de cette catégorie au hasard ; l'hôte peut demander une autre playlist avant le démarrage. Les réglages « Je joue aussi » et « Autoriser les jokers » se font dans le salon, pas sur la page de choix de catégorie.
 

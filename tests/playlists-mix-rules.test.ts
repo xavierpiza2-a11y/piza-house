@@ -99,7 +99,8 @@ describe('règle Mix : classement automatique sans défaut Tubes', () => {
       questions: [{ id: 1, url: 'https://www.deezer.com/track/1', title: 'T', choices: ['A', 'B'], answer: 0 }],
     });
     expect(categorySlugForExistingPack(mk('a', 'Mix famille — 20 manches'))).toBeNull();
-    expect(categorySlugForExistingPack(mk('b', 'Rock de légende'))).toBeNull();
+    expect(categorySlugForExistingPack(mk('b', 'Rock de légende'))).toBe('rock-legende');
+    expect(categorySlugForExistingPack(mk('b2', 'Thème mystère'))).toBeNull();
     expect(categorySlugForExistingPack(mk('c', 'Tubes ultra connus — Mix 3'))).toBe('tubes-ultra-connus');
     const migrated = migratePackCategories([
       mk('a', 'Mix famille — 20 manches'),

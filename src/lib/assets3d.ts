@@ -50,6 +50,13 @@ import category2000s from '../assets/images/3d/category-2000s.webp';
 import categoryFrench from '../assets/images/3d/category-french.webp';
 import categoryFilms from '../assets/images/3d/category-films.webp';
 import categoryNoel from '../assets/images/3d/category-noel.webp';
+import categoryMusiqueMoment from '../assets/images/3d/category-musique-du-moment.webp';
+import categoryAnnees6070 from '../assets/images/3d/category-annees-60-70.webp';
+import categoryRapRnb from '../assets/images/3d/category-rap-rnb-francais.webp';
+import categoryDisney100 from '../assets/images/3d/category-disney-100.webp';
+import categoryRock from '../assets/images/3d/category-rock-legende.webp';
+import categoryGeneriquesTv from '../assets/images/3d/category-generiques-tv.webp';
+import categoryDuos from '../assets/images/3d/category-duos-celebres.webp';
 
 import gameBlindtest from '../assets/images/3d/game-blindtest.webp';
 import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
@@ -408,6 +415,13 @@ export function categoryImage(category: { id?: string; name?: string; slug?: str
   if (/annees-90|annees 90/.test(text)) return category90s;
   if (/annees-2000|annees 2000/.test(text)) return category2000s;
   if (/chanson-francaise|chanson francaise/.test(text)) return categoryFrench;
+  if (/musique-du-moment|musique du moment/.test(text)) return categoryMusiqueMoment;
+  if (/annees-60-70|annees 60-70/.test(text)) return categoryAnnees6070;
+  if (/rap-rnb|rap et r&b/.test(text)) return categoryRapRnb;
+  if (/disney-100|disney 100/.test(text)) return categoryDisney100;
+  if (/rock-legende|rock de legende/.test(text)) return categoryRock;
+  if (/generiques-tv|generiques tv/.test(text)) return categoryGeneriquesTv;
+  if (/duos-celebres|duos celebres/.test(text)) return categoryDuos;
   if (/films-disney|films, disney|generiques/.test(text)) return categoryFilms;
   if (/saint-valentin|saint valentin/.test(text)) return categorySaintValentin;
   if (/paques/.test(text)) return categoryPaques;
