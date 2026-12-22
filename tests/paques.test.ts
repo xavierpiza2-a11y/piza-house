@@ -10,20 +10,20 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
 describe('kit Pâques', () => {
-  test('programmé 1er–29 mars 2027, Noël puis Saint-Valentin restent prioritaires dans leurs fenêtres', () => {
+  test('programmé 1er–31 mars 2027, Noël puis Saint-Valentin restent prioritaires dans leurs fenêtres', () => {
     const now = Date.UTC(2026, 11, 22, 12);
     const noel = defaultNoelEvent(now);
     const valentin = defaultSaintValentinEvent(now);
     const paques = defaultPaquesEvent(now);
     expect(paques).toMatchObject({ id: 'paques', theme: 'paques', manual: 'auto', priority: 30, collectionSlug: 'paques', categorySlug: 'paques' });
     expect(paques.startsAt).toBe(Date.UTC(2027, 2, 1, -1));
-    // 30 mars 00:00 Paris (heure d'été UTC+2) : le 29 mars est inclus.
-    expect(paques.endsAt).toBe(Date.UTC(2027, 2, 29, 22));
+    // 1er avril 00:00 Paris (heure d'été UTC+2) : le 31 mars est inclus.
+    expect(paques.endsAt).toBe(Date.UTC(2027, 2, 31, 22));
     expect(resolveActiveEvent([noel, valentin, paques], now)?.id).toBe('noel');
     expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 1, 14, 12))?.id).toBe('saint-valentin');
     expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 2, 1, -1))?.id).toBe('paques');
-    expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 2, 29, 21, 59))?.id).toBe('paques');
-    expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 2, 29, 22))).toBeNull();
+    expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 2, 31, 21, 59))?.id).toBe('paques');
+    expect(resolveActiveEvent([noel, valentin, paques], Date.UTC(2027, 2, 31, 22))).toBeNull();
   });
 
   test('interrupteurs boutique et catégories indépendants', () => {

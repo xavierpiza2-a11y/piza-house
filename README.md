@@ -125,7 +125,7 @@ Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés
 
 ## Événements saisonniers
 
-L'onglet admin **Événements** programme des thèmes réutilisables (Noël, Saint-Valentin et Pâques avec kit complet, puis Halloween, été, anniversaire) avec dates de début/fin en Europe/Paris, activation manuelle prioritaire, priorité en cas de chevauchement et interrupteurs thème, animation, boutique et catégories de playlists. Saint-Valentin est programmé du 18 janvier au 15 février inclus et Pâques du 1er au 29 mars inclus en mode dates, presque un mois chacun pour laisser le temps de gagner des étoiles et acheter dans la boutique saisonnière.
+L'onglet admin **Événements** programme des thèmes réutilisables (Noël, Saint-Valentin et Pâques avec kit complet, puis Halloween, été, anniversaire) avec dates de début/fin en Europe/Paris, activation manuelle prioritaire, priorité en cas de chevauchement et interrupteurs thème, animation, boutique et catégories de playlists. Chaque événement dure presque un mois et quelques jours après la fête, pour laisser le temps de gagner des étoiles et acheter dans la boutique saisonnière : Noël du 1er décembre au 6 janvier inclus, Saint-Valentin du 18 janvier au 17 février inclus et Pâques du 1er au 31 mars inclus, en mode dates.
 
 À l'ouverture de l'application déjà installée, le client récupère l'événement actif : fond, couleurs, logo dans l'application, icônes décorées, animation légère (respect de `prefers-reduced-motion`), favicon et manifest dynamique changent sans réinstallation. Limite plateforme : l'icône déjà installée sur l'écran d'accueil Android/iOS n'est pas garantie de changer sans réinstallation.
 

@@ -520,18 +520,33 @@ function normalizeAdminState(raw: any): AdminState {
       if (!state.events.some((e) => e.id === 'paques')) state.events.push(defaultPaquesEvent());
       state.seededEventIds.push('paques');
     }
-    // Élargissement Saint-Valentin (décision Xavier) : l'ancien défaut
-    // 7–15 février devient 18 janvier–15 février, presque un mois pour
-    // gagner des étoiles. Seul l'ancien défaut exact est migré, toute
-    // date personnalisée par l'admin est respectée. Idempotent.
+    // Durées événements (décisions Xavier) : presque un mois et
+    // quelques jours après l'événement, pour gagner des étoiles et
+    // acheter dans la boutique saisonnière. Seuls les anciens
+    // défauts exacts sont migrés, toute date personnalisée par
+    // l'admin est respectée. Idempotent.
+    // Saint-Valentin : 7–15 février → 18 janvier–15 février →
+    // 18 janvier–17 février inclus.
     for (const event of state.events) {
       if (event.id !== 'saint-valentin' || event.startsAt === null || event.endsAt === null) continue;
       const startParis = new Date(event.startsAt + 3600_000);
       const endParis = new Date(event.endsAt + 3600_000);
-      if (startParis.getUTCMonth() === 1 && startParis.getUTCDate() === 7
-        && endParis.getUTCMonth() === 1 && endParis.getUTCDate() === 16
-        && startParis.getUTCFullYear() === endParis.getUTCFullYear()) {
+      if (endParis.getUTCMonth() !== 1 || startParis.getUTCFullYear() !== endParis.getUTCFullYear()) continue;
+      if (startParis.getUTCMonth() === 1 && startParis.getUTCDate() === 7 && endParis.getUTCDate() === 16) {
         event.startsAt = Date.UTC(startParis.getUTCFullYear(), 0, 18, -1, 0, 0);
+        event.endsAt = Date.UTC(startParis.getUTCFullYear(), 1, 18, -1, 0, 0);
+      } else if (startParis.getUTCMonth() === 0 && startParis.getUTCDate() === 18 && endParis.getUTCDate() === 16) {
+        event.endsAt = Date.UTC(startParis.getUTCFullYear(), 1, 18, -1, 0, 0);
+      }
+    }
+    // Pâques : 1er–29 mars → 1er–31 mars inclus (fin 1er avril
+    // 00:00 Paris, heure d'été UTC+2).
+    for (const event of state.events) {
+      if (event.id !== 'paques' || event.startsAt === null || event.endsAt === null) continue;
+      const year = new Date(event.startsAt + 3600_000).getUTCFullYear();
+      if (event.startsAt === Date.UTC(year, 2, 1, -1, 0, 0)
+        && event.endsAt === Date.UTC(year, 2, 29, 22, 0, 0)) {
+        event.endsAt = Date.UTC(year, 2, 31, 22, 0, 0);
       }
     }
     if (Array.isArray(raw.trash?.users)) {

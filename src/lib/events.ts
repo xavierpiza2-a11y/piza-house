@@ -139,20 +139,20 @@ export function defaultNoelEvent(now = Date.now(), shopVisible = true): AppEvent
 export function defaultSaintValentinEvent(now = Date.now()): AppEvent {
   const year = new Date(now).getUTCFullYear();
   let startsAt = Date.UTC(year, 0, 18, -1, 0, 0); // 18 janv. 00:00 Paris, presque un mois pour gagner des étoiles
-  let endsAt = Date.UTC(year, 1, 16, -1, 0, 0); // 16 fév. 00:00 Paris, 15 inclus
-  if (now >= endsAt) { startsAt = Date.UTC(year + 1, 0, 18, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 16, -1, 0, 0); }
+  let endsAt = Date.UTC(year, 1, 18, -1, 0, 0); // 18 fév. 00:00 Paris, 17 inclus (quelques jours après)
+  if (now >= endsAt) { startsAt = Date.UTC(year + 1, 0, 18, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 18, -1, 0, 0); }
   return { id:'saint-valentin', name:'Saint-Valentin', theme:'saint-valentin', startsAt, endsAt, manual:'auto', priority:20,
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'saint-valentin', categorySlug:'saint-valentin', createdAt:startsAt, updatedAt:startsAt };
 }
 
 export function defaultPaquesEvent(now = Date.now()): AppEvent {
-  // 1er au 29 mars inclus, presque un mois pour gagner des étoiles.
-  // Début en heure d'hiver (UTC+1), fin après le passage à l'heure
-  // d'été du dernier dimanche de mars (UTC+2) : 30 mars 00:00 Paris.
+  // 1er au 31 mars inclus, presque un mois pour gagner des étoiles
+  // et quelques jours après Pâques. Début en heure d'hiver (UTC+1),
+  // fin après le passage à l'heure d'été (UTC+2) : 1er avril 00:00 Paris.
   let year = new Date(now).getUTCFullYear();
   let startsAt = Date.UTC(year, 2, 1, -1, 0, 0);
-  let endsAt = Date.UTC(year, 2, 29, 22, 0, 0);
-  if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 2, 1, -1, 0, 0); endsAt = Date.UTC(year, 2, 29, 22, 0, 0); }
+  let endsAt = Date.UTC(year, 2, 31, 22, 0, 0);
+  if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 2, 1, -1, 0, 0); endsAt = Date.UTC(year, 2, 31, 22, 0, 0); }
   return { id:'paques', name:'Pâques', theme:'paques', startsAt, endsAt, manual:'auto', priority:30,
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'paques', categorySlug:'paques', createdAt:startsAt, updatedAt:startsAt };
 }
