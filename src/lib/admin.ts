@@ -244,6 +244,7 @@ export function categoryQualitySlug(categoryId?: string, categoryName?: string):
   if (name.includes('chanson francaise')) return 'chanson-francaise';
   if (name.includes('film') || name.includes('disney') || name.includes('generique')) return 'films-disney-generiques';
   if (name.includes('saint valentin') || name.includes('saint-valentin')) return 'saint-valentin';
+  if (name.includes('paques')) return 'paques';
   if (name.includes('noel')) return 'noel';
   if (name.includes('tubes')) return 'tubes-ultra-connus';
   return suffix;
@@ -270,6 +271,7 @@ function likelyNonFrenchTitle(title: string): boolean {
 }
 
 const VALENTIN_MARKERS=['amour','love','coeur','heart','romantique','valentin','cupidon','rose','baiser','toujours','forever'];
+const PAQUES_MARKERS=['paques','printemps','soleil','fleur','lapin','poussin','oeuf','famille','disney','bonne humeur','chasse','nature','jardin','arc en ciel','rainbow','sunshine','spring'];
 const NOEL_MARKERS = [
   'noel', 'christmas', 'santa', 'jingle', 'pere noel', 'bonhomme de neige', 'neige', 'hiver',
   'sapin', 'renne', 'traineau', 'vive le vent', 'douce nuit', 'petit papa', 'feliz navidad',
@@ -520,6 +522,10 @@ export function buildAdminQualityIssues(
       if (slug === 'saint-valentin') {
         const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
         if (!VALENTIN_MARKERS.some((marker) => haystack.includes(marker))) push(playlist,'category-check','warning','Lien avec la Saint-Valentin non évident depuis le titre et l’album : à vérifier.',index,trackId);
+      }
+      if (slug === 'paques') {
+        const haystack = normalizeAdminSearch(`${title} ${metadata.title} ${metadata.album || ''} ${answer}`);
+        if (!PAQUES_MARKERS.some((marker) => haystack.includes(marker))) push(playlist,'category-check','warning','Lien avec Pâques ou le printemps non évident depuis le titre et l’album : à vérifier.',index,trackId);
       }
       if (slug === 'tubes-ultra-connus' && typeof metadata.rank === 'number' && metadata.rank > 0 && metadata.rank < 80000) {
         push(

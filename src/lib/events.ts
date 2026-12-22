@@ -90,10 +90,10 @@ export function normalizeEvent(raw: any, now = Date.now()): AppEvent | null {
     },
     collectionSlug: typeof raw.collectionSlug === 'string' && raw.collectionSlug.trim()
       ? slugify(raw.collectionSlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' ? theme : null,
     categorySlug: typeof raw.categorySlug === 'string' && raw.categorySlug.trim()
       ? slugify(raw.categorySlug) || null
-      : theme === 'noel' || theme === 'saint-valentin' ? theme : null,
+      : theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' ? theme : null,
     createdAt: tsOrNull(raw.createdAt) || now,
     updatedAt: tsOrNull(raw.updatedAt) || now,
   };
@@ -143,6 +143,18 @@ export function defaultSaintValentinEvent(now = Date.now()): AppEvent {
   if (now >= endsAt) { startsAt = Date.UTC(year + 1, 0, 18, -1, 0, 0); endsAt = Date.UTC(year + 1, 1, 16, -1, 0, 0); }
   return { id:'saint-valentin', name:'Saint-Valentin', theme:'saint-valentin', startsAt, endsAt, manual:'auto', priority:20,
     toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'saint-valentin', categorySlug:'saint-valentin', createdAt:startsAt, updatedAt:startsAt };
+}
+
+export function defaultPaquesEvent(now = Date.now()): AppEvent {
+  // 1er au 29 mars inclus, presque un mois pour gagner des étoiles.
+  // Début en heure d'hiver (UTC+1), fin après le passage à l'heure
+  // d'été du dernier dimanche de mars (UTC+2) : 30 mars 00:00 Paris.
+  let year = new Date(now).getUTCFullYear();
+  let startsAt = Date.UTC(year, 2, 1, -1, 0, 0);
+  let endsAt = Date.UTC(year, 2, 29, 22, 0, 0);
+  if (now >= endsAt) { year += 1; startsAt = Date.UTC(year, 2, 1, -1, 0, 0); endsAt = Date.UTC(year, 2, 29, 22, 0, 0); }
+  return { id:'paques', name:'Pâques', theme:'paques', startsAt, endsAt, manual:'auto', priority:30,
+    toggles:{theme:true,animation:true,shop:true,categories:true}, collectionSlug:'paques', categorySlug:'paques', createdAt:startsAt, updatedAt:startsAt };
 }
 
 export function isEventScheduledActive(event: AppEvent, now = Date.now()): boolean {

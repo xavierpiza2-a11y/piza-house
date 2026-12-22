@@ -220,6 +220,8 @@ const AVATAR_PRICES: Record<string, number> = {
   avatar_noel_pizza: 900,
   avatar_valentin_chat: 350, avatar_valentin_pingouins: 400, avatar_valentin_renard: 500,
   avatar_valentin_pizza: 600, avatar_valentin_cupidon: 750, avatar_valentin_licorne: 900,
+  avatar_paques_lapin: 350, avatar_paques_poussin: 400, avatar_paques_chat: 500,
+  avatar_paques_pizza: 600, avatar_paques_renard: 750, avatar_paques_licorne: 900,
 };
 
 function cleanCount(value: unknown, max = 10_000_000): number {
@@ -250,7 +252,7 @@ const STAT_COUNT_KEYS = [
   'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
   'quines','doubles','cartons','firstBonuses','challengeWins','originalWins',
   'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
-  'eventGames','eventWins','noel2026Games','saintValentinGames','purchases','avatarPurchases',
+  'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
 ] as const;
 const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'];
@@ -306,7 +308,7 @@ function progressionMetrics(user: StoredUser): MetricBag {
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: Math.max(stats.seasonalPurchases || 0,
       cosmetics.some((id) => isSeasonalCosmeticId(id)) || cleanUnlockedAvatars(user.unlockedAvatars).some((id) => isSeasonalAvatarId(id)) ? 1 : 0),
-    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0,
+    noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0,
   };
 }
 
@@ -2686,6 +2688,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         if (countedRanking && rank === 0) stats.eventWins = (stats.eventWins || 0) + 1;
         if (currentEvent.theme === 'noel') stats.noel2026Games = (stats.noel2026Games || 0) + 1;
         if (currentEvent.theme === 'saint-valentin') stats.saintValentinGames = (stats.saintValentinGames || 0) + 1;
+        if (currentEvent.theme === 'paques') stats.paquesGames = (stats.paquesGames || 0) + 1;
       }
       const usedJokers = cleanJokersUsed(me.jokersUsed, me.jokerUsed);
       const successfulJokers = usedJokers.filter((id) =>
@@ -3722,7 +3725,7 @@ apiRouter.put('/playlist-categories/:id', requireAdmin, async (req: AuthedReques
   if (hasName && name !== beforeCat.name) {
     // « Noël » est réservé à la catégorie Noël (sous-thèmes) ; hors Noël,
     // un nom en double rendrait les « Catégorie — Mix N » ambigus.
-    if (!isSeasonalCategory(beforeCat) && ['noël','saint-valentin'].includes(name.toLowerCase())) {
+    if (!isSeasonalCategory(beforeCat) && ['noël','saint-valentin','pâques'].includes(name.toLowerCase())) {
       return res.status(400).json({ error: `Le nom « ${name} » est réservé à sa catégorie saisonnière.` });
     }
     if (beforeState.categories.some(
@@ -4922,9 +4925,10 @@ apiRouter.get('/admin/dashboard', requireAdmin, async (_req: AuthedRequest, res:
         byGame,
         noel: seasonalStats('noel'),
         saintValentin: seasonalStats('saint-valentin'),
+        paques: seasonalStats('paques'),
       },
       ai: aiProviderStatus(),
-      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) }, 'saint-valentin': { visible: isCollectionOnSale(adminState.events, 'saint-valentin', now) } },
+      shopCollections: { noel: { visible: isCollectionOnSale(adminState.events, 'noel', now) }, 'saint-valentin': { visible: isCollectionOnSale(adminState.events, 'saint-valentin', now) }, paques: { visible: isCollectionOnSale(adminState.events, 'paques', now) } },
       events: {
         total: adminState.events.length,
         active: resolveActiveEvent(adminState.events, now)?.name || null,
@@ -4994,19 +4998,19 @@ apiRouter.get('/events/active', async (_req: Request, res: Response) => {
 // Android/iOS n'est pas garantie de changer sans réinstallation.
 apiRouter.get('/events/manifest.json', async (_req: Request, res: Response) => {
   const active = await activeEvent();
-  const theme = active?.toggles.theme && (active.theme === 'noel' || active.theme === 'saint-valentin') ? active.theme : null; const noel = theme === 'noel';
+  const theme = active?.toggles.theme && (active.theme === 'noel' || active.theme === 'saint-valentin' || active.theme === 'paques') ? active.theme : null; const noel = theme === 'noel';
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     id: '/',
-    name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘' : 'Piza-House',
+    name: theme === 'noel' ? 'Piza-House 🎄' : theme === 'saint-valentin' ? 'Piza-House 💘' : theme === 'paques' ? 'Piza-House 🐣' : 'Piza-House',
     short_name: 'Piza-House',
     description: 'Soirée jeux en famille : blind test, bingo et plus encore',
     start_url: `/?event=${encodeURIComponent(eventAssetVersion(active))}`,
     scope: '/',
     display: 'standalone',
     orientation: 'any',
-    background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : '#0d0f1d',
-    theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : '#0d0f1d',
+    background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : theme === 'paques' ? '#16240d' : '#0d0f1d',
+    theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : theme === 'paques' ? '#365314' : '#0d0f1d',
     icons: [
       { src: `/icons/icon${theme ? `-${theme}` : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
       { src: `/icons/icon${theme ? `-${theme}` : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
@@ -5092,7 +5096,7 @@ apiRouter.delete('/admin/events/:id', requireAdmin, async (req: AuthedRequest, r
 // articles non possédés quand elle est masquée. Aucune donnée sensible.
 apiRouter.get('/shop/collections', async (_req: Request, res: Response) => {
   try {
-    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') } } });
+    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') }, paques: { visible: await isShopCollectionVisible('paques') } } });
   } catch {
     res.status(500).json({ error: 'Collections boutique indisponibles.' });
   }
@@ -5103,14 +5107,14 @@ apiRouter.put('/admin/shop-collections/:slug', requireAdmin, async (req: AuthedR
     if (typeof req.body?.visible !== 'boolean') {
       return res.status(400).json({ error: 'visible (true/false) requis.' });
     }
-    const visible = req.body.visible; const slug = getParam(req.params.slug); if (!['noel','saint-valentin'].includes(slug)) return res.status(404).json({error:'Collection inconnue.'});
+    const visible = req.body.visible; const slug = getParam(req.params.slug); if (!['noel','saint-valentin','paques'].includes(slug)) return res.status(404).json({error:'Collection inconnue.'});
     await mutateAdminState((state) => {
       if (slug === 'noel') state.shopCollections.noel = visible;
       const event = state.events.find((e) => e.collectionSlug === slug);
       if (event) { event.toggles.shop = visible; event.updatedAt = Date.now(); }
       return true;
     });
-    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') } } });
+    res.json({ collections: { noel: { visible: await isShopCollectionVisible('noel') }, 'saint-valentin': { visible: await isShopCollectionVisible('saint-valentin') }, paques: { visible: await isShopCollectionVisible('paques') } } });
   } catch {
     res.status(500).json({ error: 'Modification impossible pour le moment.' });
   }

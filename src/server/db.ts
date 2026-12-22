@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { AppConfig, PlaylistCategory, Room, SavedGame, UserProfile } from '../types';
 import type { AdminGameHistoryEntry } from '../lib/admin';
-import { AppEvent, defaultNoelEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
+import { AppEvent, defaultNoelEvent, defaultPaquesEvent, defaultSaintValentinEvent, normalizeEvents } from '../lib/events';
 import {
   DEFAULT_CATEGORY_SLUGS,
   defaultCategories,
@@ -163,6 +163,9 @@ export async function initDatabase(): Promise<void> {
   if (!fs.existsSync(ADMIN_STATE_FILE)) {
     await atomicWriteJson(ADMIN_STATE_FILE, defaultAdminState());
   } else {
+    // Semis des événements par défaut (Saint-Valentin, Pâques) persisté
+    // dès le démarrage, sans attendre une première mutation admin.
+    await mutateAdminState(() => true);
     // Purge définitive de la corbeille expirée au démarrage
     // (en plus de la purge à l'ouverture du tableau de bord/corbeille).
     await purgeExpiredTrash();
@@ -491,7 +494,7 @@ export interface AdminState {
 }
 
 export function defaultAdminState(): AdminState {
-  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent()], seededEventIds: ['noel','saint-valentin'], trash: { users: [], playlists: [] }, history: [], journal: [] };
+  return { shopCollections: { noel: true }, events: [defaultNoelEvent(), defaultSaintValentinEvent(), defaultPaquesEvent()], seededEventIds: ['noel','saint-valentin','paques'], trash: { users: [], playlists: [] }, history: [], journal: [] };
 }
 
 function normalizeAdminState(raw: any): AdminState {
@@ -505,13 +508,17 @@ function normalizeAdminState(raw: any): AdminState {
     } else {
       // Migration : l'ancien interrupteur boutique Noël devient
       // l'événement Noël par défaut (dates décembre → début janvier).
-      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent()];
+      state.events = [defaultNoelEvent(Date.now(), state.shopCollections.noel), defaultSaintValentinEvent(), defaultPaquesEvent()];
     }
     const seeded = Array.isArray(raw.seededEventIds) ? raw.seededEventIds.filter((x:any)=>typeof x==='string') : ['noel'];
     state.seededEventIds = Array.from(new Set(seeded));
     if (!state.seededEventIds.includes('saint-valentin')) {
       if (!state.events.some((e) => e.id === 'saint-valentin')) state.events.push(defaultSaintValentinEvent());
       state.seededEventIds.push('saint-valentin');
+    }
+    if (!state.seededEventIds.includes('paques')) {
+      if (!state.events.some((e) => e.id === 'paques')) state.events.push(defaultPaquesEvent());
+      state.seededEventIds.push('paques');
     }
     // Élargissement Saint-Valentin (décision Xavier) : l'ancien défaut
     // 7–15 février devient 18 janvier–15 février, presque un mois pour

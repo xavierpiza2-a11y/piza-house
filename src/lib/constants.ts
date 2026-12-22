@@ -256,6 +256,31 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
     id: 'avatar_valentin_licorne', name: 'Licorne rose 🦄', price: 900, desc: 'Licorne rose aux platines de la Saint-Valentin.', image: NEW_AVATAR_IMAGES.avatar_valentin_licorne,
     svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#831843"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
   },
+  // Collection Pâques 🐣
+  avatar_paques_lapin: {
+    id: 'avatar_paques_lapin', name: 'Lapin de Pâques 🐰', price: 350, desc: 'Le lapin de Pâques, panier d’œufs et air malicieux.', image: NEW_AVATAR_IMAGES.avatar_paques_lapin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#fde68a"/></svg>`,
+  },
+  avatar_paques_poussin: {
+    id: 'avatar_paques_poussin', name: 'Poussin chanteur 🐣', price: 400, desc: 'Le poussin qui chante dès la sortie de l’œuf.', image: NEW_AVATAR_IMAGES.avatar_paques_poussin,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#fde68a"/></svg>`,
+  },
+  avatar_paques_chat: {
+    id: 'avatar_paques_chat', name: 'Chat aux œufs 🐱', price: 500, desc: 'Le chat de la maison, œufs décorés et air malicieux.', image: NEW_AVATAR_IMAGES.avatar_paques_chat,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_paques_pizza: {
+    id: 'avatar_paques_pizza', name: 'Pizza œuf 🍕', price: 600, desc: 'La part de pizza de Pâques, œuf décoré fondant.', image: NEW_AVATAR_IMAGES.avatar_paques_pizza,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#fde68a"/></svg>`,
+  },
+  avatar_paques_renard: {
+    id: 'avatar_paques_renard', name: 'Renard printanier 🦊', price: 750, desc: 'Le renard du printemps qui prépare la chasse aux œufs en musique.', image: NEW_AVATAR_IMAGES.avatar_paques_renard,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
+  avatar_paques_licorne: {
+    id: 'avatar_paques_licorne', name: 'Licorne fleurie 🦄', price: 900, desc: 'Licorne fleurie aux platines du printemps.', image: NEW_AVATAR_IMAGES.avatar_paques_licorne,
+    svg: (s) => `<svg width="${s}" height="${s}" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" fill="#365314"/><circle cx="50" cy="55" r="30" fill="#f9a8d4"/></svg>`,
+  },
 };
 
 export const BADGES: Badge[] = BADGE_DEFINITIONS.map((b) => ({
@@ -292,7 +317,7 @@ export function genCode(): string {
 
 export function randAvatar(): string {
   // Avatar invité tiré au hasard, hors collection Noël (boutique).
-  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_') && !id.startsWith('avatar_valentin_'));
+  const keys = Object.keys(DESIGN_AVATARS).filter((id) => !id.startsWith('avatar_noel_') && !id.startsWith('avatar_valentin_') && !id.startsWith('avatar_paques_'));
   return keys[Math.floor(Math.random() * keys.length)] || 'avatar_rockstar';
 }
 

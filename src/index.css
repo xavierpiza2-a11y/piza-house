@@ -5156,7 +5156,7 @@ textarea.inp {
 }
 :root[data-event="saint-valentin"] { --bg:#831843; --bg2:#2b0a1a; --dark:#2b0a1a; --darkcard:rgba(43,10,26,.62); --gold:#fbbf24; --event-accent:#e11d48; --event-accent-2:#f472b6; }
 :root[data-event="halloween"] { --bg: #3b0764; --bg2: #17082b; --dark: #17082b; --event-accent: #f97316; --event-accent-2: #a855f7; }
-:root[data-event="paques"] { --bg: #365314; --bg2: #16240d; --dark: #16240d; --event-accent: #f9a8d4; --event-accent-2: #a3e635; }
+:root[data-event="paques"] { --bg:#365314; --bg2:#16240d; --dark:#16240d; --darkcard:rgba(22,36,13,.62); --gold:#fde68a; --event-accent:#84cc16; --event-accent-2:#f9a8d4; }
 :root[data-event="ete"] { --bg: #075985; --bg2: #082f49; --dark: #082f49; --event-accent: #facc15; --event-accent-2: #38bdf8; }
 :root[data-event="anniversaire"] { --bg: #831843; --bg2: #2b0a1a; --dark: #2b0a1a; --event-accent: #f472b6; --event-accent-2: #facc15; }
 :root[data-event="generique"] { --event-accent: #f472b6; --event-accent-2: #38bdf8; }
@@ -5173,7 +5173,7 @@ textarea.inp {
 }
 .event-theme-saint-valentin { background: radial-gradient(circle at 15% 0%, rgba(225,29,72,.20), transparent 34%), radial-gradient(circle at 85% 8%, rgba(251,191,36,.14), transparent 30%), radial-gradient(circle at 50% 110%, rgba(244,114,182,.20), transparent 46%), linear-gradient(180deg, rgba(43,10,26,.06), rgba(43,10,26,.34)); }
 .event-theme-halloween { background: radial-gradient(circle at 80% 0%, rgba(249,115,22,.35), transparent 36%), linear-gradient(180deg, rgba(23,8,43,.08), rgba(23,8,43,.36)); }
-.event-theme-paques { background: radial-gradient(circle at 15% 0%, rgba(249,168,212,.3), transparent 36%), linear-gradient(180deg, rgba(22,36,13,.06), rgba(22,36,13,.34)); }
+.event-theme-paques { background: radial-gradient(circle at 15% 0%, rgba(132,204,22,.22), transparent 34%), radial-gradient(circle at 85% 8%, rgba(253,230,138,.16), transparent 30%), radial-gradient(circle at 50% 110%, rgba(249,168,212,.20), transparent 46%), linear-gradient(180deg, rgba(22,36,13,.06), rgba(22,36,13,.34)); }
 .event-theme-ete { background: radial-gradient(circle at 85% 0%, rgba(250,204,21,.38), transparent 34%), linear-gradient(180deg, rgba(8,47,73,.06), rgba(8,47,73,.34)); }
 .event-theme-anniversaire { background: radial-gradient(circle at 15% 0%, rgba(244,114,182,.36), transparent 36%), linear-gradient(180deg, rgba(43,10,26,.07), rgba(43,10,26,.36)); }
 .event-theme-generique { background: radial-gradient(circle at 50% 0%, rgba(56,189,248,.3), transparent 40%), linear-gradient(180deg, rgba(13,15,29,.06), rgba(13,15,29,.34)); }
@@ -5192,7 +5192,10 @@ textarea.inp {
 .event-hearts { position:fixed; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
 .event-hearts span { position:absolute; top:-24px; color:#fb7185; text-shadow:0 0 10px rgba(244,114,182,.85); animation-name:eventHeartFall; animation-timing-function:linear; animation-iteration-count:infinite; }
 @keyframes eventHeartFall { 0%{transform:translate3d(0,-24px,0) rotate(-12deg)} 50%{transform:translate3d(22px,52vh,0) rotate(10deg)} 100%{transform:translate3d(-14px,108vh,0) rotate(-8deg)} }
-@media (prefers-reduced-motion: reduce) { .event-snow,.event-hearts { display:none; } }
+.event-eggs { position:fixed; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
+.event-eggs span { position:absolute; top:-24px; text-shadow:0 0 10px rgba(163,230,53,.85); animation-name:eventEggFall; animation-timing-function:linear; animation-iteration-count:infinite; }
+@keyframes eventEggFall { 0%{transform:translate3d(0,-24px,0) rotate(-10deg)} 50%{transform:translate3d(20px,52vh,0) rotate(12deg)} 100%{transform:translate3d(-12px,108vh,0) rotate(-8deg)} }
+@media (prefers-reduced-motion: reduce) { .event-snow,.event-hearts,.event-eggs { display:none; } }
 
 
 /* Logo permanent accueil + variante Noël événementielle. */
@@ -5208,6 +5211,7 @@ textarea.inp {
   background: radial-gradient(circle at 18% 0%, rgba(220,38,38,.36), transparent 42%), radial-gradient(circle at 84% 0%, rgba(250,204,21,.24), transparent 38%), rgba(7,26,18,.62);
 }
 .home-logo-banner.is-saint-valentin{border-color:rgba(244,114,182,.6);background:radial-gradient(circle at 18% 0%,rgba(225,29,72,.36),transparent 42%),radial-gradient(circle at 84% 0%,rgba(251,191,36,.22),transparent 38%),rgba(43,10,26,.62)}
+.home-logo-banner.is-paques{border-color:rgba(163,230,53,.6);background:radial-gradient(circle at 18% 0%,rgba(132,204,22,.34),transparent 42%),radial-gradient(circle at 84% 0%,rgba(253,230,138,.24),transparent 38%),rgba(22,36,13,.62)}
 .home-logo-banner > img {
   width: 100%; height: 100%; object-fit: cover; object-position: center; display: block;
 }
@@ -5238,10 +5242,12 @@ textarea.inp {
 :root[data-event] .nav-bar { border-top-color: var(--event-accent); }
 :root[data-event] .icon3d { filter: drop-shadow(0 0 7px var(--event-accent)); }
 :root[data-event="saint-valentin"] .game-btn{border-color:rgba(244,114,182,.6);box-shadow:0 12px 30px rgba(0,0,0,.35),0 0 18px rgba(225,29,72,.4)}
+:root[data-event="paques"] .game-btn{border-color:rgba(163,230,53,.6);box-shadow:0 12px 30px rgba(0,0,0,.35),0 0 18px rgba(132,204,22,.4)}
 :root[data-event="noel"] .game-btn { border-color: rgba(250,204,21,.55); box-shadow: 0 12px 30px rgba(0,0,0,.35), 0 0 18px rgba(22,163,74,.35); }
 .game-btn-img-box { position: relative; }
 /* Halo événementiel : renforce le halo de base, cadre équipé prioritaire. */
 :root[data-event="saint-valentin"] .avatar-halo{box-shadow:0 0 0 2px rgba(251,191,36,.85),0 0 18px rgba(225,29,72,.8),0 0 28px rgba(244,114,182,.55)}
+:root[data-event="paques"] .avatar-halo{box-shadow:0 0 0 2px rgba(253,230,138,.85),0 0 18px rgba(132,204,22,.8),0 0 28px rgba(249,168,212,.55)}
 :root[data-event="noel"] .avatar-halo { box-shadow: 0 0 0 2px rgba(250,204,21,.85), 0 0 18px rgba(220,38,38,.75), 0 0 28px rgba(22,163,74,.55); }
 :root[data-event] .sect-title { text-shadow: 0 2px 14px rgba(0,0,0,.65); }
 
@@ -5390,3 +5396,5 @@ textarea.inp {
 
 .avatar-frame.frame-valentin_hearts{border-color:#fb7185;box-shadow:0 0 14px rgba(225,29,72,.75)}
 .avatar-frame.frame-valentin_roses{border-color:#f472b6;box-shadow:0 0 14px rgba(244,114,182,.75)}
+.avatar-frame.frame-paques_eggs{border-color:#a3e635;box-shadow:0 0 14px rgba(132,204,22,.75)}
+.avatar-frame.frame-paques_flowers{border-color:#f9a8d4;box-shadow:0 0 14px rgba(249,168,212,.75)}

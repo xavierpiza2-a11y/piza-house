@@ -8,12 +8,12 @@ function pack(id: string, gameType: SavedGame['gameType'], categoryId?: string, 
 }
 
 describe('catégories de playlists', () => {
-  test('8 catégories par jeu musical, 32 au total, Noël puis Saint-Valentin', () => {
+  test('9 catégories par jeu musical, 36 au total, Noël, Saint-Valentin puis Pâques', () => {
     const cats = defaultCategories(1);
-    expect(cats).toHaveLength(32);
+    expect(cats).toHaveLength(36);
     for (const game of ['blindtest','bingo_classique','bingo_express','bingo_defi']) {
       const list = cats.filter((c) => c.gameType === game);
-      expect(list).toHaveLength(8);
+      expect(list).toHaveLength(9);
       // Les 6 catégories historiques inchangées, dans le même ordre
       expect(list.slice(0, 6).map((c) => c.id)).toEqual([
         `${game}:tubes-ultra-connus`, `${game}:annees-80`, `${game}:annees-90`,
@@ -21,9 +21,11 @@ describe('catégories de playlists', () => {
       ]);
       expect(list[6]).toMatchObject({ id: `${game}:noel`, name: 'Noël', emoji: '🎄', sortOrder: 6 });
       expect(list[7]).toMatchObject({ id: `${game}:saint-valentin`, name: 'Saint-Valentin', emoji: '💘', sortOrder: 7 });
+      expect(list[8]).toMatchObject({ id: `${game}:paques`, name: 'Pâques', emoji: '🐣', sortOrder: 8 });
     }
     expect(DEFAULT_CATEGORY_DEFS[6]).toEqual({ slug: 'noel', name: 'Noël', emoji: '🎄' });
     expect(DEFAULT_CATEGORY_DEFS[7]).toEqual({ slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' });
+    expect(DEFAULT_CATEGORY_DEFS[8]).toEqual({ slug: 'paques', name: 'Pâques', emoji: '🐣' });
     expect(PLAYLIST_SIZES).toEqual({ blindtest: 20, bingo_classique: 40, bingo_express: 25, bingo_defi: 40 });
   });
 
@@ -61,7 +63,7 @@ describe('catégories de playlists', () => {
     // Base d'avant Noël (24 catégories, pas de marqueur) + une perso,
     // une historique supprimée par l'admin (bingo_defi:annees-90)
     const legacy = defaultCategories(1)
-      .filter((c) => !c.id.endsWith(':noel') && !c.id.endsWith(':saint-valentin') && c.id !== 'bingo_defi:annees-90');
+      .filter((c) => !c.id.endsWith(':noel') && !c.id.endsWith(':saint-valentin') && !c.id.endsWith(':paques') && c.id !== 'bingo_defi:annees-90');
     legacy.push({ id: 'blindtest:cat-perso', gameType: 'blindtest', name: 'Perso', emoji: '🎵', sortOrder: 6, createdAt: 1, updatedAt: 1 });
     const renamed = legacy.map((c) => c.id === 'blindtest:annees-80' ? { ...c, name: 'Mes années 80' } : c);
     const first = ensureDefaultCategories(renamed, undefined, 2);

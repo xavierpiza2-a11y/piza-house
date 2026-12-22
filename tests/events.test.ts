@@ -138,7 +138,7 @@ describe('moteur événements — résolution', () => {
     const css = read('src/index.css');
     expect(css).toContain(':root[data-event="noel"]');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(css).toContain('.event-snow,.event-hearts { display:none; }');
+    expect(css).toContain('.event-snow,.event-hearts,.event-eggs { display:none; }');
     expect(read('src/components/AdminEventsPanel.tsx')).toContain('écran d’accueil Android/iOS');
     const admin = read('src/components/screens/AdminScreen.tsx');
     expect(admin).toContain("import { AdminEventsPanel }");

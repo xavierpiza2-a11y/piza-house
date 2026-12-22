@@ -8,22 +8,22 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('119 images optimisées présentes (dont Saint-Valentin et médaillons badges), poids mobile raisonnable', () => {
+  test('145 images optimisées présentes (dont Pâques et médaillons badges), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(119);
+    expect(files).toHaveLength(145);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    expect(total).toBeLessThan(5_200_000);
+    expect(total).toBeLessThan(6_800_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
     const byPrefix = (prefix: string) => files.filter((f) => f.startsWith(prefix)).length;
-    expect(byPrefix('stamp-')).toBe(16);
+    expect(byPrefix('stamp-')).toBe(20);
     expect(byPrefix('joker-')).toBe(5);
-    expect(byPrefix('frame-')).toBe(9);
-    expect(byPrefix('avatar-')).toBe(18);
-    expect(byPrefix('category-')).toBe(8);
-    expect(byPrefix('victory-')).toBe(5);
+    expect(byPrefix('frame-')).toBe(11);
+    expect(byPrefix('avatar-')).toBe(24);
+    expect(byPrefix('category-')).toBe(9);
+    expect(byPrefix('victory-')).toBe(6);
     for (const file of [
       'avatar-noel-chat.webp', 'avatar-noel-pingouin.webp', 'avatar-noel-lutin.webp',
       'avatar-noel-bonhomme.webp', 'avatar-noel-renne.webp', 'avatar-noel-pizza.webp',
@@ -34,10 +34,10 @@ describe('images 3D Piza-House', () => {
     ]) {
       expect(files).toContain(file);
     }
-    expect(byPrefix('game-')).toBe(15);
-    expect(byPrefix('logo-')).toBe(6);
+    expect(byPrefix('game-')).toBe(20);
+    expect(byPrefix('logo-')).toBe(8);
     expect(byPrefix('icon-')).toBe(20);
-    expect(byPrefix('bg-')).toBe(8);
+    expect(byPrefix('bg-')).toBe(12);
   });
 
   test('nouveaux tampons au catalogue avec prix validés', () => {
@@ -45,7 +45,7 @@ describe('images 3D Piza-House', () => {
     expect(prices.stamp_lotto).toBe(250);
     expect(prices.stamp_clover).toBe(300);
     expect(prices.stamp_lightning).toBe(350);
-    expect(SHOP_COSMETICS.filter((c) => c.kind === 'stamp')).toHaveLength(16);
+    expect(SHOP_COSMETICS.filter((c) => c.kind === 'stamp')).toHaveLength(20);
   });
 
   test('nouveaux avatars série soirée, prix client et serveur alignés', () => {
