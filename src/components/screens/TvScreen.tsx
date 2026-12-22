@@ -10,7 +10,7 @@ import { GameRules } from '../GameRules';
 import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
-import { logoImageForEvent } from '../../lib/assets3d';
+import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
 
 /**
  * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
@@ -219,6 +219,13 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
             : '🏆 Merci à toutes et tous, belle soirée !';
 
   const density = players.length > 20 ? ' tvs-rail--xxdense' : players.length > 14 ? ' tvs-rail--xdense' : players.length > 10 ? ' tvs-rail--dense' : players.length > 7 ? ' tvs-rail--compact' : '';
+  const bgKind = backgroundKindForTv(room.gameType, phase);
+  const bgImage = backgroundImageForEvent(bgKind, activeEvent);
+  const fallbackBgImage = BACKGROUND_IMAGES[bgKind];
+  const tvBackgroundStyle = {
+    '--tvs-bg-image': `url(${bgImage})`,
+    '--tvs-bg-fallback': `url(${fallbackBgImage})`,
+  } as React.CSSProperties;
 
   const announceBlock = announcements.length > 0 && (
     <div className="tvs-announce" role="status" aria-live="polite">
@@ -271,7 +278,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   );
 
   return (
-    <div className="tvs-root">
+    <div className="tvs-root" data-bg-kind={bgKind} style={tvBackgroundStyle}>
       <div className="tvs-stage">
         {/* ── Haut : jeu / code / manche / compteur ── */}
         <header className="tvs-header">

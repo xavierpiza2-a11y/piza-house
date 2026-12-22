@@ -4154,9 +4154,15 @@ textarea.inp {
    droite classement direct, bas infos.
 ═══════════════════════════════════════════ */
 .tvs-root {
-  position: fixed; inset: 0; z-index: 2;
+  position: fixed; inset: 0; z-index: 1;
   display: flex; align-items: center; justify-content: center;
-  overflow: hidden; background: #07081a; color: #fff;
+  overflow: hidden; color: #fff;
+  /* Fond plein écran aussi dans les bandes hors 16:9 : variante
+     événement d'abord, fond classique en repli si l'image échoue. */
+  background-color: #07081a;
+  background-image: var(--tvs-bg-image), var(--tvs-bg-fallback);
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+  transition: background-image .7s cubic-bezier(.16, 1, .3, 1);
 }
 .tvs-stage {
   --u: min(1vw, 1.7778vh);
@@ -4171,13 +4177,36 @@ textarea.inp {
   padding: calc(var(--u) * 2.6) calc(var(--u) * 3.4);
   overflow: hidden;
   border-radius: calc(var(--u) * 1.2);
-  background:
-    radial-gradient(ellipse 70% 55% at 28% 0%, rgba(124, 58, 237, .5), transparent 65%),
-    radial-gradient(ellipse 55% 50% at 88% 100%, rgba(219, 39, 119, .38), transparent 65%),
-    radial-gradient(ellipse 45% 40% at 70% 8%, rgba(6, 182, 212, .28), transparent 65%),
-    linear-gradient(160deg, #1b1e42 0%, #10122e 55%, #0b0c22 100%);
+  background: #10122e;
   box-shadow: 0 0 calc(var(--u) * 4) rgba(0, 0, 0, .65);
   font-weight: 800;
+  isolation: isolate;
+}
+/* Fond d'écran TV : image du jeu ou de l'événement actif, voile verre
+   léger pour garder QR, scores, numéros et réponses parfaitement
+   lisibles sans masquer l'ambiance. */
+.tvs-stage::before, .tvs-stage::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+}
+.tvs-stage::before {
+  z-index: 0;
+  background-image: var(--tvs-bg-image), var(--tvs-bg-fallback);
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+  transition: background-image .7s cubic-bezier(.16, 1, .3, 1);
+}
+.tvs-stage::after {
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 70% 55% at 28% 0%, rgba(124, 58, 237, .28), transparent 65%),
+    radial-gradient(ellipse 55% 50% at 88% 100%, rgba(219, 39, 119, .22), transparent 65%),
+    radial-gradient(ellipse 45% 40% at 70% 8%, rgba(6, 182, 212, .16), transparent 65%),
+    radial-gradient(circle at 50% 34%, rgba(8, 10, 24, .14) 0%, rgba(8, 10, 24, .42) 100%),
+    linear-gradient(180deg, rgba(8, 10, 24, .18), rgba(8, 10, 24, .38));
+}
+.tvs-stage > * { position: relative; z-index: 1; }
+.tvs-header, .tvs-footer, .tvs-lobby-title, .tvs-prompt,
+.tvs-reveal-title, .tvs-interlude-comment, .tvs-final-title {
+  text-shadow: 0 calc(var(--u) * .22) calc(var(--u) * .9) rgba(0,0,0,.82);
 }
 .tvs-stage *, .tvs-stage *::before, .tvs-stage *::after { box-sizing: border-box; }
 
@@ -4507,7 +4536,7 @@ textarea.inp {
   position: absolute; inset: 0; z-index: 5;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * .8);
   text-align: center; padding: calc(var(--u) * 2);
-  background: rgba(9, 10, 28, .72); backdrop-filter: blur(5px); border-radius: calc(var(--u) * 1.2);
+  background: rgba(9, 10, 28, .5); backdrop-filter: blur(4px); text-shadow: 0 calc(var(--u) * .25) calc(var(--u) * 1) rgba(0,0,0,.85); border-radius: calc(var(--u) * 1.2);
   font-size: calc(var(--u) * 1.8); font-weight: 900;
 }
 .tvs-waiting-emoji { font-size: calc(var(--u) * 6); line-height: 1; animation: notePulse 1.8s ease-in-out infinite; }
@@ -4534,12 +4563,23 @@ textarea.inp {
 
 /* ── Page TV persistante : appairage et attente, centrés 16:9 ── */
 .persistent-tv-shell {
-  position: fixed; inset: 0; overflow: hidden;
+  position: fixed; inset: 0; z-index: 1; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
   padding: 4vh 4vw; box-sizing: border-box;
-  background: radial-gradient(circle at 50% 0%, #33245f 0%, #171736 48%, #0b0b24 100%);
-  color: #fff; text-align: center;
+  background-color: #0b0b24;
+  background-image: var(--tvs-bg-image), var(--tvs-bg-fallback);
+  background-size: cover; background-position: center; background-repeat: no-repeat;
+  transition: background-image .7s cubic-bezier(.16, 1, .3, 1);
+  color: #fff; text-align: center; isolation: isolate;
 }
+.persistent-tv-shell::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(51,36,95,.34), transparent 58%),
+    radial-gradient(circle at 50% 38%, rgba(8,10,24,.14) 0%, rgba(8,10,24,.46) 100%),
+    linear-gradient(180deg, rgba(8,10,24,.2), rgba(8,10,24,.4));
+}
+.persistent-tv-card { position: relative; z-index: 1; text-shadow: 0 2px 14px rgba(0,0,0,.85); }
 .persistent-tv-card {
   width: min(92vw, 1100px); max-height: 92vh;
   display: flex; flex-direction: column; align-items: center; justify-content: center;

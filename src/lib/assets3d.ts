@@ -164,6 +164,19 @@ export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent |
   return (isNoelThemeActive(event) ? BACKGROUND_IMAGES_NOEL[kind] : undefined) || BACKGROUND_IMAGES[kind];
 }
 
+/**
+ * Fond TV selon l'écran : attente/appairage et salon en fond menu,
+ * puis fond du jeu pendant manche, interlude, podium et classement.
+ * L'événement actif (ou son aperçu local) choisit ensuite la variante
+ * Noël via backgroundImageForEvent, avec repli sur le fond classique.
+ */
+export function backgroundKindForTv(gameType?: string | null, phase?: string | null): BackgroundKind {
+  if (!gameType || !phase || phase === 'lobby' || phase === 'waiting' || phase === 'pairing') return 'menu';
+  if (gameType === 'blindtest') return 'blindtest';
+  if (gameType === 'quiz' || gameType.startsWith('bingo_')) return 'quiz';
+  return 'arcade';
+}
+
 export function gameImageForEvent(gameType: string, event?: AppEvent | null): string | undefined {
   return (isNoelThemeActive(event) ? GAME_IMAGES_NOEL[gameType] : undefined) || GAME_IMAGES[gameType];
 }

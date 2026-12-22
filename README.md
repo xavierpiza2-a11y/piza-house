@@ -85,7 +85,7 @@ L'écran TV est une page séparée, pensée pour rester ouverte sur une télévi
 
 La TV suit ensuite automatiquement l'hôte : changement de jeu, nouvelle partie, revanche ou retour à l'accueil, sans rouvrir la page ni rescanner un code. Elle affiche notamment le salon, le QR code d'invitation, les règles, la manche en cours, le classement en direct et le podium final.
 
-L'écran TV est en lecture seule : il ne peut ni jouer ni piloter la partie, et il ne révèle aucune réponse avant le moment prévu. La musique et la voix restent sur l'appareil hôte par défaut ; une pastille discrète permet d'activer l'écoute TV lorsque l'écran dispose d'une sortie audio et que le navigateur demande un geste de l'utilisateur.
+L'écran TV est en lecture seule : il ne peut ni jouer ni piloter la partie, et il ne révèle aucune réponse avant le moment prévu. La musique et la voix restent sur l'appareil hôte par défaut ; une pastille discrète permet d'activer l'écoute TV lorsque l'écran dispose d'une sortie audio et que le navigateur demande un geste de l'utilisateur. Son fond plein écran reprend les fonds du jeu en cours et bascule sur la variante de l'événement saisonnier actif, par exemple Noël, sans nuire à la lisibilité du QR code et des scores.
 
 ## Comptes et connexion
 

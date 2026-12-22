@@ -13,7 +13,7 @@ import { HostAudioPlayer } from './HostAudioPlayer';
 import { OriginalNumberVoice } from './OriginalNumberVoice';
 import { TvListenPill } from './TvListenPill';
 import type { AppEvent } from '../lib/events';
-import { logoImageForEvent } from '../lib/assets3d';
+import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../lib/assets3d';
 
 const TOKEN_KEY = 'piza_tv_token';
 const AUTO_DISABLED_KEY = 'piza_tv_auto_pair_disabled';
@@ -207,6 +207,12 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
 
   // Pastille discrète uniquement : son possible mais bloqué par le
   // navigateur, ou écoute déjà activée (état + coupure). Sinon rien.
+  const bgKind = backgroundKindForTv(null, pairing ? 'pairing' : 'waiting');
+  const tvBackgroundStyle = {
+    '--tvs-bg-image': `url(${backgroundImageForEvent(bgKind, activeEvent)})`,
+    '--tvs-bg-fallback': `url(${BACKGROUND_IMAGES[bgKind]})`,
+  } as React.CSSProperties;
+
   const listenButton = (listenEnabled || tvAudioState === 'blocked') ? (
     <TvListenPill
       enabled={listenEnabled}
@@ -245,7 +251,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
 
   if (pairing && !legacyRoomCode) {
     return (
-      <div className="persistent-tv-shell">
+      <div className="persistent-tv-shell" data-bg-kind={bgKind} style={tvBackgroundStyle}>
         <div className="persistent-tv-card">
           <div className="persistent-tv-brand"><img src={logoImageForEvent(activeEvent)} alt="Piza-House" /></div>
           <h1>Connecter cet écran TV</h1>
@@ -268,7 +274,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   }
 
   return (
-    <div className="persistent-tv-shell">
+    <div className="persistent-tv-shell" data-bg-kind={bgKind} style={tvBackgroundStyle}>
       <div className="persistent-tv-card">
         <div className="persistent-tv-brand"><img src={logoImageForEvent(activeEvent)} alt="Piza-House" /></div>
         <h1>Écran TV prêt</h1>
