@@ -5033,10 +5033,15 @@ apiRouter.get('/events/manifest.json', async (_req: Request, res: Response) => {
     orientation: 'any',
     background_color: noel ? '#071a12' : theme === 'saint-valentin' ? '#2b0a1a' : theme === 'paques' ? '#16240d' : theme === 'halloween' ? '#17082b' : theme === 'ete' ? '#082f49' : theme === 'anniversaire' ? '#2b0a1a' : '#0d0f1d',
     theme_color: noel ? '#7f1d1d' : theme === 'saint-valentin' ? '#831843' : theme === 'paques' ? '#365314' : theme === 'halloween' ? '#3b0764' : theme === 'ete' ? '#075985' : theme === 'anniversaire' ? '#831843' : '#0d0f1d',
+    // Icônes séparées any / maskable : la version maskable garde le
+    // logo entier (bonnet, casque, pizza) dans la zone sûre centrale
+    // des masques rond/squircle, la version any est plus grande.
     icons: [
-      { src: `/icons/icon${theme ? `-${theme}` : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-      { src: `/icons/icon${theme ? `-${theme}` : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-      { src: `/icons/apple-touch-icon${theme ? `-${theme}` : ''}.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '180x180', type: 'image/png' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-maskable-192.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+      { src: `/icons/icon${theme ? `-${theme}` : ''}-maskable-512.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: `/icons/apple-touch-icon${theme ? `-${theme}` : ''}.png?v=${encodeURIComponent(eventAssetVersion(active))}`, sizes: '180x180', type: 'image/png', purpose: 'any' },
     ],
   });
 });

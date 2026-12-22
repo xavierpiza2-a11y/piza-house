@@ -218,7 +218,11 @@ describe('moteur événements — serveur', () => {
     expect(manifest.theme_color).toBe('#7f1d1d');
     expect(manifest.icons[0].src).toContain('/icons/icon-noel-192.png');
     expect(manifest.icons[1].src).toContain('/icons/icon-noel-512.png');
-    expect(manifest.icons[2].src).toContain('/icons/apple-touch-icon-noel.png');
+    expect(manifest.icons[0].purpose).toBe('any');
+    expect(manifest.icons[2].src).toContain('/icons/icon-noel-maskable-192.png');
+    expect(manifest.icons[2].purpose).toBe('maskable');
+    expect(manifest.icons[3].src).toContain('/icons/icon-noel-maskable-512.png');
+    expect(manifest.icons[4].src).toContain('/icons/apple-touch-icon-noel.png');
   });
 
   test('bascule pendant partie : partie continue, nouvelles ventes/catégories fermées, objets conservés', async () => {

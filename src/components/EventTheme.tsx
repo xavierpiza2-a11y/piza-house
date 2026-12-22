@@ -25,18 +25,29 @@ export function applyEventDocumentTheme(event: AppEvent | null, assetVersion: st
   if (icon) {
     icon.type = 'image/png';
     const theme = eventThemeActive(event);
-    icon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete'
+    icon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete' || theme === 'anniversaire'
       ? `/icons/icon-${theme}-192.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/icon-192.png';
   }
   const appleIcon = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
   if (appleIcon) {
     const theme = eventThemeActive(event);
-    appleIcon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete'
+    appleIcon.href = theme === 'noel' || theme === 'saint-valentin' || theme === 'paques' || theme === 'halloween' || theme === 'ete' || theme === 'anniversaire'
       ? `/icons/apple-touch-icon-${theme}.png?v=${encodeURIComponent(assetVersion)}`
       : '/icons/apple-touch-icon.png';
   }
   document.title = themed && event ? `${eventThemeMeta(event.theme).emoji} Piza-House · ${event.name}` : 'Piza-House';
+  // Thème mémorisé pour l'écran de chargement du prochain démarrage :
+  // il s'affiche tout de suite aux couleurs de l'événement, avant même
+  // la réponse du serveur. L'aperçu admin ne doit pas l'écraser.
+  if (!assetVersion.startsWith('preview-')) {
+    try {
+      if (themed && event) localStorage.setItem('piza:last-event-theme', event.theme);
+      else localStorage.removeItem('piza:last-event-theme');
+    } catch { /* stockage indisponible : chargement classique */ }
+  }
+  const splashTheme = (window as unknown as { __pizaSetSplashTheme?: (theme: string) => void }).__pizaSetSplashTheme;
+  if (splashTheme) splashTheme(themed && event ? event.theme : '');
 }
 
 export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boolean; onExitPreview?: () => void }> = ({ event, preview = false, onExitPreview }) => {

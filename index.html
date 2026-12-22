@@ -12,8 +12,10 @@
   <meta property="og:title" content="🍕 Piza-House">
   <meta property="og:description" content="Soirée jeux en famille : blind test, quiz culture G, modes arcade chrono et multijoueur temps réel">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" href="/icons/icon-192.png" type="image/png">
-  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" href="/icons/favicon-64.png" sizes="64x64" type="image/png">
+  <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/icons/favicon-16.png" sizes="16x16" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180">
   <title>🍕 Piza-House</title>
   <link rel="preconnect" href="https://api.deezer.com">
   <link rel="preconnect" href="https://widget.deezer.com">
@@ -21,9 +23,135 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    /* Écran de chargement pleine page : affiché avant même le bundle
+       React, logo animé aux couleurs de l'événement mémorisé, puis
+       fondu vers l'accueil. Jamais bloquant : disparition forcée
+       après 4 s si l'app ne répond pas. */
+    html { background: #0d0f1d; }
+    #piza-splash {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; background: #0d0f1d; color: #fff;
+      font-family: 'Nunito', system-ui, sans-serif;
+      transition: opacity .55s ease, visibility .55s ease;
+    }
+    #piza-splash.piza-splash-hide { opacity: 0; visibility: hidden; pointer-events: none; }
+    #piza-splash .piza-splash-bg {
+      position: absolute; inset: -6%;
+      background-image: var(--piza-splash-bg, url('/icons/icon-512.png'));
+      background-size: cover; background-position: center;
+      filter: blur(34px) saturate(1.25) brightness(.5);
+      transform: scale(1.08);
+      animation: pizaSplashBg 7s ease-in-out infinite alternate;
+    }
+    #piza-splash .piza-splash-veil {
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(ellipse 90% 55% at 50% 38%, rgba(255,255,255,.10), transparent 60%),
+        linear-gradient(180deg, rgba(7,8,20,.42), rgba(7,8,20,.18) 45%, rgba(7,8,20,.72));
+    }
+    #piza-splash .piza-splash-content {
+      position: relative; z-index: 1; text-align: center;
+      padding: 24px; width: min(94vw, 780px);
+      animation: pizaSplashIn .7s cubic-bezier(.16,1,.3,1) both;
+    }
+    #piza-splash .piza-splash-logo {
+      display: block; width: 100%; height: auto; margin: 0 auto;
+      border-radius: 28px;
+      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.14), 0 0 64px rgba(255,90,60,.35);
+      animation: pizaSplashFloat 2.6s ease-in-out infinite;
+    }
+    #piza-splash .piza-splash-tagline {
+      margin-top: 26px; font-size: clamp(17px, 4.6vw, 23px);
+      font-weight: 900; letter-spacing: .02em;
+      text-shadow: 0 2px 18px rgba(0,0,0,.65);
+    }
+    #piza-splash .piza-splash-bar {
+      margin: 20px auto 0; width: min(300px, 68vw); height: 7px;
+      border-radius: 999px; overflow: hidden;
+      background: rgba(255,255,255,.18);
+      box-shadow: inset 0 1px 3px rgba(0,0,0,.45);
+    }
+    #piza-splash .piza-splash-bar-fill {
+      height: 100%; width: 42%; border-radius: 999px;
+      background: linear-gradient(90deg, #ffcf3f, #ff5a3c, #ff2e88);
+      animation: pizaSplashBar 1.25s ease-in-out infinite;
+    }
+    #piza-splash .piza-splash-dots { margin-top: 14px; font-size: 15px; font-weight: 800; opacity: .88; }
+    #piza-splash .piza-splash-dots span { display: inline-block; animation: pizaSplashDot 1.2s ease-in-out infinite; }
+    #piza-splash .piza-splash-dots span:nth-child(2) { animation-delay: .15s; }
+    #piza-splash .piza-splash-dots span:nth-child(3) { animation-delay: .3s; }
+    @keyframes pizaSplashIn {
+      from { opacity: 0; transform: translateY(18px) scale(.965); filter: blur(5px); }
+      to { opacity: 1; transform: none; filter: none; }
+    }
+    @keyframes pizaSplashFloat {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-8px) scale(1.012); }
+    }
+    @keyframes pizaSplashBg {
+      from { transform: scale(1.08) translateY(0); }
+      to { transform: scale(1.16) translateY(-1.5%); }
+    }
+    @keyframes pizaSplashBar {
+      0% { transform: translateX(-110%); }
+      55% { transform: translateX(95%); }
+      100% { transform: translateX(245%); }
+    }
+    @keyframes pizaSplashDot {
+      0%, 100% { transform: translateY(0); opacity: .55; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #piza-splash, #piza-splash * { animation: none !important; transition: none !important; }
+      #piza-splash .piza-splash-bar-fill { width: 100%; }
+    }
+  </style>
 </head>
 <body>
+  <div id="piza-splash" role="status" aria-label="Chargement de Piza-House">
+    <div class="piza-splash-bg" aria-hidden="true"></div>
+    <div class="piza-splash-veil" aria-hidden="true"></div>
+    <div class="piza-splash-content">
+      <img class="piza-splash-logo" src="/splash/banner.webp" alt="Piza-House" decoding="async">
+      <p class="piza-splash-tagline">Bienvenue dans l’univers Piza-House</p>
+      <div class="piza-splash-bar" aria-hidden="true"><div class="piza-splash-bar-fill"></div></div>
+      <p class="piza-splash-dots">La soirée se prépare<span>.</span><span>.</span><span>.</span></p>
+    </div>
+  </div>
   <div id="root"></div>
+  <script>
+    (function () {
+      var splash = document.getElementById('piza-splash');
+      if (!splash) return;
+      // Écran TV : pas d'écran de chargement, la TV doit suivre l'hôte.
+      if (new URLSearchParams(window.location.search).has('tv')) {
+        splash.remove();
+        return;
+      }
+      var themes = ['noel', 'saint-valentin', 'paques', 'halloween', 'ete', 'anniversaire'];
+      function setTheme(theme) {
+        var suffix = themes.indexOf(theme) >= 0 ? '-' + theme : '';
+        var logo = splash.querySelector('.piza-splash-logo');
+        var banner = '/splash/banner' + suffix + '.webp';
+        if (logo && logo.getAttribute('src') !== banner) logo.src = banner;
+        splash.style.setProperty('--piza-splash-bg', "url('/icons/icon" + suffix + "-512.png')");
+        splash.dataset.theme = suffix ? theme : 'classique';
+      }
+      window.__pizaSetSplashTheme = setTheme;
+      try { setTheme(localStorage.getItem('piza:last-event-theme') || ''); } catch (e) { setTheme(''); }
+      var hidden = false;
+      window.__pizaHideSplash = function () {
+        if (hidden) return;
+        hidden = true;
+        splash.classList.add('piza-splash-hide');
+        window.setTimeout(function () { splash.remove(); }, 700);
+      };
+      // Filet de sécurité : jamais d'écran bloqué sur le chargement.
+      window.setTimeout(window.__pizaHideSplash, 4000);
+    })();
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

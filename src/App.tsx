@@ -178,6 +178,20 @@ export const App: React.FC = () => {
   // cours intacte (seul le thème visuel suit).
   useEffect(() => {
     let cancelled = false;
+    // Écran de chargement pleine page (index.html) : fondu vers
+    // l'accueil dès l'événement connu, après un court minimum pour
+    // profiter du logo animé. Filet de sécurité à 4 s dans index.html,
+    // donc jamais bloquant si le serveur tarde.
+    const splashStartedAt = Date.now();
+    let splashHidden = false;
+    const hideSplash = () => {
+      if (splashHidden || tvMode) return;
+      splashHidden = true;
+      const wait = Math.max(0, 850 - (Date.now() - splashStartedAt));
+      window.setTimeout(() => {
+        (window as unknown as { __pizaHideSplash?: () => void }).__pizaHideSplash?.();
+      }, wait);
+    };
     const load = async () => {
       const preview = lsGet<AppEvent>(EVENT_PREVIEW_KEY);
       if (preview && typeof preview === 'object' && preview.id) {
@@ -185,14 +199,20 @@ export const App: React.FC = () => {
           setEventPreview(true);
           setActiveEvent(preview);
           applyEventDocumentTheme(preview, `preview-${preview.updatedAt || 0}`);
+          hideSplash();
         }
         return;
       }
       const payload = await getActiveEvent();
-      if (cancelled || !payload) return;
+      if (cancelled) return;
+      if (!payload) {
+        hideSplash();
+        return;
+      }
       setEventPreview(false);
       setActiveEvent(payload.event);
       applyEventDocumentTheme(payload.event, payload.assetVersion);
+      hideSplash();
     };
     load();
     const interval = setInterval(load, 60000);
