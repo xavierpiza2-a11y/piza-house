@@ -1,13 +1,14 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BingoCell, Player, Room, UserProfile, isNumberGameType } from '../../types';
 import { GAMES, getAnswerTime, ts } from '../../lib/constants';
-import { BINGO_ORIGINAL_FORMAT, bestBingoCard, bingoChallengeForRound, missingOneCards, numberGameMax, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
+import { BINGO_ORIGINAL_FORMAT, bestBingoCard, bingoChallengeForRound, numberGameMax, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
 import { awardBingoChallenge, sendBingoTap } from '../../lib/api';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle, StampArt, equippedId, stampIcon } from '../Cosmetics';
 import { JokerBar, useMyJoker } from '../JokerBar';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
+import { AnnouncementBanner } from '../AnnouncementBanner';
 import { Icon3D } from '../Icon3D';
 
 interface BingoGameScreenProps {
@@ -25,13 +26,6 @@ interface BingoGameScreenProps {
   onJokersChange?: (jokers: any) => void;
 }
 
-const ANNOUNCE_LABEL: Record<string, string> = {
-  quine: '🎱 QUINE !',
-  double: '🎱🎱 DOUBLE LIGNE !',
-  carton: '🏆 CARTON PLEIN !',
-  challenge: '🎭 Défi flash réussi !',
-};
-
 function computeTimeLeft(room: Room, maxTime: number, now: number): number {
   if (room.phase !== 'music' || !room.musicStartedAt) return maxTime;
   const frozenAt = room.pausedAt
@@ -43,7 +37,7 @@ function computeTimeLeft(room: Room, maxTime: number, now: number): number {
 }
 
 // Compteur isolé : son tic de 200 ms ne re-rend que lui, pas les
-// cartons, les scores ni les suspense de tout l'écran de jeu.
+// cartons ni les scores de tout l'écran de jeu.
 const BingoCountdown: React.FC<{
   room: Room;
   maxTime: number;
@@ -253,13 +247,6 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const cardAlertCount = (card: typeof myGrid) => card.filter((c) => c.kind === 'number' && !c.stamped && !localStamped.has(c.id) && drawnSet.has(Number(c.label))).length;
   const myBestCard = bestBingoCard(myCards, room.gameType, size);
 
-  // Suspense : joueurs à une case d'une ligne ou du carton plein
-  // (hôte en musical, tout le monde en Original)
-  const suspense = isHost || isOriginal
-    ? players
-        .map((p) => ({ p, near: missingOneCards(playerBingoCards(bingo, p.id), size, room.gameType) }))
-        .filter((x) => x.near)
-    : [];
 
 
   // Tampon optimiste confirmé par le serveur : on retire la copie
@@ -443,27 +430,9 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
           )}
 
           {announcements.length > 0 && !(isOriginal && stageStop) && (
-            <div className="bingo-announce" role="status">
-              {announcements.slice(-3).map((a, i) => (
-                <div key={i} className="announce-line">
-                  {ANNOUNCE_LABEL[a.kind]}{' '}
-                  {room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={22} />}{' '}
-                  {room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
-                </div>
-              ))}
-            </div>
+            <AnnouncementBanner announcements={announcements} players={room.players} gameType={room.gameType} />
           )}
 
-          {suspense.length > 0 && (isOriginal ? !stageStop : !isReveal) && (
-            <div className="bingo-suspense" role="status">
-              {suspense.map(({ p, near }) => (
-                <div key={p.id} className="announce-line">
-                  🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} :{' '}
-                  <AvatarDisplay player={p} size={22} /> {p.name} !
-                </div>
-              ))}
-            </div>
-          )}
 
           {room.gameType === 'bingo_original' && (
             <div className="bingo-letters" aria-hidden="true">
@@ -592,7 +561,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                   aria-pressed={bingo?.voiceEnabled !== false}
                   aria-label={bingo?.voiceEnabled === false ? 'Activer la voix des numéros' : 'Couper la voix des numéros'}
                 >
-                  <Icon3D name={bingo?.voiceEnabled === false ? 'voiceOff' : 'voiceOn'} size={24} /> Voix
+                  <Icon3D name={bingo?.voiceEnabled === false ? 'voiceOff' : 'voiceOn'} size={24} /> {bingo?.voiceEnabled === false ? 'Voix coupée' : 'Voix activée'}
                 </button>
               )}
               <div className="text-center text-xs font-bold text-white/70 original-played-count">

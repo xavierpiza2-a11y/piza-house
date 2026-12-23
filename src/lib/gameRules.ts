@@ -84,7 +84,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'Quand tout le monde a fait son tour, le capitaine attribue sur son écran une intensité de 1 à 10 à chaque joueur, chaque numéro une seule fois.',
       'Révélation : on découvre qui avait quelle intensité. Chaque attribution rapporte au capitaine 100 points si elle est exacte, 50 à un numéro près, 25 à deux près, plus 250 si tout est exact. Le joueur dont l’intensité est devinée marque la moitié des points de son attribution (50, 25 ou 13). Les points se cumulent manche après manche dans le classement, avec podium à la fin.',
       'Jokers du capitaine : Indice, Échange de deux intensités, Seconde chance d’attribution, plus Étoiles doublées. Maximum 3 types différents par partie.',
-      'L’hôte choisit 3, 5 ou 8 manches dans le salon. Badge Capitaine parfait pour une attribution sans faute.',
+      'Il y a exactement autant de manches que de joueurs : chacun est capitaine exactement une fois. Le nombre se met à jour dans le salon selon les joueurs présents, puis se verrouille au départ. Badge Capitaine parfait pour une attribution sans faute.',
     ],
   },
 };

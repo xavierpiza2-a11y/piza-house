@@ -131,37 +131,76 @@ describe('voix des numéros du Bingo Original', () => {
   });
 
   test('lecture unique : une nouvelle annonce interrompt la précédente, jamais de superposition', async () => {
-    const made: Array<{ url: string; preload: string; currentTime: number; paused: boolean; resolve?: () => void; reject?: () => void; play(): Promise<void>; pause(): void }> = [];
+    const made: Array<{ url: string; src: string; volume: number; preload: string; currentTime: number; paused: boolean; resolve?: () => void; reject?: (e?: unknown) => void; play(): Promise<void>; pause(): void; load(): void }> = [];
     const player = new OriginalVoicePlayer((url) => {
       const audio = {
-        url, preload: '', currentTime: 1.2, paused: false,
+        url, src: url, volume: 1, preload: '', currentTime: 1.2, paused: false,
         resolve: undefined as (() => void) | undefined,
-        reject: undefined as (() => void) | undefined,
+        reject: undefined as ((e?: unknown) => void) | undefined,
         play() { return new Promise<void>((res, rej) => { audio.resolve = res; audio.reject = rej; }); },
         pause() { audio.paused = true; },
+        load() {},
       };
       made.push(audio);
       return audio;
     });
-    const first = player.play(18); // annonce avec expression, encore en cours
-    const second = player.play(42); // « Tirer maintenant » pendant l'annonce
+    const first = player.play(18);
+    const firstReject = made[0].reject!;
+    const second = player.play(42);
+    // Même élément audio réutilisé : c'est lui qui garde le déverrouillage navigateur.
+    expect(made).toHaveLength(1);
+    expect(made[0].src).toContain('/42.mp3');
     expect(made[0].paused).toBe(true);
     expect(made[0].currentTime).toBe(0);
-    // La première lecture, interrompue, ne signale pas de blocage
-    made[0].reject!();
+    firstReject({ name: 'AbortError' });
     expect(await first).toBe('superseded');
-    made[1].resolve!();
+    made[0].resolve!();
     expect(await second).toBe('played');
-    // Coupure du son / pause / arrêt : stop interrompt et invalide
+    expect(player.isUnlocked).toBe(true);
     const third = player.play(7);
+    const thirdReject = made[0].reject!;
     player.stop();
-    expect(made[2].paused).toBe(true);
-    made[2].reject!();
+    expect(made[0].paused).toBe(true);
+    thirdReject({ name: 'AbortError' });
     expect(await third).toBe('superseded');
-    // Vrai blocage autoplay : signalé comme tel
-    const blocked = player.play(9);
-    made[3].reject!();
-    expect(await blocked).toBe('blocked');
+    // Vrai blocage autoplay seulement si NotAllowedError.
+    const blockedPlayer = new OriginalVoicePlayer((url) => ({
+      url, src: url, volume: 1, preload: '', currentTime: 0, paused: false,
+      play: () => Promise.reject({ name: 'NotAllowedError' }),
+      pause() {}, load() {},
+    } as never));
+    expect(await blockedPlayer.play(9)).toBe('blocked');
+    expect(blockedPlayer.isUnlocked).toBe(false);
+    // Erreur fichier/réseau : pas de cadre « activer la voix ».
+    const errorPlayer = new OriginalVoicePlayer((url) => ({
+      url, src: url, volume: 1, preload: '', currentTime: 0, paused: false,
+      play: () => Promise.reject({ name: 'NotSupportedError' }),
+      pause() {}, load() {},
+    } as never));
+    expect(await errorPlayer.play(9)).toBe('error');
+  });
+
+  test('déverrouillage au geste : amorce silencieuse du lecteur unique', async () => {
+    const volumes: number[] = [];
+    let created = 0;
+    const player = new OriginalVoicePlayer((url) => {
+      created += 1;
+      const audio = {
+        url, src: url, preload: '', currentTime: 0, paused: false,
+        _volume: 1,
+        get volume() { return this._volume; },
+        set volume(v: number) { this._volume = v; volumes.push(v); },
+        play: () => Promise.resolve(),
+        pause() { audio.paused = true; },
+        load() {},
+      };
+      return audio as never;
+    });
+    expect(await player.unlock()).toBe(true);
+    expect(player.isUnlocked).toBe(true);
+    expect(volumes).toContain(0);
+    expect(await player.play(16)).toBe('played');
+    expect(created).toBe(1);
   });
 
   test('28 phrases d’événements exactes, fichiers présents et légers', () => {
@@ -250,14 +289,15 @@ describe('voix des numéros du Bingo Original', () => {
   });
 
   test('enchaînement numéro puis suspense sans superposition, étape prioritaire', async () => {
-    const made: Array<{ url: string; preload: string; currentTime: number; paused: boolean; onended?: ((...args: never[]) => void) | null; resolve?: () => void; play(): Promise<void>; pause(): void }> = [];
+    const made: Array<{ url: string; src: string; volume: number; preload: string; currentTime: number; paused: boolean; onended?: ((...args: never[]) => void) | null; resolve?: () => void; play(): Promise<void>; pause(): void; load(): void }> = [];
     const player = new OriginalVoicePlayer((url) => {
       const audio = {
-        url, preload: '', currentTime: 0, paused: false,
+        url, src: url, volume: 1, preload: '', currentTime: 0, paused: false,
         onended: null as ((...args: never[]) => void) | null,
         resolve: undefined as (() => void) | undefined,
         play() { return new Promise<void>((res) => { audio.resolve = res; }); },
         pause() { audio.paused = true; },
+        load() {},
       };
       made.push(audio);
       return audio;
@@ -272,13 +312,14 @@ describe('voix des numéros du Bingo Original', () => {
     made[0].onended!();
     await new Promise((r) => setTimeout(r, 0));
     expect(suspenseStarted).toBe(true);
-    expect(made[1].url).toContain('suspense-1');
-    made[1].resolve!(); // lecture du suspense démarrée
+    expect(made).toHaveLength(1);
+    expect(made[0].src).toContain('suspense-1');
+    made[0].resolve!(); // lecture du suspense démarrée
     // Annonce d'étape prioritaire : elle interrompt le suspense
     const stage = player.playUrlAndWait('/audio/original-events/quine-1.mp3');
-    expect(made[1].paused).toBe(true);
-    made[2].resolve!();
-    made[2].onended!();
+    expect(made[0].paused).toBe(true);
+    made[0].resolve!();
+    made[0].onended!();
     expect(await stage).toBe('played');
     await chain;
   });
@@ -295,9 +336,17 @@ describe('voix des numéros du Bingo Original', () => {
     expect(screen).toContain('original-voice-toggle');
     expect(screen).toContain("'voiceOn'");
     expect(screen).toContain("'voiceOff'");
+    expect(screen).toContain('Voix activée');
+    expect(screen).toContain('Voix coupée');
     const voice = await Bun.file(join(import.meta.dir, '..', 'src', 'components', 'OriginalNumberVoice.tsx')).text();
     expect(voice).toContain("enqueueEvent('suspense')");
     expect(voice).toContain('enqueueEvent(stageCategory, true)');
     expect(voice).toContain('originalEventVoiceUrl(category, i)');
+    expect(voice).toContain("window.addEventListener('pointerdown', unlockFromGesture");
+    expect(voice).toContain('voice-unlock-pill');
+    expect(voice).not.toContain("bottom: 'calc(16px");
+    const css = await Bun.file(join(import.meta.dir, '..', 'src', 'index.css')).text();
+    expect(css).toContain('.voice-unlock-pill{position:fixed;right:');
+    expect(css).toContain('bottom:calc(104px + env(safe-area-inset-bottom))');
   });
 });

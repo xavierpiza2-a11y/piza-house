@@ -1,21 +1,21 @@
 import {describe,expect,test} from 'bun:test';
 import fs from 'fs';import path from 'path';
 import {ECHELLE_THEMES} from '../src/lib/echelleThemes';
-import {advanceEchelleTurn,initEchelleRoom,launchEchelleRound,nextEchelleRound,recommendedEchelleModes,scoreEchelleAssignments,submitEchelleRanking,submitEchelleResponse} from '../src/lib/echelle';
+import {advanceEchelleTurn,echelleLobbyRounds,initEchelleRoom,launchEchelleRound,nextEchelleRound,recommendedEchelleModes,scoreEchelleAssignments,submitEchelleRanking,submitEchelleResponse,syncEchelleLobbyRounds} from '../src/lib/echelle';
 import {sanitizeRoomForClient,activateJoker} from '../src/server/game';
 import {applicableJokersForGame,SHOP_JOKERS} from '../src/lib/shop';
 import {gameImageForEvent,GAME_IMAGES} from '../src/lib/assets3d';
 import {gameRulesFor} from '../src/lib/gameRules';
 import {BADGE_DEFINITIONS} from '../src/lib/progression';
 const root=path.join(import.meta.dir,'..');const read=(p:string)=>fs.readFileSync(path.join(root,p),'utf8');
-function room(n=4):any{return{title:'Échelle',gameType:'echelle_piza',hostPlays:true,hostId:'p1',questions:[],phase:'lobby',currentQ:0,players:Object.fromEntries(Array.from({length:n},(_,i)=>[`p${i+1}`,{id:`p${i+1}`,name:`Joueur ${i+1}`,avatar:'avatar_rockstar',jokersUsed:[]}])),answers:{},scores:{},musicStartedAt:null,createdAt:1,echelleRounds:3,jokersEnabled:true};}
+function room(n=4):any{return{title:'Échelle',gameType:'echelle_piza',hostPlays:true,hostId:'p1',questions:[],phase:'lobby',currentQ:0,players:Object.fromEntries(Array.from({length:n},(_,i)=>[`p${i+1}`,{id:`p${i+1}`,name:`Joueur ${i+1}`,avatar:'avatar_rockstar',jokersUsed:[]}])),answers:{},scores:{},musicStartedAt:null,createdAt:1,echelleRounds:8,jokersEnabled:true};}
 describe('Échelle Piza',()=>{
  test('200 thèmes originaux, 10 par événement',()=>{
   expect(ECHELLE_THEMES).toHaveLength(200);expect(new Set(ECHELLE_THEMES.map(t=>t.id)).size).toBe(200);expect(new Set(ECHELLE_THEMES.map(t=>t.text)).size).toBe(200);
   for(const e of ['noel','saint-valentin','paques','halloween','ete','anniversaire'])expect(ECHELLE_THEMES.filter(t=>t.event===e)).toHaveLength(10);
  });
  test('capitaine tournant oral, thème privé, tour de parole, attribution exacte',()=>{
-  const r=room();initEchelleRoom(r,'noel');expect(r.questions).toHaveLength(3);expect(r.echelle.captainId).toBe('p1');
+  const r=room();initEchelleRoom(r,'noel');expect(r.echelleRounds).toBe(4);expect(r.echelle.rounds).toBe(4);expect(r.questions).toHaveLength(4);expect(r.echelle.captainId).toBe('p1');
   expect(r.echelle.stage).toBe('briefing');expect(r.echelle.theme.text).toBe('');
   const safe:any=sanitizeRoomForClient(r);expect(safe.echelleInternal).toBeUndefined();expect(JSON.stringify(safe)).not.toContain(r.echelleInternal.currentTheme.text);
   expect(launchEchelleRound(r,'p2','mime')).toHaveProperty('error');
@@ -38,6 +38,36 @@ describe('Échelle Piza',()=>{
   expect(out2.captainPoints).toBe(550);expect(r.scores).toEqual({p1:600,p2:600,p3:100,p4:100});
   expect(r.answers[1].p2.points).toBe(550);expect(r.answers[1].p1.points).toBe(50);
   expect(recommendedEchelleModes({id:'x',text:'Imite le bruit d’un animal en chantant',low:'doux',high:'fort'})).toEqual(expect.arrayContaining(['phrase','mime','bruit','chant','geste']));
+ });
+
+ test('manches = joueurs, recalcul salon, verrouillage et capitaine exactement une fois',()=>{
+  for(const n of [3,4,7,10]){
+   const r=room(n);r.echelleRounds=8;
+   expect(syncEchelleLobbyRounds(r)).toBe(n);expect(echelleLobbyRounds(r)).toBe(n);
+   // Recalcul dans le salon quand un joueur arrive puis repart.
+   r.players.extra={id:'extra',name:'Extra',avatar:'avatar_rockstar',jokersUsed:[]};
+   expect(syncEchelleLobbyRounds(r)).toBe(n+1);delete r.players.extra;
+   expect(syncEchelleLobbyRounds(r)).toBe(n);
+   initEchelleRoom(r);
+   expect(r.echelleRounds).toBe(n);expect(r.echelle.rounds).toBe(n);expect(r.questions).toHaveLength(n);
+   const captains:string[]=[];
+   for(let round=0;round<n;round++){
+    captains.push(r.echelle.captainId);
+    expect(launchEchelleRound(r,r.echelle.captainId,'phrase')).toEqual({ok:true});
+    for(const id of [...r.echelle.turnOrder])advanceEchelleTurn(r,id);
+    expect(submitEchelleRanking(r,r.echelle.captainId,{...r.echelleInternal.intensities})).toHaveProperty('ok');
+    const next=nextEchelleRound(r);
+    if(round<n-1)expect(next.done).toBe(false);else{expect(next.done).toBe(true);expect(r.phase).toBe('scores');}
+   }
+   expect(captains).toEqual(Array.from({length:n},(_,i)=>`p${i+1}`));
+   expect(new Set(captains).size).toBe(n);
+  }
+  const host=read('src/components/screens/HostLobbyScreen.tsx');
+  expect(host).not.toContain('[3,5,8]');expect(host).toContain('chacun sera capitaine exactement une fois');
+  expect(read('src/lib/api.ts')).not.toContain('setEchelleRounds');
+  expect(read('src/server/routes.ts')).toContain('joueurs et manches sont verrouillés');
+  expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('exactement autant de manches que de joueurs');
+  expect(read('src/components/screens/TvScreen.tsx')).toContain('chaque joueur a été capitaine exactement une fois');
  });
  test('attributions partielles : capitaine 100/50/25/0, joueur moitié',()=>{
   const r:any={gameType:'echelle_piza',echelle:{responses:{a:{},b:{},c:{},d:{}}},echelleInternal:{intensities:{a:2,b:5,c:8,d:10}}};

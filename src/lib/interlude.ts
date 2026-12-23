@@ -108,7 +108,7 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
     ? players
         .map((p) => {
           const near = missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType);
-          return near ? `${p.name} (plus qu'une case pour ${near === 'carton' ? 'le CARTON PLEIN' : 'une ligne'})` : null;
+          return near ? `${p.name} (plus qu'une case pour ${near === 'carton' ? 'le CARTON PLEIN' : near === 'double' ? 'la DOUBLE QUINE' : 'une ligne'})` : null;
         })
         .filter(Boolean) as string[]
     : [];

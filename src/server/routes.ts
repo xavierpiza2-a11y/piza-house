@@ -117,7 +117,7 @@ import {
 } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import { buildContactEmail, buildPasswordResetEmail, buildVerificationEmail, sendMail } from './mail';
-import { advanceEchelleTurn, initEchelleRoom, launchEchelleRound, nextEchelleRound, normalizeEchelleRounds, recommendedEchelleModes, submitEchelleRanking } from '../lib/echelle';
+import { advanceEchelleTurn, echelleLobbyRounds, initEchelleRoom, launchEchelleRound, nextEchelleRound, recommendedEchelleModes, submitEchelleRanking, syncEchelleLobbyRounds } from '../lib/echelle';
 import { LEGAL_VERSION } from '../lib/legal';
 import {
   buildCommentPrompt,
@@ -1680,7 +1680,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // dans le salon (jamais accepté tel quel du client).
     if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
     else delete room.lotoCardsPerPlayer;
-    if(room.gameType==='echelle_piza'){room.echelleRounds=5;delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelle;delete room.echelleInternal;}
+    if(room.gameType==='echelle_piza'){room.echelleRounds=0;delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelle;delete room.echelleInternal;}
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
@@ -1699,6 +1699,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       }
       room.players = cleaned;
     }
+    if (room.gameType === 'echelle_piza') syncEchelleLobbyRounds(room);
     let questions = Array.isArray(room.questions) ? room.questions.slice(0, 80) : [];
     // Parcours joueur : catégorie choisie, playlist tirée au hasard côté
     // serveur. Le joueur ne voit jamais la bibliothèque ; le nom de la
@@ -1761,7 +1762,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
         error: 'Ce mode n\'existe plus. Choisis le Blind Test ou un Bingo (Classique, Express, Défi ou Original).',
       });
     }
-    if(room.gameType==='echelle_piza'){questions=Array.from({length:5},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
+    if(room.gameType==='echelle_piza'){questions=Array.from({length:echelleLobbyRounds(room)},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
     let bingoCompleted = 0;
     if (isNumberGameType(room.gameType)) {
       // Jeux à numéros : aucun titre, aucun pack. Manches factices = tirages,
@@ -1988,16 +1989,16 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         delete body.currentQ;
       }
     }
-    if('echelleRounds' in body && body.echelleRounds!==existing.echelleRounds){
-      if(existing.gameType!=='echelle_piza'||existing.phase!=='lobby'||![3,5,8].includes(Number(body.echelleRounds))) return res.status(400).json({error:'Manches Échelle Piza : 3, 5 ou 8, dans le salon.'});
-    }
+    // Échelle Piza : aucun réglage du nombre de manches. Le serveur le
+    // déduit des joueurs dans le salon puis le verrouille au départ ;
+    // une ancienne valeur renvoyée par un client est simplement ignorée.
     const echelleEventTheme = existing.gameType==='echelle_piza' ? (await activeEvent())?.theme : null;
     const updated = await updateRoom(code, (room) => {
       const prevPhase = room.phase;
       const prevQ = room.currentQ;
       const prevInterludeRound = room.interludeRound;
       if (typeof body.title === 'string') room.title = body.title.slice(0, 80);
-      if('echelleRounds' in body && room.gameType==='echelle_piza' && room.phase==='lobby') room.echelleRounds=normalizeEchelleRounds(body.echelleRounds);
+      if(room.gameType==='echelle_piza' && room.phase==='lobby') syncEchelleLobbyRounds(room);
       // hostPlays passe uniquement par /host-plays (salon + joueurs synchronisés).
       // Bingo Original : pause / reprise manuelle du défilement automatique
       if (typeof body.originalAutoPaused === 'boolean') {
@@ -2850,6 +2851,7 @@ apiRouter.post('/rooms/:code/host-plays', async (req: AuthedRequest, res: Respon
         delete room.players[room.hostId];
         if (room.scores) delete room.scores[room.hostId];
       }
+      if (room.gameType === 'echelle_piza') syncEchelleLobbyRounds(room);
       return room;
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
@@ -2887,7 +2889,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       });
       // Bingo : nouvel ordre de pool, grilles régénérées au démarrage
       if (isBingoType(room.gameType)) initBingoState(room);
-      if(room.gameType==='echelle_piza'){delete room.echelle;delete room.echelleInternal;room.questions=Array.from({length:normalizeEchelleRounds(room.echelleRounds)},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
+      if(room.gameType==='echelle_piza'){delete room.echelle;delete room.echelleInternal;room.phase='lobby';syncEchelleLobbyRounds(room);room.questions=Array.from({length:echelleLobbyRounds(room)},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
       room.phase = 'lobby';
       room.currentQ = 0;
       room.answers = {};
@@ -3146,8 +3148,10 @@ apiRouter.post('/rooms/:code/join', async (req: AuthedRequest, res: Response) =>
         clean.jokerState = existing.jokerState;
         if (!clean.uid && existing.uid) clean.uid = existing.uid;
       }
+      if(r.gameType==='echelle_piza'&&!existing&&r.phase!=='lobby'){failure={status:409,error:'Partie Échelle Piza déjà commencée : joueurs et manches sont verrouillés pour que chacun soit capitaine exactement une fois.'};return null;}
       if(r.gameType==='echelle_piza'&&!existing&&Object.keys(r.players).length>=10){failure={status:409,error:'Échelle Piza se joue à 10 joueurs maximum.'};return null;}
       r.players[clean.id] = clean;
+      if (r.gameType === 'echelle_piza') syncEchelleLobbyRounds(r);
       // Bingo : grille unique générée côté serveur, même en retard
       if (isBingoType(r.gameType)) {
         if (!r.bingo || !r.bingoInternal) initBingoState(r);

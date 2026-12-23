@@ -222,9 +222,10 @@ describe('Cohérence profil — rendu unique halo/cadre', () => {
     for (const rel of surfaces) {
       expect(read(rel)).toContain('AvatarDisplay');
     }
-    // Suspense/annonces et scores Original portent aussi l'avatar.
+    // Annonces gagnées et scores Original portent aussi l'avatar.
     const bingo = read('src/components/screens/BingoGameScreen.tsx');
-    expect(bingo).toContain('announce-line');
+    expect(bingo).toContain('AnnouncementBanner');
+    expect(read('src/components/AnnouncementBanner.tsx')).toContain('AvatarDisplay');
     expect(bingo).toContain('original-score-chip');
   });
 });

@@ -1,7 +1,6 @@
 import type { EchelleMode, EchelleTheme, Room } from '../types';
 import { ECHELLE_THEMES } from './echelleThemes';
 
-export const ECHELLE_ROUNDS = [3, 5, 8] as const;
 export const ECHELLE_MODES: {id:EchelleMode;label:string;icon:string;help:string}[] = [
   {id:'phrase',label:'Dire une phrase',icon:'💬',help:'Réponse à voix haute, sans écrire'},
   {id:'mime',label:'Mimer',icon:'🎭',help:'Sans parler, avec tout le corps'},
@@ -9,7 +8,18 @@ export const ECHELLE_MODES: {id:EchelleMode;label:string;icon:string;help:string
   {id:'chant',label:'Chant fredonné',icon:'🎵',help:'Fredonner sans les paroles'},
   {id:'geste',label:'Geste sans parler',icon:'🖐️',help:'Un geste ou une posture, bouche fermée'},
 ];
-export const normalizeEchelleRounds = (v: unknown) => ECHELLE_ROUNDS.includes(Number(v) as any) ? Number(v) : 5;
+// Règle Échelle Piza : autant de manches que de joueurs, pour que
+// chacun soit capitaine exactement une fois. Dans le salon, le nombre
+// suit les joueurs présents ; au départ, il est verrouillé.
+export const echelleRoundsForPlayerCount = (count: unknown) => Math.max(0, Math.floor(Number(count) || 0));
+export const echelleLobbyRounds = (room: Room) => echelleRoundsForPlayerCount(Object.keys(room.players || {}).length);
+export function syncEchelleLobbyRounds(room: Room) {
+  if (room.gameType !== 'echelle_piza') return 0;
+  if (room.phase === 'lobby') room.echelleRounds = echelleLobbyRounds(room);
+  return room.echelleRounds || echelleLobbyRounds(room);
+}
+export const lockedEchelleRounds = (room: Room) =>
+  echelleRoundsForPlayerCount(room.echelle?.rounds || room.echelleRounds || room.echelleInternal?.captainOrder?.length || Object.keys(room.players || {}).length);
 const shuffle = <T,>(a: T[]) => { const x=[...a]; for(let i=x.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[x[i],x[j]]=[x[j],x[i]];} return x; };
 
 export function recommendedEchelleModes(theme:EchelleTheme):EchelleMode[] {
@@ -35,7 +45,9 @@ export function pickEchelleThemes(rounds:number, eventTheme?:string|null): Echel
 
 export function initEchelleRoom(room:Room, eventTheme?:string|null){
   const players=Object.keys(room.players||{});
-  const rounds=normalizeEchelleRounds(room.echelleRounds);
+  // Verrouillage au départ : une manche par joueur présent, donc un
+  // tour de capitaine exactement pour chacun.
+  const rounds=players.length;
   const themes=pickEchelleThemes(rounds,eventTheme);
   room.echelleRounds=rounds;
   // Aucun titre de thème dans les questions publiques : le capitaine le
@@ -49,13 +61,13 @@ export function startEchelleRound(room:Room, round:number, themes?:EchelleTheme[
   const order=room.echelleInternal?.captainOrder?.filter(id=>players.includes(id))||players;
   for(const id of players) if(!order.includes(id)) order.push(id);
   // Capitaine tournant parmi tous les joueurs, hôte ou non.
-  const captainId=order[round%Math.max(1,order.length)];
-  const theme=(themes||pickEchelleThemes(room.echelleRounds||5))[round] || (ECHELLE_THEMES as EchelleTheme[])[round%(ECHELLE_THEMES as any).length];
+  const captainId=order[round] || order[order.length-1];
+  const theme=(themes||pickEchelleThemes(lockedEchelleRounds(room)))[round] || (ECHELLE_THEMES as EchelleTheme[])[round%(ECHELLE_THEMES as any).length];
   const others=players.filter(id=>id!==captainId);
   const values=shuffle([1,2,3,4,5,6,7,8,9,10]).slice(0,others.length);
   room.echelleInternal={intensities:Object.fromEntries(others.map((id,i)=>[id,values[i]])),themeIds:room.echelleInternal?.themeIds||[],captainOrder:order,currentTheme:theme};
   room.echelle={
-    rounds:normalizeEchelleRounds(room.echelleRounds),stage:'briefing',captainId,
+    rounds:lockedEchelleRounds(room),stage:'briefing',captainId,
     // Thème masqué publiquement jusqu'à ce que le capitaine l'ait lu.
     theme:{id:'hidden',text:'',low:'',high:''},
     recommendedModes:recommendedEchelleModes(theme),
@@ -141,7 +153,7 @@ export function submitEchelleRanking(room:Room,playerId:string,assignments:Recor
   return {ok:true,...scored};
 }
 export function nextEchelleRound(room:Room){
-  const rounds=normalizeEchelleRounds(room.echelleRounds);
+  const rounds=lockedEchelleRounds(room);
   if(room.currentQ+1>=rounds){room.phase='scores';return {done:true};}
   const themes=(room.echelleInternal?.themeIds||[]).map(id=>(ECHELLE_THEMES as EchelleTheme[]).find(t=>t.id===id)).filter(Boolean) as EchelleTheme[];
   const history=room.echelle?.history||[];

@@ -5,8 +5,9 @@ import { BADGE_BY_ID } from '../../lib/progression';
 import { BadgeMedallion } from '../BadgeMedallion';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
-import { bestBingoCard, lotoCardsPerPlayer, missingOneCards, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
+import { bestBingoCard, lotoCardsPerPlayer, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
 import { GameRules } from '../GameRules';
+import { AnnouncementBanner } from '../AnnouncementBanner';
 import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
@@ -46,12 +47,6 @@ export interface TvScreenProps {
   activeEvent?: AppEvent | null;
 }
 
-const ANNOUNCE: Record<string, string> = {
-  quine: '🎱 QUINE !',
-  double: '🎱🎱 DOUBLE LIGNE !',
-  carton: '🏆 CARTON PLEIN !',
-  challenge: '🎭 Défi flash !',
-};
 const CHOICE_LETTERS = 'ABCDEFGH';
 
 /** Avatar (+ cadre équipé) dimensionné par le CSS TV, quelle que soit la résolution. */
@@ -117,14 +112,6 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     : room.bingo?.originalStage || 1;
   const stageWinnerIds = new Set(stageStop ? Object.values(stageStop.winners || {}).flat() : []);
 
-  // Suspense bingo : noms uniquement (état public des grilles), jamais la
-  // case ni le titre manquant. Masqué à la révélation musicale, comme avant.
-  const suspense =
-    isBingo && room.bingo && (isOriginal ? !stageStop : phase === 'music')
-      ? players
-          .map((p) => ({ p, near: missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType) }))
-          .filter((x) => x.near)
-      : [];
   const announceRound = phase === 'interlude' ? statusRound : room.currentQ;
   const announcements = (room.bingo?.announcements || []).filter((a) => a.round === announceRound);
 
@@ -235,26 +222,9 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   } as React.CSSProperties;
 
   const announceBlock = announcements.length > 0 && (
-    <div className="tvs-announce" role="status" aria-live="polite">
-      {announcements.slice(-3).map((a, i) => (
-        <div key={`${a.playerId}-${a.kind}-${i}`} className="tvs-announce-line">
-          {ANNOUNCE[a.kind]}{' '}{room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={34} />}{' '}{room.players?.[a.playerId]?.name || ''} <strong>+{a.points} pts</strong>{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}
-        </div>
-      ))}
-      {announcements.length > 3 && <div className="tvs-announce-more">…et {announcements.length - 3} autre{announcements.length - 3 > 1 ? 's' : ''} annonce{announcements.length - 3 > 1 ? 's' : ''} !</div>}
-    </div>
+    <AnnouncementBanner announcements={announcements} players={room.players} gameType={room.gameType} variant="tv" />
   );
 
-  const suspenseBlock = suspense.length > 0 && (
-    <div className="tvs-suspense" role="status" aria-live="polite">
-      {suspense.slice(0, 4).map(({ p, near }) => (
-        <div key={p.id} className="tvs-suspense-line">
-          🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <AvatarDisplay player={p} size={34} /> <strong>{p.name}</strong> !
-        </div>
-      ))}
-      {suspense.length > 4 && <div className="tvs-suspense-line">🔥 …et {suspense.length - 4} autre{suspense.length - 4 > 1 ? 's' : ''} tout près !</div>}
-    </div>
-  );
 
   const musicVisual = (
     <div className="tvs-music" aria-hidden="true">
@@ -339,13 +309,13 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                   <div className="tvs-lobby-settings">
                     <span className="tvs-pill">{room.jokersEnabled === false ? '🚫 Jokers désactivés' : '🃏 Jokers autorisés'}</span>
                     {room.categoryName && <span className="tvs-pill">🗂️ {room.categoryName}</span>}
-                    {isEchelle && <span className="tvs-pill">🪜 {room.echelleRounds||5} manches · 3 à 10 joueurs</span>}
+                    {isEchelle && <span className="tvs-pill">🪜 {players.length} manche{players.length>1?'s':''} · {players.length} joueur{players.length>1?'s':''} · chacun capitaine exactement une fois</span>}
                     {isLoto && (
                       <span className="tvs-pill">🎱 {lotoCardsPerPlayer(room)} carton{lotoCardsPerPlayer(room) > 1 ? 's' : ''} par joueur</span>
                     )}
                     {isOriginal ? (
                       <span className="tvs-pill">⏱️ Numéros toutes les {originalDrawIntervalSec(room)} s</span>
-                    ) : totalRounds > 0 ? (
+                    ) : !isEchelle && totalRounds > 0 ? (
                       <span className="tvs-pill">🎯 {totalRounds} manche{totalRounds > 1 ? 's' : ''} · {maxTime} s par manche</span>
                     ) : null}
                   </div>
@@ -412,7 +382,6 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                           : `▶️ Numéros automatiques · ${drawn.length} tiré${drawn.length > 1 ? 's' : ''}`}
                     </div>
                     {announceBlock}
-                    {suspenseBlock}
                   </div>
                 </div>
               </div>
@@ -466,7 +435,6 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                 {isBingo ? (
                   <>
                     {announceBlock}
-                    {suspenseBlock}
                     <div className="tvs-played-big" role="status">
                       {phase === 'music'
                         ? `${playedCount}/${players.length} ont tenté leur chance`
@@ -498,6 +466,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
             {phase === 'scores' && (
               <div className="tvs-final">
                 <h1 className="tvs-final-title">🏆 Classement final</h1>
+                {isEchelle && <div className="tvs-pill">🪜 {totalRounds} manche{totalRounds>1?'s':''} · chaque joueur a été capitaine exactement une fois</div>}
                 {sorted.length > 0 ? (
                   <div className="tvs-podium">
                     {[sorted[1], sorted[0], sorted[2]].map((p, col) =>

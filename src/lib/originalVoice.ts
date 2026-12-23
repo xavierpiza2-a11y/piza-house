@@ -198,15 +198,19 @@ export function planOriginalVoiceEvents(
 export interface OriginalVoiceAudioLike {
   preload: string;
   currentTime: number;
+  src?: string;
+  volume?: number;
   onended?: ((...args: never[]) => void) | null;
+  load?: () => void;
   play(): Promise<void>;
   pause(): void;
 }
 
-export type OriginalVoicePlayResult = 'played' | 'blocked' | 'superseded';
+export type OriginalVoicePlayResult = 'played' | 'blocked' | 'superseded' | 'error';
 
 export class OriginalVoicePlayer {
   private audio: OriginalVoiceAudioLike | null = null;
+  private unlocked = false;
   private generation = 0;
   private endedResolve: (() => void) | null = null;
   private endedPromise: Promise<void> = Promise.resolve();
@@ -215,6 +219,38 @@ export class OriginalVoicePlayer {
     private createAudio: (url: string) => OriginalVoiceAudioLike = (url) => new Audio(url)
   ) {}
 
+  get isUnlocked(): boolean {
+    return this.unlocked;
+  }
+
+  private ensureAudio(url: string): OriginalVoiceAudioLike {
+    if (!this.audio) this.audio = this.createAudio(url);
+    return this.audio;
+  }
+
+  // À appeler pendant un vrai geste (toucher le téléphone, démarrer la
+  // partie, basculer le bouton Voix). Le même élément audio est ensuite
+  // réutilisé pour tous les numéros : créer un nouvel Audio à chaque
+  // tirage faisait rebloquer Chrome Android malgré la voix activée.
+  async unlock(): Promise<boolean> {
+    if (this.unlocked) return true;
+    const audio = this.ensureAudio(originalNumberVoiceUrl(1));
+    const generation = this.generation;
+    try {
+      audio.volume = 0;
+      await audio.play();
+      if (generation !== this.generation) return this.unlocked;
+      audio.pause();
+      try { audio.currentTime = 0; } catch { /* flux déjà fermé */ }
+      audio.volume = 1;
+      this.unlocked = true;
+      return true;
+    } catch {
+      audio.volume = 1;
+      return false;
+    }
+  }
+
   stop(): void {
     this.generation += 1;
     this.endedResolve?.();
@@ -222,7 +258,8 @@ export class OriginalVoicePlayer {
     if (this.audio) {
       this.audio.pause();
       try { this.audio.currentTime = 0; } catch { /* flux déjà fermé */ }
-      this.audio = null;
+      // Ne pas jeter l'élément : c'est lui qui porte le déverrouillage
+      // audio accordé par le navigateur pendant le geste de l'hôte.
     }
   }
 
@@ -233,10 +270,14 @@ export class OriginalVoicePlayer {
   async playUrl(url: string): Promise<OriginalVoicePlayResult> {
     this.stop();
     const generation = this.generation;
-    const audio = this.createAudio(url);
+    const audio = this.ensureAudio(url);
     this.endedPromise = new Promise<void>((resolve) => { this.endedResolve = resolve; });
     audio.preload = 'auto';
-    this.audio = audio;
+    audio.volume = 1;
+    if (audio.src !== undefined && !audio.src.endsWith(url)) {
+      audio.src = url;
+      audio.load?.();
+    }
     audio.onended = () => {
       if (generation === this.generation) {
         this.endedResolve?.();
@@ -245,11 +286,17 @@ export class OriginalVoicePlayer {
     };
     try {
       await audio.play();
-      return generation === this.generation ? 'played' : 'superseded';
-    } catch {
-      // Remplacée par une annonce plus récente ou coupée : ce n'est pas
-      // un blocage autoplay, on ne signale rien et on ne rejoue pas.
-      return generation === this.generation ? 'blocked' : 'superseded';
+      if (generation !== this.generation) return 'superseded';
+      this.unlocked = true;
+      return 'played';
+    } catch (error) {
+      if (generation !== this.generation) return 'superseded';
+      const name = (error as { name?: string } | null)?.name;
+      if (name === 'NotAllowedError') {
+        this.unlocked = false;
+        return 'blocked';
+      }
+      return 'error';
     }
   }
 

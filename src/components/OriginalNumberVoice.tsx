@@ -81,6 +81,43 @@ export const OriginalNumberVoice: React.FC<{
     || !!bingo?.autoPaused
     || bingo?.voiceEnabled === false;
 
+  // Déverrouillage navigateur : le premier toucher de l'hôte (démarrer,
+  // tamponner, bouton Voix…) amorce le lecteur unique en silence. Ainsi
+  // les numéros suivants parlent sans cadre, même si la partie a été
+  // lancée avant que le navigateur autorise le son. Si une annonce était
+  // réellement bloquée, elle repart juste après ce geste.
+  useEffect(() => {
+    const unlockFromGesture = () => {
+      const player = playerRef.current!;
+      if (player.isUnlocked) return;
+      void player.unlock().then((ok) => {
+        if (!ok || hardSilent) return;
+        const pending = pendingBlockedRef.current;
+        if (!pending) return;
+        pendingBlockedRef.current = null;
+        setBlocked(false);
+        if (pending.key) playedRef.current.add(pending.key);
+        queueGenerationRef.current += 1;
+        const generation = queueGenerationRef.current;
+        queueRef.current = player.playUrlAndWait(pending.url).then((result) => {
+          if (generation !== queueGenerationRef.current) return;
+          if (result === 'blocked') {
+            pendingBlockedRef.current = pending;
+            setBlocked(true);
+          } else if (result === 'played') {
+            setBlocked(false);
+          }
+        });
+      });
+    };
+    window.addEventListener('pointerdown', unlockFromGesture, { capture: true });
+    window.addEventListener('keydown', unlockFromGesture, { capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockFromGesture, { capture: true });
+      window.removeEventListener('keydown', unlockFromGesture, { capture: true });
+    };
+  }, [hardSilent]);
+
   useEffect(() => {
     const player = playerRef.current!;
     const session = `${roomCode}:${room.createdAt}:${room.rematchCount || 0}`;
@@ -260,8 +297,8 @@ export const OriginalNumberVoice: React.FC<{
   return (
     <button
       type="button"
-      className="btn btn-primary"
-      style={{ position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(16px + env(safe-area-inset-bottom))', zIndex: 70, width: 'auto', padding: '12px 20px' }}
+      className="voice-unlock-pill"
+      aria-label="Activer la voix des numéros"
       onClick={() => {
         const pending = pendingBlockedRef.current;
         setBlocked(false);
@@ -278,7 +315,7 @@ export const OriginalNumberVoice: React.FC<{
         });
       }}
     >
-      🔊 Activer la voix des numéros
+      🔊 Toucher pour activer la voix
     </button>
   );
 };

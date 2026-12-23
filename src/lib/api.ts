@@ -1816,9 +1816,6 @@ export async function setLotoCardsPerPlayer(code: string, count: number): Promis
   }
 }
 
-export async function setEchelleRounds(code:string,rounds:number):Promise<boolean>{
- try{const hostToken=lsGet<string>(`piza_host_token_${code.toUpperCase()}`);const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`,{method:'PUT',headers:{'Content-Type':'application/json',...(hostToken?{'x-host-token':hostToken}:{})},body:JSON.stringify({echelleRounds:rounds})});return res.ok;}catch{return false;}
-}
 export async function getEchellePrivate(code:string,playerId:string):Promise<{intensity:number|null;captain:boolean;theme:any;recommendedModes:string[]}|null>{
  try{const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/my-intensity?playerId=${encodeURIComponent(playerId)}`);if(!res.ok)return null;return await res.json();}catch{return null;}
 }

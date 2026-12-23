@@ -129,9 +129,11 @@ export function bestBingoCard(cards: BingoCell[][], gameType?: string, size = 9)
   });
   return best;
 }
-export function missingOneCards(cards: BingoCell[][], size: number, gameType?: string): 'ligne' | 'carton' | null {
-  if (cards.some((card) => missingOne(card, size, gameType) === 'carton')) return 'carton';
-  if (cards.some((card) => missingOne(card, size, gameType) === 'ligne')) return 'ligne';
+export function missingOneCards(cards: BingoCell[][], size: number, gameType?: string): 'ligne' | 'double' | 'carton' | null {
+  const near = cards.map((card) => missingOne(card, size, gameType));
+  if (near.includes('carton')) return 'carton';
+  if (near.includes('double')) return 'double';
+  if (near.includes('ligne')) return 'ligne';
   return null;
 }
 
@@ -223,15 +225,19 @@ export function isCartonPlein(cells: BingoCell[]): boolean {
   return playable.length > 0 && playable.every((c) => c.stamped);
 }
 
-// Suspense : joueurs à une case d'une ligne (ou du carton plein)
-export function missingOne(cells: BingoCell[], size: number, gameType?: string): 'ligne' | 'carton' | null {
+// Suspense : joueurs à une case d'une ligne, d'une double quine
+// (une ligne déjà complète et une autre à une case) ou du carton plein.
+export function missingOne(cells: BingoCell[], size: number, gameType?: string): 'ligne' | 'double' | 'carton' | null {
   if (isCartonPlein(cells)) return null;
   const unstamped = cells.filter((c) => c.kind !== 'empty' && !c.stamped).length;
   if (unstamped === 1) return 'carton';
-  const nearLine = gameLines(gameType, cells, size).some(
+  const lines = gameLines(gameType, cells, size);
+  const completed = lines.filter((line) => line.every((i) => cells[i]?.stamped)).length;
+  const nearLine = lines.some(
     (line) => line.filter((i) => !cells[i]?.stamped).length === 1
   );
-  return nearLine ? 'ligne' : null;
+  if (!nearLine) return null;
+  return completed >= 1 ? 'double' : 'ligne';
 }
 
 // ── Catégories du Bingo musical Défi ──

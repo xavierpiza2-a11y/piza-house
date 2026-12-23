@@ -19,7 +19,6 @@ import {
   setOriginalVoiceEnabled,
   setOriginalDrawIntervalSec,
   setLotoCardsPerPlayer,
-  setEchelleRounds,
   rematchRoom,
   awardRoomRewards,
   setFavoriteBadges,
@@ -895,7 +894,6 @@ export const App: React.FC = () => {
     await setLotoCardsPerPlayer(roomCode, count);
   };
 
-  const handleSetEchelleRounds=async(rounds:number)=>{if(roomCode)await setEchelleRounds(roomCode,rounds);};
   const handleNextRound = async () => {
     if (!room || !roomCode) return;
     const nextQ = room.currentQ + 1;
@@ -1118,7 +1116,6 @@ export const App: React.FC = () => {
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
               onSetLotoCards={handleSetLotoCards}
-              onSetEchelleRounds={handleSetEchelleRounds}
             />
           );
         }

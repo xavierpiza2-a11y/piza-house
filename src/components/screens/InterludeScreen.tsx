@@ -1,19 +1,15 @@
 import React from 'react';
-import { Room, isBingoType, isNumberGameType } from '../../types';
+import { Player, Room, isBingoType, isNumberGameType } from '../../types';
 import { GAMES, MEDALS } from '../../lib/constants';
-import { missingOneCards, playerBingoCards } from '../../lib/bingo';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
+import { AnnouncementBanner } from '../AnnouncementBanner';
 
 interface InterludeScreenProps {
   room: Room;
   isHost: boolean;
   onContinue: () => Promise<void>;
 }
-
-const ANNOUNCE: Record<string, string> = {
-  quine: '🎱 QUINE !', double: '🎱🎱 DOUBLE LIGNE !', carton: '🏆 CARTON PLEIN !', challenge: '🎭 Défi flash !',
-};
 
 // Écran interlude : commentaire de Xav entre les manches (Blind Test et
 // bingos), scores, annonces de la manche terminée. Aucun indice sur la
@@ -26,11 +22,6 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
   const isBingo = isBingoType(room.gameType);
   const announcements = isBingo
     ? (room.bingo?.announcements || []).filter((a) => a.round === roundIdx)
-    : [];
-  const suspense = isBingo && room.bingo
-    ? players
-        .map((p) => ({ p, near: missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType) }))
-        .filter((x) => x.near)
     : [];
 
   const emoji = room.interludeComment?.emoji || '🎯';
@@ -51,18 +42,7 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
         <div className="interlude-comment">{comment}</div>
 
         {announcements.length > 0 && (
-          <div className="bingo-announce interlude-announce">
-            {announcements.map((a, i) => (
-              <div key={i} className="announce-line">{ANNOUNCE[a.kind]}{' '}{room.players?.[a.playerId] && <AvatarDisplay player={room.players[a.playerId]} size={22} />}{' '}{room.players?.[a.playerId]?.name || ''} +{a.points} pts{a.firstBonus ? ` (dont +${a.firstBonus} premier 🥇)` : ''}</div>
-            ))}
-          </div>
-        )}
-        {suspense.length > 0 && (
-          <div className="bingo-suspense interlude-announce">
-            {suspense.map(({ p, near }) => (
-              <div key={p.id} className="announce-line">🔥 Plus qu'une case {near === 'carton' ? 'pour le CARTON PLEIN' : 'pour une ligne'} : <AvatarDisplay player={p} size={22} /> {p.name} !</div>
-            ))}
-          </div>
+          <AnnouncementBanner announcements={announcements} players={room.players} gameType={room.gameType} variant="interlude" />
         )}
 
         <div className="mini-scores">
