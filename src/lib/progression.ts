@@ -65,7 +65,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('double_1','bingo','🎯','Double quine','Compléter 2 doubles lignes.','doubles',2,'argent','Rare'),
   B('carton_1','bingo','🎉','Carton plein !','Compléter 2 cartons pleins.','cartons',2,'or','Épique'),
   B('carton_all_bingo','bingo','🌟','Maître des cartons','Carton plein dans les 4 bingos et au Loto traditionnel.','cartonGameTypes',5,'diamant','Légendaire'),
-  B('challenge_1','bingo','🎭','Défi relevé','Réussir 3 défis flash au Bingo Défi.','challengeWins',3,'argent','Rare'),
+  B('challenge_1','bingo','🎭','Défi relevé','Réussir 3 défis flash au Bingo musical Défi.','challengeWins',3,'argent','Rare'),
   B('original_win','bingo','🔢','Roi du loto','Gagner 2 Bingo Original.','originalWins',2,'argent','Rare'),
   B('loto_win','bingo','🎱','Champion du village','Gagner 2 Loto traditionnel.','lotoWins',2,'argent','Rare'),
 

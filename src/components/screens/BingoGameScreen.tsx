@@ -425,7 +425,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
           </div>
           )}
 
-          {/* Défi flash (Bingo Défi) : validé par l'hôte */}
+          {/* Défi flash (Bingo musical Défi) : validé par l'hôte */}
           {isReveal && challenge && (
             <div className="ai-panel mt-3 text-center">
               <div className="font-black text-sm mb-2">{challenge}</div>

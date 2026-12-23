@@ -116,7 +116,7 @@ export const BingoTileArt: React.FC<{ mode: BingoGameType }> = ({ mode }) => {
       aria-label={
         mode === 'bingo_classique' ? 'Grille de bingo musical 4 par 4 et boules'
           : mode === 'bingo_express' ? 'Grille de bingo musical 3 par 3 et éclair'
-            : mode === 'bingo_defi' ? 'Grille de bingo défi avec catégories'
+            : mode === 'bingo_defi' ? 'Grille de bingo musical défi avec catégories'
               : mode === 'loto_traditionnel' ? 'Boulier et carton de loto du village' : 'Boules de bingo numérotées B I N G O'
       }
     >

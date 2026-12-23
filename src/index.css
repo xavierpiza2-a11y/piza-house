@@ -4594,8 +4594,12 @@ textarea.inp {
 
 /* ── Entrée de jeu : créer une salle ou rejoindre une partie ── */
 .game-entry-wrap { padding-bottom: 32px; }
+/* Entrée de chaque jeu : même cadre carré centré que le Bingo Original. */
 .game-entry-hero {
-  height: clamp(150px, 34vw, 230px);
+  width: min(210px, 56vw);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  margin-inline: auto;
   border-radius: 24px;
   overflow: hidden;
   border: 2px solid rgba(255,255,255,.16);
@@ -4607,21 +4611,9 @@ textarea.inp {
 .game-entry-hero .bingo-tile-art {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 42%;
-  display: block;
-}
-/* Entrée Bingo Original : même cadre carré que l'image, centré. */
-.game-entry-hero-original {
-  width: min(210px, 56vw);
-  height: auto;
-  aspect-ratio: 1 / 1;
-  margin-inline: auto;
-}
-.game-entry-hero-original img,
-.game-entry-hero-original .bingo-tile-art {
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
+  display: block;
 }
 .game-entry-intro {
   margin: 0 2px 14px;
@@ -4677,7 +4669,6 @@ textarea.inp {
 @media (max-width: 380px) {
   .game-entry-pills { grid-template-columns: 1fr; }
   .game-entry-pill { min-height: 132px; }
-  .game-entry-hero { height: 150px; }
 }
 
 /* ── Salon hôte : QR, catégorie et réglages essentiels au premier écran ── */

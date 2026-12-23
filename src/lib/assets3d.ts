@@ -74,6 +74,7 @@ import gameBingoClassiqueNoel from '../assets/images/3d/game-bingo-classique-noe
 import gameBingoExpressNoel from '../assets/images/3d/game-bingo-express-noel.webp';
 import gameBingoDefiNoel from '../assets/images/3d/game-bingo-defi-noel.webp';
 import gameBingoOriginalNoel from '../assets/images/3d/game-bingo-original-noel.webp';
+import gameLotoNoel from '../assets/images/3d/game-loto-traditionnel-noel.webp';
 import { bgGameArcadeImg as bgGameArcade, bgGameBlindtestImg as bgGameBlindtest, bgGameQuizImg as bgGameQuiz, bgMenuPizahouseImg as bgMenuPizahouse } from '../assets/images';
 import bgMenuPizahouseNoel from '../assets/images/3d/bg-menu-pizahouse-noel.webp';
 import bgGameBlindtestNoel from '../assets/images/3d/bg-game-blindtest-noel.webp';
@@ -102,6 +103,7 @@ import gameClassiqueValentin from '../assets/images/3d/game-bingo-classique-sain
 import gameExpressValentin from '../assets/images/3d/game-bingo-express-saint-valentin.webp';
 import gameDefiValentin from '../assets/images/3d/game-bingo-defi-saint-valentin.webp';
 import gameOriginalValentin from '../assets/images/3d/game-bingo-original-saint-valentin.webp';
+import gameLotoValentin from '../assets/images/3d/game-loto-traditionnel-saint-valentin.webp';
 import bgMenuValentin from '../assets/images/3d/bg-menu-pizahouse-saint-valentin.webp';
 import bgBlindValentin from '../assets/images/3d/bg-game-blindtest-saint-valentin.webp';
 import bgQuizValentin from '../assets/images/3d/bg-game-quiz-saint-valentin.webp';
@@ -128,6 +130,7 @@ import gameClassiquePaques from '../assets/images/3d/game-bingo-classique-paques
 import gameExpressPaques from '../assets/images/3d/game-bingo-express-paques.webp';
 import gameDefiPaques from '../assets/images/3d/game-bingo-defi-paques.webp';
 import gameOriginalPaques from '../assets/images/3d/game-bingo-original-paques.webp';
+import gameLotoPaques from '../assets/images/3d/game-loto-traditionnel-paques.webp';
 import bgMenuPaques from '../assets/images/3d/bg-menu-pizahouse-paques.webp';
 import bgBlindPaques from '../assets/images/3d/bg-game-blindtest-paques.webp';
 import bgQuizPaques from '../assets/images/3d/bg-game-quiz-paques.webp';
@@ -154,6 +157,7 @@ import gameClassiqueHalloween from '../assets/images/3d/game-bingo-classique-hal
 import gameExpressHalloween from '../assets/images/3d/game-bingo-express-halloween.webp';
 import gameDefiHalloween from '../assets/images/3d/game-bingo-defi-halloween.webp';
 import gameOriginalHalloween from '../assets/images/3d/game-bingo-original-halloween.webp';
+import gameLotoHalloween from '../assets/images/3d/game-loto-traditionnel-halloween.webp';
 import bgMenuHalloween from '../assets/images/3d/bg-menu-pizahouse-halloween.webp';
 import bgBlindHalloween from '../assets/images/3d/bg-game-blindtest-halloween.webp';
 import bgQuizHalloween from '../assets/images/3d/bg-game-quiz-halloween.webp';
@@ -180,6 +184,7 @@ import gameClassiqueEte from '../assets/images/3d/game-bingo-classique-ete.webp'
 import gameExpressEte from '../assets/images/3d/game-bingo-express-ete.webp';
 import gameDefiEte from '../assets/images/3d/game-bingo-defi-ete.webp';
 import gameOriginalEte from '../assets/images/3d/game-bingo-original-ete.webp';
+import gameLotoEte from '../assets/images/3d/game-loto-traditionnel-ete.webp';
 import bgMenuEte from '../assets/images/3d/bg-menu-pizahouse-ete.webp';
 import bgBlindEte from '../assets/images/3d/bg-game-blindtest-ete.webp';
 import bgQuizEte from '../assets/images/3d/bg-game-quiz-ete.webp';
@@ -206,6 +211,7 @@ import gameClassiqueAnniversaire from '../assets/images/3d/game-bingo-classique-
 import gameExpressAnniversaire from '../assets/images/3d/game-bingo-express-anniversaire.webp';
 import gameDefiAnniversaire from '../assets/images/3d/game-bingo-defi-anniversaire.webp';
 import gameOriginalAnniversaire from '../assets/images/3d/game-bingo-original-anniversaire.webp';
+import gameLotoAnniversaire from '../assets/images/3d/game-loto-traditionnel-anniversaire.webp';
 import bgMenuAnniversaire from '../assets/images/3d/bg-menu-pizahouse-anniversaire.webp';
 import bgBlindAnniversaire from '../assets/images/3d/bg-game-blindtest-anniversaire.webp';
 import bgQuizAnniversaire from '../assets/images/3d/bg-game-quiz-anniversaire.webp';
@@ -278,18 +284,19 @@ export const GAME_IMAGES_NOEL: Record<string, string> = {
   bingo_express: gameBingoExpressNoel,
   bingo_defi: gameBingoDefiNoel,
   bingo_original: gameBingoOriginalNoel,
+  loto_traditionnel: gameLotoNoel,
 };
 
-export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin };
+export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin, loto_traditionnel:gameLotoValentin };
 export function eventThemeActive(event?: AppEvent|null): string|null { return event && event.toggles.theme ? event.theme : null; }
-export const GAME_IMAGES_PAQUES: Record<string,string> = { blindtest:gameBlindtestPaques, bingo_classique:gameClassiquePaques, bingo_express:gameExpressPaques, bingo_defi:gameDefiPaques, bingo_original:gameOriginalPaques };
+export const GAME_IMAGES_PAQUES: Record<string,string> = { blindtest:gameBlindtestPaques, bingo_classique:gameClassiquePaques, bingo_express:gameExpressPaques, bingo_defi:gameDefiPaques, bingo_original:gameOriginalPaques, loto_traditionnel:gameLotoPaques };
 export function isSaintValentinThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='saint-valentin'; }
 export function isPaquesThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='paques'; }
-export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween };
+export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween, loto_traditionnel:gameLotoHalloween };
 export function isHalloweenThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='halloween'; }
-export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte };
+export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte, loto_traditionnel:gameLotoEte };
 export function isEteThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='ete'; }
-export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire };
+export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire, loto_traditionnel:gameLotoAnniversaire };
 export function isAnniversaireThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='anniversaire'; }
 export function isNoelThemeActive(event?: AppEvent | null): boolean {
   return !!event && event.theme === 'noel' && event.toggles.theme;

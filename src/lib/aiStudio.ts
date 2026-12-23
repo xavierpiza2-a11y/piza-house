@@ -14,9 +14,9 @@ export type StudioGameType =
 
 export const STUDIO_GAMES: { id: StudioGameType; name: string; emoji: string }[] = [
   { id: 'blindtest', name: 'Blind Test', emoji: '🎤' },
-  { id: 'bingo_classique', name: 'Bingo Classique', emoji: '🎱' },
-  { id: 'bingo_express', name: 'Bingo Express', emoji: '⚡' },
-  { id: 'bingo_defi', name: 'Bingo Défi', emoji: '🎭' },
+  { id: 'bingo_classique', name: 'Bingo musical Classique', emoji: '🎱' },
+  { id: 'bingo_express', name: 'Bingo musical Express', emoji: '⚡' },
+  { id: 'bingo_defi', name: 'Bingo musical Défi', emoji: '🎭' },
   { id: 'bingo_original', name: 'Bingo Original', emoji: '⭐' },
   { id: 'loto_traditionnel', name: 'Loto traditionnel', emoji: '🎱' },
 ];
@@ -477,9 +477,9 @@ export function renderTemplate(template: string, values: Record<string, string |
 
 const GAME_LABEL: Record<StudioGameType, string> = {
   blindtest: 'Blind Test',
-  bingo_classique: 'Bingo Classique',
-  bingo_express: 'Bingo Express',
-  bingo_defi: 'Bingo Défi',
+  bingo_classique: 'Bingo musical Classique',
+  bingo_express: 'Bingo musical Express',
+  bingo_defi: 'Bingo musical Défi',
   bingo_original: 'Bingo Original',
   loto_traditionnel: 'Loto traditionnel',
 };
@@ -518,13 +518,13 @@ ${specific[game] || specific.blindtest}`;
     const context: Record<StudioGameType, string> = {
       blindtest: 'Manche {round} du Blind Test terminée. Bonne réponse : "{answer}".',
       bingo_classique:
-        'Manche {round} du Bingo Classique terminée. Titre joué, bonne réponse : "{answer}". ' +
+        'Manche {round} du Bingo musical Classique terminée. Titre joué, bonne réponse : "{answer}". ' +
         'Vocabulaire du jeu : grille, tampon, quine, double ligne, carton plein.',
       bingo_express:
-        'Manche {round} du Bingo Express terminée. Titre joué, bonne réponse : "{answer}". ' +
+        'Manche {round} du Bingo musical Express terminée. Titre joué, bonne réponse : "{answer}". ' +
         'Vocabulaire du jeu : grille 3×3, tampon, quine, carton plein, partie éclair.',
       bingo_defi:
-        'Manche {round} du Bingo Défi terminée. Titre joué, bonne réponse : "{answer}". ' +
+        'Manche {round} du Bingo musical Défi terminée. Titre joué, bonne réponse : "{answer}". ' +
         'Vocabulaire du jeu : grille, cases catégories, défis flash, quine, double ligne, carton plein.',
       bingo_original:
         'Tirage {round} du Bingo Original terminé. Numéro tiré : "{answer}". ' +
@@ -546,9 +546,9 @@ Commente cette manche en t’adressant aux joueurs par leur prénom.`;
 
   const finalContext: Record<StudioGameType, string> = {
     blindtest: 'Blind Test terminé ! Classement :',
-    bingo_classique: 'Bingo Classique terminé, grilles tamponnées jusqu’au carton plein ! Classement :',
-    bingo_express: 'Bingo Express terminé, partie éclair bouclée ! Classement :',
-    bingo_defi: 'Bingo Défi terminé, catégories et défis flash relevés ! Classement :',
+    bingo_classique: 'Bingo musical Classique terminé, grilles tamponnées jusqu’au carton plein ! Classement :',
+    bingo_express: 'Bingo musical Express terminé, partie éclair bouclée ! Classement :',
+    bingo_defi: 'Bingo musical Défi terminé, catégories et défis flash relevés ! Classement :',
     bingo_original: 'Bingo Original terminé, dernier numéro tiré et carton plein ! Classement :',
     loto_traditionnel: 'Loto traditionnel terminé, dernier numéro tiré et carton plein à la salle des fêtes ! Classement :',
   };
@@ -569,10 +569,10 @@ export function lockedRules(game: StudioGameType, block: StudioBlock, count?: nu
   if (block === 'generation') {
     const specific: Record<string, string> = {
       blindtest: 'Format blind test : réponse = artiste (hors règle Disney), 3 mauvaises réponses plausibles.',
-      bingo_classique: 'Format Bingo Classique : pool de 40 titres, grille 4×4, cases titre + réponse.',
-      bingo_express: 'Format Bingo Express : pool de 25 titres ultra-connus, grille 3×3, reconnaissance immédiate.',
+      bingo_classique: 'Format Bingo musical Classique : pool de 40 titres, grille 4×4, cases titre + réponse.',
+      bingo_express: 'Format Bingo musical Express : pool de 25 titres ultra-connus, grille 3×3, reconnaissance immédiate.',
       bingo_defi:
-        'Format Bingo Défi : pool de 40 titres, grille 4×4, favoriser duos/featuring, chiffres dans le titre, ' +
+        'Format Bingo musical Défi : pool de 40 titres, grille 4×4, favoriser duos/featuring, chiffres dans le titre, ' +
         'titres en un mot, titres longs, « love/amour » pour les cases catégories vérifiables.',
     };
     return [
@@ -591,8 +591,8 @@ export function lockedRules(game: StudioGameType, block: StudioBlock, count?: nu
   const vocabulary: Record<StudioGameType, string> = {
     blindtest: 'Vocabulaire : blind test, manches, extraits, artistes.',
     bingo_classique: 'Vocabulaire : bingo musical, grille, tampons, quine, double ligne, carton plein.',
-    bingo_express: 'Vocabulaire : bingo express, grille 3×3, tampons, quine, carton plein.',
-    bingo_defi: 'Vocabulaire : bingo défi, cases catégories, défis flash, quine, double ligne, carton plein.',
+    bingo_express: 'Vocabulaire : bingo musical express, grille 3×3, tampons, quine, carton plein.',
+    bingo_defi: 'Vocabulaire : bingo musical défi, cases catégories, défis flash, quine, double ligne, carton plein.',
     bingo_original: 'Vocabulaire : bingo à numéros, boules tirées, grille 5×5, quine, double ligne, carton plein. Aucune musique.',
     loto_traditionnel: 'Vocabulaire : loto traditionnel, boules tirées 1 à 90, carton 3×9, quine, double quine, carton plein, salle des fêtes du village. Aucune musique.',
   };

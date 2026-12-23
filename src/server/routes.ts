@@ -530,9 +530,11 @@ function isSelfOrAdmin(req: AuthedRequest, uid: string): boolean {
 }
 
 // ── Administration : confirmations et visibilités ──
-// Suppression admin = taper le nom exact (joueur, playlist, catégorie)
-// ou le code exact (salle). Vérifié côté serveur, pas seulement dans
-// l'interface : un appel direct sans le nom exact est refusé.
+// Suppression admin sensible = taper le nom exact (joueur, playlist,
+// catégorie), vérifié côté serveur. Exception demandée par Xavier le
+// 23 décembre 2026 : les salles se suppriment après une confirmation
+// simple en un tap dans l'interface, sans saisie ; le serveur exige
+// toujours le compte administrateur.
 function confirmNameMatches(req: AuthedRequest, expected: string): boolean {
   const given = (req.body || {}).confirmName;
   return typeof given === 'string' && given === expected;
@@ -2982,6 +2984,55 @@ setInterval(async () => {
   }
 }, 250);
 
+// Nettoyage admin groupé : sélection explicite de salles, ou toutes
+// les parties terminées. Même règle que la suppression unitaire :
+// confirmation simple en un tap côté interface, compte admin exigé
+// côté serveur, historique des parties finies conservé, joueurs des
+// salles en cours informés par l'événement room:deleted.
+apiRouter.post('/admin/rooms/delete', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const finishedOnly = req.body?.finishedOnly === true;
+    const requested = Array.isArray(req.body?.codes) ? req.body.codes : [];
+    if (!finishedOnly && (!requested.length || requested.length > 200)) {
+      return res.status(400).json({ error: 'Sélection de salles invalide.' });
+    }
+    const rooms = await getAllRooms();
+    const requestedCodes: string[] = [...new Set(
+      (requested as unknown[])
+        .filter((code: unknown): code is string => typeof code === 'string')
+        .map((code: string) => code.trim().toUpperCase())
+        .filter((code: string) => code.length > 0)
+    )];
+    const codes: string[] = finishedOnly
+      ? Object.entries(rooms).filter(([, room]) => room.phase === 'scores').map(([code]) => code)
+      : requestedCodes;
+    const deleted: string[] = [];
+    const missing: string[] = [];
+    for (const code of codes) {
+      const room = rooms[code];
+      if (!room) { missing.push(code); continue; }
+      // Recontrôle au moment de supprimer : en mode finishedOnly, une
+      // salle relancée entre-temps (revanche) n'est pas supprimée.
+      const fresh = await getRoom(code);
+      if (!fresh || (finishedOnly && fresh.phase !== 'scores')) { missing.push(code); continue; }
+      if (fresh.phase === 'scores') await recordFinishedRoom(code, fresh);
+      if (await deleteRoom(code)) {
+        deleted.push(code);
+        broadcastToRoom(code, 'room:deleted', {
+          code,
+          reason: 'admin',
+          message: 'Cette salle a été fermée par l’administrateur.',
+        });
+      } else {
+        missing.push(code);
+      }
+    }
+    res.json({ success: true, deleted, missing, count: deleted.length });
+  } catch (err) {
+    res.status(500).json({ error: 'Échec de la suppression des salles' });
+  }
+});
+
 apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
@@ -2996,14 +3047,22 @@ apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         error: "Seul l'hôte de la salle (ou l'administrateur) peut la fermer.",
       });
     }
-    // Suppression admin d'une salle qui n'est pas la sienne : code exact
-    // à taper. L'hôte qui ferme sa propre salle garde le parcours actuel.
-    if (isAdmin && !isHost && !confirmNameMatches(req, code)) {
-      return confirmNameError(res, code);
-    }
+    // Admin : confirmation simple en un tap côté interface, aucune
+    // saisie de code/nom. L'hôte qui ferme sa propre salle garde le
+    // parcours actuel. Une partie finie est d'abord inscrite à
+    // l'historique ; XP, étoiles, badges et stats déjà attribués
+    // vivent dans les profils et ne sont jamais retirés ici.
     if (room.phase === 'scores') await recordFinishedRoom(code, room);
     const ok = await deleteRoom(code);
-    broadcastToRoom(code, 'room:deleted', { code });
+    if (ok) {
+      broadcastToRoom(code, 'room:deleted', {
+        code,
+        reason: isAdmin && !isHost ? 'admin' : 'host',
+        message: isAdmin && !isHost
+          ? 'Cette salle a été fermée par l’administrateur.'
+          : 'Cette salle a été fermée par l’hôte.',
+      });
+    }
     res.json({ success: ok });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete room' });
@@ -3228,7 +3287,7 @@ apiRouter.post('/rooms/:code/bingo-tap', async (req: Request, res: Response) => 
   }
 });
 
-// Défi flash (Bingo Défi) : bonus validé par l'hôte uniquement.
+// Défi flash (Bingo musical Défi) : bonus validé par l'hôte uniquement.
 apiRouter.post('/rooms/:code/bingo-challenge', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();

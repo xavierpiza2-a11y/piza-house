@@ -235,9 +235,10 @@ describe('administration — serveur', () => {
     expect((await req('POST', '/api/rooms', leaToken, roomPayload)).status).toBe(403);
     const adminRoom = await req('POST', '/api/rooms', adminToken, roomPayload);
     expect(adminRoom.status).toBe(200);
-    // Suppression salle admin : code exact exigé
-    expect((await req('DELETE', '/api/rooms/NOEL1', adminToken, { confirmName: 'FAUX' })).status).toBe(400);
-    expect((await req('DELETE', '/api/rooms/NOEL1', adminToken, { confirmName: 'NOEL1' })).status).toBe(200);
+    // Suppression salle admin : confirmation simple en un tap côté
+    // interface, aucune saisie de code (Xavier, 23 décembre 2026).
+    expect((await req('DELETE', '/api/rooms/NOEL1', leaToken)).status).toBe(403);
+    expect((await req('DELETE', '/api/rooms/NOEL1', adminToken)).status).toBe(200);
 
     const show = await req('PUT', `/api/playlist-categories/${encodeURIComponent('blindtest:noel')}`, adminToken, { visible: true });
     expect(show.status).toBe(200);

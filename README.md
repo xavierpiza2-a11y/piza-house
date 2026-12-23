@@ -13,20 +13,20 @@ Le projet est auto-hébergeable : le serveur, les comptes, les parties et les pl
 - La bonne réponse, les choix des joueurs et les points de la manche restent masqués jusqu'à la révélation.
 - Délai de réponse par défaut : 15 secondes.
 
-### Bingo Classique
+### Bingo musical Classique
 
 - Bingo musical en grille 4 × 4.
 - Réservoir de 40 titres par partie.
 - Une tentative par manche : tamponner une case ou indiquer que le titre n'est pas sur sa grille.
 - Points pour les cases, quines, doubles lignes et cartons pleins.
 
-### Bingo Express
+### Bingo musical Express
 
 - Bingo musical en grille 3 × 3.
 - Réservoir de 25 titres par partie.
 - Format plus rapide, adapté aux parties courtes.
 
-### Bingo Défi
+### Bingo musical Défi
 
 - Bingo musical en grille 4 × 4 avec un réservoir de 40 titres.
 - Certaines cases correspondent à des catégories vérifiables, par exemple un duo, un chiffre dans le titre ou un titre en un mot.

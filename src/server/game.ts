@@ -1047,14 +1047,14 @@ export function resumeOriginalStage(room: Room): boolean {
   return true;
 }
 
-// Défi flash du Bingo Défi : bonus validé par l'hôte, une fois par défi.
+// Défi flash du Bingo musical Défi : bonus validé par l'hôte, une fois par défi.
 export function awardBingoChallenge(
   room: Room,
   playerId: string,
   now: number = Date.now()
 ): { ok: true; points: number; label: string } | { error: string; status: number } {
   if (room.gameType !== 'bingo_defi' || !room.bingo) {
-    return { error: 'Les défis flash concernent le Bingo Défi.', status: 400 };
+    return { error: 'Les défis flash concernent le Bingo musical Défi.', status: 400 };
   }
   if (room.phase !== 'reveal') return { error: 'Défi validable à la révélation.', status: 409 };
   const label = bingoChallengeForRound(room.currentQ);

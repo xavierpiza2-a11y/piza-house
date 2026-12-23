@@ -487,6 +487,21 @@ export const App: React.FC = () => {
         setConfettiTrigger(Date.now());
         awardXP(fresh);
       }
+    }, (notice) => {
+      // Salle supprimée (admin ou hôte) : sortir proprement, effacer
+      // la reprise mémorisée et informer le joueur, au lieu de rester
+      // bloqué sur un écran figé.
+      const closedBySelf = notice.reason === 'host' && isMJ;
+      forgetSession();
+      setRoomCode(null);
+      setRoom(null);
+      setIsMJ(false);
+      setPlayer(null);
+      setScreen('home');
+      setCurrentTab('home');
+      if (!closedBySelf) {
+        alert(notice.message || 'Cette salle a été fermée.');
+      }
     });
 
     return () => {

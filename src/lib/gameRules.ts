@@ -26,7 +26,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
     ],
   },
   bingo_express: {
-    title: '⚡ Règles du Bingo Express',
+    title: '⚡ Règles du Bingo musical Express',
     lines: [
       'Ta grille 3×3 est unique. Écoute l’extrait chez l’hôte : si le titre est sur ta grille, tape sa case.',
       '30 secondes par titre, une seule tentative par manche. Le titre n’est pas toujours sur ta grille !',
@@ -35,7 +35,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
     ],
   },
   bingo_classique: {
-    title: '🎱 Règles du Bingo Classique',
+    title: '🎱 Règles du Bingo musical Classique',
     lines: [
       'Ta grille 4×4 est unique. Écoute l’extrait chez l’hôte : si le titre est sur ta grille, tape sa case.',
       '30 secondes par titre, une seule tentative par manche. Le titre n’est pas toujours sur ta grille !',
@@ -44,7 +44,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
     ],
   },
   bingo_defi: {
-    title: '🎭 Règles du Bingo Défi',
+    title: '🎭 Règles du Bingo musical Défi',
     lines: [
       'Ta grille 4×4 est unique, avec des cases catégories : tape la case si le titre joué correspond.',
       '30 secondes par titre, une seule tentative par manche.',

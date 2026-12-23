@@ -7,6 +7,7 @@ import {
   dbGet,
   dbSet,
   deleteRoomAdmin,
+  deleteRoomsAdmin,
   deleteUserAdmin,
   getAdminDashboard,
   getAdminTrash,
@@ -79,6 +80,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
 
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [rooms, setRooms] = useState<{ code: string; room: Room }[]>([]);
+  const [selectedRooms, setSelectedRooms] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [playerQuery, setPlayerQuery] = useState('');
   const [playerSort, setPlayerSort] = useState<PlayerSort>('xp-desc');
@@ -135,6 +137,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     loadTabContent();
   }, [loadTabContent]);
 
+  useEffect(() => {
+    setSelectedRooms((prev) => prev.filter((code) => rooms.some((r) => r.code === code)));
+  }, [rooms]);
+
   const visibleProfiles = useMemo(
     () => filterAndSortPlayers(profiles, playerQuery, playerSort).filter((profile) => {
       const testAccount = profile.isTestAccount ?? isLikelyTestAccount(profile);
@@ -145,17 +151,40 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     [profiles, playerQuery, playerSort, playerFilter]
   );
 
-  const handleDeleteRoom = async (code: string, title: string) => {
-    const typed = prompt(
-      `Supprimer la salle « ${title || 'Sans titre'} » (${code}) ?\n\nTape exactement le code ${code} pour confirmer :`
-    );
-    if (typed === null) return;
-    if (typed !== code) {
-      alert(`Confirmation refusée : code « ${typed} » différent de ${code}. Rien n'a été supprimé.`);
-      return;
-    }
-    const r = await deleteRoomAdmin(code, typed);
+  // Salles : confirmation simple en un tap, aucune saisie de code/nom
+  // (demande Xavier du 23 décembre 2026). Le serveur exige toujours
+  // le compte administrateur.
+  const handleDeleteRoom = async (code: string, title: string, phase: string) => {
+    const finished = phase === 'scores';
+    const message = finished
+      ? `Supprimer la salle terminée « ${title || 'Sans titre'} » (${code}) ?\n\nL’historique, les XP, étoiles, badges et stats déjà attribués sont conservés.`
+      : `Supprimer la salle en cours « ${title || 'Sans titre'} » (${code}) ?\n\nLes joueurs présents seront informés et renvoyés à l’accueil. La partie ne sera pas comptabilisée comme terminée.`;
+    if (!confirm(message)) return;
+    setBusy(`room-${code}`);
+    const r = await deleteRoomAdmin(code);
+    setBusy('');
     if (!r.ok) alert(r.error || 'Suppression impossible.');
+    loadTabContent();
+  };
+
+  const toggleRoomSelection = (code: string) => {
+    setSelectedRooms((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]);
+  };
+
+  const handleDeleteSelectedRooms = async () => {
+    const selected = rooms.filter((r) => selectedRooms.includes(r.code));
+    if (!selected.length) return;
+    const ongoing = selected.filter((r) => r.room.phase !== 'scores').length;
+    const finished = selected.length - ongoing;
+    const message = `Supprimer ${selected.length} salle(s) sélectionnée(s) (${finished} terminée(s), ${ongoing} en cours) ?`
+      + (ongoing ? '\n\nLes joueurs des salles en cours seront informés et renvoyés à l’accueil.' : '')
+      + '\n\nHistorique, XP, étoiles, badges et stats déjà attribués sont conservés.';
+    if (!confirm(message)) return;
+    setBusy('rooms-selected');
+    const r = await deleteRoomsAdmin({ codes: selected.map((room) => room.code) });
+    setBusy('');
+    if (!r.ok) alert(r.error || 'Suppression impossible.');
+    else setSelectedRooms([]);
     loadTabContent();
   };
 
@@ -165,14 +194,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
       alert('Aucune partie terminée.');
       return;
     }
-    const typed = prompt(
-      `Supprimer ${finished.length} partie(s) terminée(s) (${finished.map((r) => r.code).join(', ')}) ?\n\nTape exactement PURGER pour confirmer :`
-    );
-    if (typed !== 'PURGER') {
-      if (typed !== null) alert('Confirmation refusée. Rien n\'a été supprimé.');
-      return;
-    }
-    for (const { code } of finished) await deleteRoomAdmin(code, code);
+    if (!confirm(
+      `Nettoyer ${finished.length} partie(s) terminée(s) ?\n\nL’historique, les XP, étoiles, badges et stats déjà attribués sont conservés.`
+    )) return;
+    setBusy('rooms-finished');
+    const r = await deleteRoomsAdmin({ finishedOnly: true });
+    setBusy('');
+    if (!r.ok) alert(r.error || 'Nettoyage impossible.');
     loadTabContent();
   };
 
@@ -444,21 +472,39 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
         ) : tab === 'rooms' ? (
           <div className="admin-section">
             <div className="admin-section-title">Salles ({rooms.length})</div>
+            <div className="a-item-meta" style={{ marginBottom: 10 }}>
+              Suppression en un tap après confirmation, sans code à taper. Coche plusieurs salles pour les supprimer ensemble.
+            </div>
             {rooms.length === 0 ? (
               <div className="text-white/70 text-center py-5">Aucune salle</div>
             ) : (
               rooms.map(({ code, room }) => {
                 const def = GAMES[room.gameType] || GAMES.blindtest;
+                const selected = selectedRooms.includes(code);
                 return (
                   <div key={code} className="a-item">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleRoomSelection(code)}
+                      aria-label={`Sélectionner la salle ${code}`}
+                      style={{ width: 22, height: 22, flex: '0 0 auto' }}
+                    />
                     <div className="text-2xl">{def.emoji}</div>
                     <div className="a-item-info">
                       <div className="a-item-name">{room.title || 'Sans titre'} · {code}</div>
                       <div className="a-item-meta">
-                        {phaseLabel(room.phase)} · {Object.keys(room.players || {}).length} joueur(s) · {(room.questions || []).length} manche(s)
+                        {def.name} · {phaseLabel(room.phase)} · {Object.keys(room.players || {}).length} joueur(s) · {(room.questions || []).length} manche(s)
                       </div>
                     </div>
-                    <button type="button" className="btn-icon" onClick={() => handleDeleteRoom(code, room.title)} title={`Supprimer la salle ${code}`}>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      disabled={busy === `room-${code}`}
+                      onClick={() => handleDeleteRoom(code, room.title, room.phase)}
+                      title={`Supprimer la salle ${code}`}
+                      aria-label={`Supprimer la salle ${code}`}
+                    >
                       🗑
                     </button>
                   </div>
@@ -466,9 +512,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               })
             )}
             {rooms.length > 0 && (
-              <button type="button" className="btn btn-danger mt-2" onClick={handlePurgeRooms}>
-                🧹 Purger les parties terminées
-              </button>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={!selectedRooms.length || busy === 'rooms-selected'}
+                  onClick={handleDeleteSelectedRooms}
+                >
+                  🗑 Supprimer la sélection ({selectedRooms.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={busy === 'rooms-finished' || !rooms.some((r) => r.room.phase === 'scores')}
+                  onClick={handlePurgeRooms}
+                >
+                  🧹 Nettoyer les parties terminées ({rooms.filter((r) => r.room.phase === 'scores').length})
+                </button>
+              </div>
             )}
           </div>
         ) : tab === 'playlists' ? (

@@ -193,9 +193,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('bingo_classique')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_classique" label="Bingo Classique" activeEvent={activeEvent} />
+            <GameTileArt gameType="bingo_classique" label="Bingo musical Classique" activeEvent={activeEvent} />
           </div>
-          <div className="game-btn-label">🎱 Bingo Classique</div>
+          <div className="game-btn-label">🎱 Bingo musical Classique</div>
         </button>
 
         <button
@@ -204,9 +204,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('bingo_express')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_express" label="Bingo Express" activeEvent={activeEvent} />
+            <GameTileArt gameType="bingo_express" label="Bingo musical Express" activeEvent={activeEvent} />
           </div>
-          <div className="game-btn-label">⚡ Bingo Express</div>
+          <div className="game-btn-label">⚡ Bingo musical Express</div>
         </button>
 
         <button
@@ -215,9 +215,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onClick={() => onOpenGame('bingo_defi')}
         >
           <div className="game-btn-img-box">
-            <GameTileArt gameType="bingo_defi" label="Bingo Défi" activeEvent={activeEvent} />
+            <GameTileArt gameType="bingo_defi" label="Bingo musical Défi" activeEvent={activeEvent} />
           </div>
-          <div className="game-btn-label">🎭 Bingo Défi</div>
+          <div className="game-btn-label">🎭 Bingo musical Défi</div>
         </button>
 
         <button

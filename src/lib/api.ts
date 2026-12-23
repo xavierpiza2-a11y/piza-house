@@ -554,7 +554,17 @@ export interface RealtimeSubscription {
   close: () => void;
 }
 
-export function dbOn<T = any>(path: string, cb: (data: T | null) => void): RealtimeSubscription {
+export interface RoomDeletedNotice {
+  code: string;
+  reason?: 'admin' | 'host';
+  message?: string;
+}
+
+export function dbOn<T = any>(
+  path: string,
+  cb: (data: T | null) => void,
+  onDeleted?: (notice: RoomDeletedNotice) => void,
+): RealtimeSubscription {
   const clean = path.replace(/^\//, '');
 
   if (clean.startsWith('rooms/')) {
@@ -580,9 +590,12 @@ export function dbOn<T = any>(path: string, cb: (data: T | null) => void): Realt
         }
       });
 
-      eventSource.addEventListener('room:deleted', () => {
+      eventSource.addEventListener('room:deleted', (event: MessageEvent) => {
         if (isClosed) return;
+        let notice: RoomDeletedNotice = { code };
+        try { notice = { ...notice, ...JSON.parse(event.data) }; } catch { /* ancien format */ }
         cb(null);
+        onDeleted?.(notice);
       });
 
       eventSource.onerror = (err) => {
@@ -1368,18 +1381,30 @@ export async function deleteUserAdmin(
   return { ok: false, error: err.error };
 }
 
+// Suppression de salle par l'admin : confirmation simple en un tap
+// dans l'interface, aucune saisie de code/nom (demande Xavier).
 export async function deleteRoomAdmin(
-  code: string,
-  confirmName: string
+  code: string
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirmName }),
   });
   if (res.ok) return { ok: true };
   const err = await res.json().catch(() => ({}));
   return { ok: false, error: err.error };
+}
+
+export async function deleteRoomsAdmin(
+  selection: { codes: string[] } | { finishedOnly: true }
+): Promise<{ ok: boolean; deleted: string[]; error?: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/rooms/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(selection),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, deleted: Array.isArray(data.deleted) ? data.deleted : [] };
+  return { ok: false, deleted: [], error: data.error };
 }
 
 export async function getShopCollections(): Promise<{

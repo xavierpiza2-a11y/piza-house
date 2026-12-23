@@ -9,7 +9,7 @@ export interface BingoPreset {
   size: number; // grille size × size
   poolSize: number; // nombre de titres joués (extraits)
   freeCenter: boolean;
-  categoryCells: number; // cases catégories (Bingo Défi)
+  categoryCells: number; // cases catégories (Bingo musical Défi)
   rows?: number; // lignes si non carré (Loto traditionnel : 3 lignes × 9 colonnes)
   timer: number; // secondes par extrait
   desc: string;
@@ -192,7 +192,7 @@ export function missingOne(cells: BingoCell[], size: number, gameType?: string):
   return nearLine ? 'ligne' : null;
 }
 
-// ── Catégories du Bingo Défi ──
+// ── Catégories du Bingo musical Défi ──
 // Honnêteté des données : les packs actuels n'ont ni décennie, ni genre,
 // ni métadonnées film/duo. On ne fabrique donc aucune catégorie invérifiable.
 // Les seules catégories proposées sont déductibles de façon certaine du

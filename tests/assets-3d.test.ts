@@ -2,16 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import fs from 'fs';
 import path from 'path';
 import { SHOP_COSMETICS } from '../src/lib/shop';
-import { categoryImage, FRAME_IMAGES, GAME_IMAGES, ICON_IMAGES, NEW_AVATAR_IMAGES, STAMP_IMAGES, VICTORY_IMAGES } from '../src/lib/assets3d';
+import { categoryImage, FRAME_IMAGES, GAME_IMAGES, gameImageForEvent, ICON_IMAGES, NEW_AVATAR_IMAGES, STAMP_IMAGES, VICTORY_IMAGES } from '../src/lib/assets3d';
+import type { AppEvent, EventTheme } from '../src/lib/events';
 
 const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('232 images optimisées présentes (dont Anniversaire et médaillons badges), poids mobile raisonnable', () => {
+  test('238 images optimisées présentes (dont tuiles Loto événements et médaillons badges), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(232);
+    expect(files).toHaveLength(238);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
     expect(total).toBeLessThan(12_500_000);
     for (const f of files) {
@@ -34,7 +35,7 @@ describe('images 3D Piza-House', () => {
     ]) {
       expect(files).toContain(file);
     }
-    expect(byPrefix('game-')).toBe(36);
+    expect(byPrefix('game-')).toBe(42);
     expect(byPrefix('logo-')).toBe(14);
     expect(byPrefix('icon-')).toBe(20);
     expect(byPrefix('bg-')).toBe(25);
@@ -177,6 +178,24 @@ describe('tuiles de jeux 3D accueil', () => {
       expect(tile).toBeLessThan(200);
     }
   });
+  test('tuile Loto traditionnel : variante par événement, classique conservée', () => {
+    const event = (theme: EventTheme, themeOn = true): AppEvent => ({
+      id: theme, name: theme, theme, startsAt: null, endsAt: null, manual: 'on', priority: 1,
+      toggles: { theme: themeOn, animation: true, shop: true, categories: true },
+      collectionSlug: theme, categorySlug: theme, createdAt: 1, updatedAt: 1,
+    });
+    const variants = (['noel', 'saint-valentin', 'paques', 'halloween', 'ete', 'anniversaire'] as EventTheme[])
+      .map((theme) => gameImageForEvent('loto_traditionnel', event(theme)));
+    expect(variants.every(Boolean)).toBe(true);
+    expect(new Set(variants).size).toBe(6);
+    expect(variants).not.toContain(GAME_IMAGES.loto_traditionnel);
+    expect(gameImageForEvent('loto_traditionnel', null)).toBe(GAME_IMAGES.loto_traditionnel);
+    expect(gameImageForEvent('loto_traditionnel', event('noel', false))).toBe(GAME_IMAGES.loto_traditionnel);
+    const panel = read('src/components/AdminEventsPanel.tsx');
+    expect(panel).toContain("'loto_traditionnel'");
+    expect(panel).toContain('gameImageForEvent(gameType, previewEvent)');
+  });
+
 });
 
 

@@ -25,9 +25,9 @@ export const FUNNY_EMOJIS = ['🤣','😭','🎯','🔥','💀','🤯','👻','�
 
 export const GAMES: Record<GameType, GameDefinition> = {
   blindtest: { id: 'blindtest', name: 'Blind Test', emoji: '🎤', hostPlays: true, timer: 15 },
-  bingo_classique: { id: 'bingo_classique', name: 'Bingo Classique', emoji: '🎱', hostPlays: true, timer: 30, tag: '🎱 BINGO 4×4' },
-  bingo_express: { id: 'bingo_express', name: 'Bingo Express', emoji: '⚡', hostPlays: true, timer: 30, tag: '🎱 BINGO 3×3' },
-  bingo_defi: { id: 'bingo_defi', name: 'Bingo Défi', emoji: '🎭', hostPlays: true, timer: 30, tag: '🎱 BINGO DÉFI' },
+  bingo_classique: { id: 'bingo_classique', name: 'Bingo musical Classique', emoji: '🎱', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL 4×4' },
+  bingo_express: { id: 'bingo_express', name: 'Bingo musical Express', emoji: '⚡', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL 3×3' },
+  bingo_defi: { id: 'bingo_defi', name: 'Bingo musical Défi', emoji: '🎭', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL DÉFI' },
   bingo_original: { id: 'bingo_original', name: 'Bingo Original', emoji: '⭐', hostPlays: true, timer: 10, tag: '🎱 BINGO 5×5' },
   loto_traditionnel: { id: 'loto_traditionnel', name: 'Loto traditionnel', emoji: '🎱', hostPlays: true, timer: 10, tag: '🎱 LOTO 1-90' },
   // Anciens modes remplacés/supprimés : définitions conservées pour

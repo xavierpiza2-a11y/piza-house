@@ -99,9 +99,11 @@ describe('moteur événements — résolution', () => {
     expect(home.match(/activeEvent=\{activeEvent\}/g)?.length).toBe(6);
     const entry = read('src/components/screens/GameEntryScreen.tsx');
     expect(entry).toContain('gameImageForEvent(gameType, activeEvent)');
-    expect(entry).toContain('game-entry-hero-original');
-    expect(css).toContain('.game-entry-hero-original');
+    expect(entry).toContain('<div className="game-entry-hero">');
+    expect(entry).not.toContain('game-entry-hero-original');
+    expect(css).toContain('.game-entry-hero {');
     expect(css).toContain('width: min(210px, 56vw)');
+    expect(css).toContain('aspect-ratio: 1 / 1');
     expect(read('src/components/PersistentTv.tsx')).toContain('logoImageForEvent(activeEvent)');
     expect(read('src/components/screens/TvScreen.tsx')).not.toContain('Édition Noël');
     expect(read('src/components/PersistentTv.tsx')).not.toContain('Édition Noël');

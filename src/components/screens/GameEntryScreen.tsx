@@ -164,7 +164,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
         <h2>{game.emoji} {game.name}</h2>
       </div>
 
-      <div className={`game-entry-hero${(entryGame === 'bingo_original' || entryGame === 'loto_traditionnel') ? ' game-entry-hero-original' : ''}`}>
+      <div className="game-entry-hero">
         <GameEntryArt gameType={entryGame} label={game.name} activeEvent={activeEvent} />
       </div>
 
