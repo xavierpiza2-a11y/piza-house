@@ -7,7 +7,7 @@ import { InviteQr } from '../InviteQr';
 import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
-import { originalDrawIntervalSec } from '../../lib/bingo';
+import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
 
 interface HostLobbyScreenProps {
@@ -19,6 +19,7 @@ interface HostLobbyScreenProps {
   onToggleJokers?: (enabled: boolean) => Promise<boolean>;
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
+  onSetLotoCards?: (count: number) => Promise<void>;
 }
 
 export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
@@ -30,9 +31,11 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onToggleJokers,
   onToggleHostPlays,
   onSetOriginalSpeed,
+  onSetLotoCards,
 }) => {
   const [togglingJokers, setTogglingJokers] = useState(false);
   const [togglingHostPlays, setTogglingHostPlays] = useState(false);
+  const [settingLotoCards, setSettingLotoCards] = useState(false);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const jokersEnabled = (room as any).jokersEnabled !== false;
   const g = GAMES[room.gameType] || GAMES.blindtest;
@@ -163,6 +166,33 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
 
           {isNumberGameType(room.gameType) && onSetOriginalSpeed && (
             <OriginalSpeedSlider seconds={originalDrawIntervalSec(room)} onChange={onSetOriginalSpeed} />
+          )}
+
+          {room.gameType === 'loto_traditionnel' && (
+            <div className="jokers-setting host-setting-card loto-cards-setting">
+              <div className="jokers-setting-text">
+                <div className="jokers-setting-title">🎱 Cartons par joueur</div>
+                <div className="jokers-setting-sub">Choisi avant le départ, 2 cartons par vue sur téléphone.</div>
+                <div className="loto-cards-choice" role="group" aria-label="Nombre de cartons par joueur">
+                  {[1, 2, 3, 4].map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      className={`loto-cards-btn ${lotoCardsPerPlayer(room) === count ? 'on' : ''}`}
+                      aria-pressed={lotoCardsPerPlayer(room) === count}
+                      disabled={settingLotoCards || !onSetLotoCards}
+                      onClick={async () => {
+                        if (!onSetLotoCards || settingLotoCards) return;
+                        setSettingLotoCards(true);
+                        try { await onSetLotoCards(count); } finally { setSettingLotoCards(false); }
+                      }}
+                    >
+                      {count} carton{count > 1 ? 's' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
           </div>
 

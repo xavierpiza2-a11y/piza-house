@@ -83,7 +83,8 @@ describe('images 3D Piza-House', () => {
   test('gros tampon plein case, AU-DESSUS des écritures, écriture devinable dessous', () => {
     const bingo = read('src/components/screens/BingoGameScreen.tsx');
     const css = read('src/index.css');
-    expect(bingo).toContain('<StampArt stampId={myStampId} />');
+    expect(bingo).toContain('<StampArt stampId={stampId} />');
+    expect(bingo).toContain('stampId={myStampId}');
     expect(css).toContain('.bingo-cell .bingo-stamp');
     expect(css).toContain('inset: 0');
     expect(css).toContain('stampSlam');

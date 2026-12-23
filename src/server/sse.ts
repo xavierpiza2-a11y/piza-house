@@ -56,9 +56,13 @@ export function broadcastToRoom(roomCode: string, event: string, data: unknown):
   const clients = roomClients.get(normalized);
   if (!clients || clients.size === 0) return;
 
+  // Assainissement + sérialisation une seule fois pour tous les
+  // clients de la salle, pas une fois par téléphone connecté.
+  const safe = event.startsWith('room:') ? sanitizeRoom(data) : data;
+  const payload = `event: ${event}\ndata: ${JSON.stringify(safe)}\n\n`;
   for (const client of clients) {
     try {
-      sendSseMessage(client.res, event, data);
+      client.res.write(payload);
     } catch (err) {
       console.warn(`[SSE] Failed to send message to client ${client.id} in room ${normalized}:`, err);
     }

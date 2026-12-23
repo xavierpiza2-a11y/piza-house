@@ -151,6 +151,7 @@ import {
   roomProgress,
   roundDeadline,
   setOriginalAutoPaused,
+  setLotoCardsPerPlayer,
   setOriginalDrawIntervalSec,
   shieldProtectedRound,
   shiftTimeBonuses,
@@ -1674,6 +1675,10 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // dans le salon ou pendant la partie (jamais acceptée à la création).
     if (isNumberGameType(room.gameType)) room.originalDrawIntervalSec = 10;
     else delete room.originalDrawIntervalSec;
+    // Loto multi-cartons : défaut 1 à la création, l'hôte choisit ensuite
+    // dans le salon (jamais accepté tel quel du client).
+    if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
+    else delete room.lotoCardsPerPlayer;
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
@@ -1951,6 +1956,11 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         return res.status(400).json({ error: 'Vitesse des numéros : entre 5 et 20 secondes.' });
       }
     }
+    if ('lotoCardsPerPlayer' in body && body.lotoCardsPerPlayer !== existing.lotoCardsPerPlayer) {
+      if (!setLotoCardsPerPlayer({ ...existing }, body.lotoCardsPerPlayer)) {
+        return res.status(400).json({ error: 'Cartons par joueur : 1 à 4, modifiable uniquement dans le salon du Loto.' });
+      }
+    }
     // Joker temps en cours : quitter la manche est différé (voir
     // scheduleDeferredTransition), le reste de la mise à jour passe.
     if (existing.phase === 'music') {
@@ -1991,6 +2001,12 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // (salon, partie, pause, arrêt d'étape), effet immédiat.
       if ('originalDrawIntervalSec' in body) {
         setOriginalDrawIntervalSec(room, body.originalDrawIntervalSec);
+      }
+      // Loto multi-cartons : choix hôte dans le salon, verrouillé ensuite.
+      // Une valeur identique renvoyée par un ancien client (PUT salle
+      // entière) est ignorée : elle ne doit pas bloquer tirage/arrêt.
+      if ('lotoCardsPerPlayer' in body && body.lotoCardsPerPlayer !== room.lotoCardsPerPlayer) {
+        setLotoCardsPerPlayer(room, body.lotoCardsPerPlayer);
       }
       if (Number.isInteger(body.currentQ)) {
         room.currentQ = Math.min(Math.max(0, body.currentQ), Math.max(0, room.questions.length - 1));

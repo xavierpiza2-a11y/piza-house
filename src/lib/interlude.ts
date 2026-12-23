@@ -3,7 +3,7 @@
 // suivante n'entre dans le contexte (aucun indice).
 import { GameType, isBingoType, isNumberGameType, Room } from '../types';
 import { isArcadeType } from './arcade';
-import { missingOne } from './bingo';
+import { missingOneCards, playerBingoCards } from './bingo';
 
 // Blind Test, ancien Quiz hérité et les bingos musicaux ont des
 // commentaires entre manches. Bingo Original : numéros en défilement
@@ -107,8 +107,7 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
   const suspenseList = isBingo && room.bingo
     ? players
         .map((p) => {
-          const grid = room.bingo!.grids[p.id];
-          const near = grid ? missingOne(grid, room.bingo!.size, room.gameType) : null;
+          const near = missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType);
           return near ? `${p.name} (plus qu'une case pour ${near === 'carton' ? 'le CARTON PLEIN' : 'une ligne'})` : null;
         })
         .filter(Boolean) as string[]

@@ -5,7 +5,7 @@ import { BADGE_BY_ID } from '../../lib/progression';
 import { BadgeMedallion } from '../BadgeMedallion';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
-import { missingOne, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
+import { bestBingoCard, lotoCardsPerPlayer, missingOneCards, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
 import { GameRules } from '../GameRules';
 import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
@@ -121,7 +121,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   const suspense =
     isBingo && room.bingo && (isOriginal ? !stageStop : phase === 'music')
       ? players
-          .map((p) => ({ p, near: room.bingo!.grids[p.id] ? missingOne(room.bingo!.grids[p.id], room.bingo!.size, room.gameType) : null }))
+          .map((p) => ({ p, near: missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType) }))
           .filter((x) => x.near)
       : [];
   const announceRound = phase === 'interlude' ? statusRound : room.currentQ;
@@ -130,14 +130,14 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   /** État public d'un joueur pour la manche : a joué ou non, résultat seulement après révélation. */
   const playerStatus = (p: Player): { played: boolean; result: 'correct' | 'wrong' | null; gain: number; label: string } => {
     if (isOriginal) {
-      const grid = room.bingo?.grids?.[p.id] || [];
-      const stamped = grid.filter((c) => c.stamped).length;
+      const cards = playerBingoCards(room.bingo, p.id);
+      const best = bestBingoCard(cards, room.gameType, room.bingo?.size || 9);
       const winner = stageWinnerIds.has(p.id);
       return {
-        played: stamped > 0,
+        played: best.stamped > 0,
         result: winner ? 'correct' : null,
         gain: 0,
-        label: winner ? '⭐ étape !' : grid.length ? `🎱 ${stamped}/${grid.filter((c) => c.kind !== 'empty' && c.kind !== 'free').length}` : '',
+        label: winner ? '⭐ étape !' : cards.length ? `🎱 ${isLoto && cards.length > 1 ? `carton ${best.index + 1} · ` : ''}${best.stamped}/${best.total}` : '',
       };
     }
     if (phase !== 'music' && phase !== 'reveal' && phase !== 'interlude') {
@@ -333,6 +333,9 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                   <div className="tvs-lobby-settings">
                     <span className="tvs-pill">{room.jokersEnabled === false ? '🚫 Jokers désactivés' : '🃏 Jokers autorisés'}</span>
                     {room.categoryName && <span className="tvs-pill">🗂️ {room.categoryName}</span>}
+                    {isLoto && (
+                      <span className="tvs-pill">🎱 {lotoCardsPerPlayer(room)} carton{lotoCardsPerPlayer(room) > 1 ? 's' : ''} par joueur</span>
+                    )}
                     {isOriginal ? (
                       <span className="tvs-pill">⏱️ Numéros toutes les {originalDrawIntervalSec(room)} s</span>
                     ) : totalRounds > 0 ? (

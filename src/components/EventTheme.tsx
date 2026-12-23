@@ -50,18 +50,18 @@ export function applyEventDocumentTheme(event: AppEvent | null, assetVersion: st
   if (splashTheme) splashTheme(themed && event ? event.theme : '');
 }
 
-export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boolean; onExitPreview?: () => void }> = ({ event, preview = false, onExitPreview }) => {
+export const EventThemeLayer: React.FC<{ event: AppEvent | null; preview?: boolean; reducedParticles?: boolean; particlesOff?: boolean; onExitPreview?: () => void }> = ({ event, preview = false, reducedParticles = false, particlesOff = false, onExitPreview }) => {
   const themed = !!event && event.toggles.theme;
-  const animated = themed && event.toggles.animation;
+  const animated = themed && event.toggles.animation && !particlesOff;
   const flakes = useMemo(
-    () => Array.from({ length: 42 }, (_, i) => ({
+    () => Array.from({ length: reducedParticles ? 14 : 42 }, (_, i) => ({
       left: (i * 37.7) % 100,
       size: 3 + ((i * 13) % 6),
       delay: -((i * 1.37) % 14),
       duration: 9 + ((i * 7) % 9),
       opacity: 0.35 + ((i * 11) % 50) / 100,
     })),
-    []
+    [reducedParticles]
   );
   useEffect(() => {
     document.body.classList.toggle('event-themed', themed);

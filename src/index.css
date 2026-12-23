@@ -2834,10 +2834,12 @@ textarea.inp {
   margin-top: 6px;
 }
 .bingo-countdown-fill {
-  height: 100%;
+  width: 100%; height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #2abfbf, #ffd700, #ec4899);
-  transition: width .2s linear;
+  transform-origin: left center;
+  transition: transform .2s linear;
+  will-change: transform;
 }
 .bingo-countdown-hint {
   font-size: 12px;
@@ -5458,3 +5460,103 @@ textarea.inp {
 }
 .loto-grid .bingo-stamp-img { border-radius: 8px; }
 .tv-loto .tv-title, .tv-loto .recent-ball { font-family: 'Fredoka', 'Nunito', sans-serif; }
+
+/* Loto multi-cartons : choix salon + 2 cartons par vue téléphone */
+.loto-cards-choice{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.loto-cards-btn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);color:#fff;border-radius:999px;padding:7px 10px;font-weight:900;font-size:12px;cursor:pointer}
+.loto-cards-btn.on{background:linear-gradient(135deg,#f59e0b,#ec4899);border-color:#fde68a;box-shadow:0 4px 14px rgba(236,72,153,.45)}
+.loto-cards-btn:disabled{opacity:.55}
+.host-settings-grid .loto-cards-setting{grid-column:1/-1}
+.loto-card-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.loto-card-tab{position:relative;border:1px solid rgba(255,215,0,.45);background:rgba(15,23,42,.72);color:#fff;border-radius:999px;padding:6px 11px;font-weight:900;font-size:12px;cursor:pointer}
+.loto-card-tab.on{background:linear-gradient(135deg,#7c3aed,#ec4899);border-color:#fde68a}
+.loto-card-tab.has-alert{box-shadow:0 0 0 2px rgba(248,113,113,.65),0 0 16px rgba(248,113,113,.55)}
+.loto-card-alert{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;line-height:1}
+.loto-card-view-label{font-size:11px;font-weight:800;color:rgba(255,255,255,.72)}
+.loto-cards-view{display:flex;flex-direction:column;gap:7px;min-height:0;flex:1 1 auto;touch-action:pan-y}
+.loto-single-view{display:contents}
+.loto-card-wrap{display:flex;flex-direction:column;gap:3px;min-height:0}
+.loto-cards-view .loto-card-wrap{flex:1 1 0}
+.loto-card-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:900;color:#fde68a;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.loto-card-title-alert{color:#fecaca}
+.loto-cards-view .bingo-grid.loto-grid{flex:1 1 auto;min-height:0;aspect-ratio:auto;padding:6px;gap:3px;border-radius:15px}
+.loto-cards-view .loto-grid .bingo-cell{border-radius:7px}
+.loto-cards-view .loto-grid .bingo-cell.number .bingo-cell-label{font-size:clamp(14px,4.3vw,21px)}
+
+/* Loto multi-cartons v2 (23 déc. 2026) : cartons plus grands.
+   2 par vue = toute la hauteur restante, chrome resserré ;
+   1 seul sur la vue = taille normale (ratio carton, pas étiré). */
+.loto-fit .g-stage.bingo-stage{padding-left:4px;padding-right:4px}
+.loto-fit .bingo-stage-inner{gap:4px}
+.loto-card-tabs{gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:1px}
+.loto-card-tabs::-webkit-scrollbar{display:none}
+.loto-card-tab{padding:5px 10px;font-size:12px;flex-shrink:0}
+.loto-card-view-label{flex-shrink:0}
+.loto-cards-view{gap:5px}
+.loto-card-wrap{gap:2px}
+.loto-card-title{font-size:11.5px;line-height:1.15}
+.loto-cards-view .bingo-grid.loto-grid{padding:5px;gap:3px;border-radius:16px}
+.loto-cards-view .loto-grid .bingo-cell{border-radius:8px;padding:0}
+.loto-cards-view .loto-grid .bingo-cell.number .bingo-cell-label{font-size:clamp(16px,4.9vw,25px)}
+.loto-single-view{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;justify-content:center;touch-action:pan-y}
+.loto-single-view .loto-card-wrap{width:100%}
+.loto-single-view .bingo-grid.loto-grid{flex:0 1 auto;width:100%;aspect-ratio:9/3.35;padding:8px;gap:4px}
+.loto-single-view .loto-grid .bingo-cell.number .bingo-cell-label{font-size:clamp(18px,5.4vw,27px)}
+
+
+/* Loto multi-cartons v3 (23 déc. 2026) — fluidité téléphone.
+   Retour Xavier : 1 carton fluide, 2 à 4 saccadés. À 2 cartons par
+   vue, 54 cases + tampons image + particules + flou de barre +
+   pulsation permanente en box-shadow forçaient des repeints coûteux.
+   En multi-cartons uniquement : fonds pleins, aucune ombre portée
+   par case, aucun filtre sur les tampons, aucune particule (coupée
+   côté App), aucun backdrop-filter, confinement de peinture par
+   carton. Le carton unique garde l'aspect 3D complet. */
+.loto-multi-shell .game-session-bar{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(8,8,24,.88)}
+.loto-multi .bingo-grid.loto-grid{
+  background:rgba(30,27,75,.88);
+  box-shadow:none;
+  contain:layout paint style;
+}
+.loto-multi .loto-card-wrap{contain:layout paint style}
+.loto-multi .loto-grid .bingo-cell{
+  background:#fff7d6;
+  box-shadow:none;
+  transition:none;
+}
+.loto-multi .loto-grid .bingo-cell.empty{
+  background:rgba(255,255,255,.08);
+  box-shadow:none;
+}
+.loto-multi .loto-grid .bingo-stamp-img{filter:none}
+.loto-multi .loto-card-tab.has-alert{box-shadow:none}
+.loto-multi .loto-card-title{text-shadow:none}
+.loto-multi .bingo-countdown{box-shadow:none}
+.loto-multi .bingo-countdown.urgent{animation:none}
+.loto-multi .recent-ball{box-shadow:none;transition:none}
+.loto-multi .joker-pill{box-shadow:none;transition:none}
+.loto-multi .joker-pill.pulse{animation:none}
+.loto-multi .bingo-cell:active:not(:disabled){transform:none}
+
+/* Numéro sorti : pulsation brève (~2 s, transform/opacity seulement,
+   composée par le GPU) puis marque discrète. Plus d'entourage
+   permanent animé en box-shadow. */
+.loto-grid .bingo-cell.current-hit{outline:none;animation:none}
+.loto-grid .bingo-cell.current-hit::after{
+  content:"";position:absolute;inset:1px;z-index:4;pointer-events:none;
+  border:3px solid #ef4444;border-radius:7px;
+  animation:loto-current-pulse .65s ease-in-out 3 alternate;
+  will-change:transform,opacity;
+}
+@keyframes loto-current-pulse{
+  from{opacity:.45;transform:scale(.96)}
+  to{opacity:1;transform:scale(1)}
+}
+.loto-grid .bingo-cell.drawn-hit{border-color:rgba(239,68,68,.55)}
+.loto-grid .bingo-cell.drawn-hit::before{
+  content:"";position:absolute;top:3px;right:3px;z-index:4;pointer-events:none;
+  width:7px;height:7px;border-radius:999px;background:#ef4444;opacity:.75;
+}
+@media (prefers-reduced-motion:reduce){
+  .loto-grid .bingo-cell.current-hit::after{animation:none;opacity:.9;transform:none}
+}

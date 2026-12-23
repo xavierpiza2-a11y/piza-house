@@ -34,7 +34,7 @@ describe('arrêt et sortie de partie', () => {
     expect(app).toContain('(isGameLaunched || isPlayerLobby)');
     expect(app).toContain("['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase)");
     expect(app).toContain("['music', 'round', 'reveal', 'interlude'].includes(room.phase)");
-    expect(app).toContain('<div className="game-shell">');
+    expect(app).toContain('className={`game-shell ${isLotoMultiLaunched');
     expect(app).toContain('<GameSessionBar');
     expect(app).not.toContain('<RoomCodeBadge roomCode={roomCode} />\n\n      <BottomNav');
   });

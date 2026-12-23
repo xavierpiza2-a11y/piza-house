@@ -18,6 +18,7 @@ import {
   setOriginalAutoPaused,
   setOriginalVoiceEnabled,
   setOriginalDrawIntervalSec,
+  setLotoCardsPerPlayer,
   rematchRoom,
   awardRoomRewards,
   setFavoriteBadges,
@@ -829,7 +830,9 @@ export const App: React.FC = () => {
   // récompenses calculées comme une fin anticipée existante.
   const handleHostEnd = async () => {
     if (!roomCode) return;
-    await dbSet(`rooms/${roomCode}/phase`, 'scores');
+    const saved = await dbSet(`rooms/${roomCode}/phase`, 'scores');
+    if (saved) setRoom(saved);
+    else alert("L'arrêt n'a pas été accepté par le serveur, réessaie dans un instant.");
   };
 
   const handleStopGame = async () => {
@@ -879,6 +882,12 @@ export const App: React.FC = () => {
   const handleSetOriginalSpeed = async (seconds: number) => {
     if (!room || !roomCode || !isNumberGameType(room.gameType)) return;
     await setOriginalDrawIntervalSec(roomCode, seconds);
+  };
+
+  // Loto multi-cartons : choix hôte dans le salon (1 à 4 par joueur)
+  const handleSetLotoCards = async (count: number) => {
+    if (!room || !roomCode || room.gameType !== 'loto_traditionnel' || room.phase !== 'lobby') return;
+    await setLotoCardsPerPlayer(roomCode, count);
   };
 
   const handleNextRound = async () => {
@@ -1099,6 +1108,7 @@ export const App: React.FC = () => {
               onToggleJokers={handleToggleJokers}
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
+              onSetLotoCards={handleSetLotoCards}
             />
           );
         }
@@ -1334,6 +1344,7 @@ export const App: React.FC = () => {
 
   // Background selection: Menu screens vs. Specific in-game launched
   const isGameLaunched = screen === 'game' && !!room && ['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase);
+  const isLotoMultiLaunched = isGameLaunched && room?.gameType === 'loto_traditionnel' && (room.lotoCardsPerPlayer || room.bingo?.cardsPerPlayer || 1) > 1;
   const isPlayerLobby = screen === 'game' && !!room && room.phase === 'lobby' && !isMJ;
   const showGameSessionBar = !tvMode && screen === 'game' && !!room && !!roomCode && (isGameLaunched || isPlayerLobby);
   const canActInGameSession = !!room && (['music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
@@ -1358,14 +1369,14 @@ export const App: React.FC = () => {
         }}
       />
 
-      <EventThemeLayer event={activeEvent} preview={eventPreview} onExitPreview={() => {
+      <EventThemeLayer event={activeEvent} preview={eventPreview} reducedParticles={isGameLaunched} particlesOff={isLotoMultiLaunched} onExitPreview={() => {
         lsDel(EVENT_PREVIEW_KEY);
         window.dispatchEvent(new CustomEvent(EVENT_REFRESH_EVENT));
       }} />
       <Confetti trigger={confettiTrigger} />
 
       {showGameSessionBar ? (
-        <div className="game-shell">
+        <div className={`game-shell ${isLotoMultiLaunched ? 'loto-multi-shell' : ''}`}>
           <GameSessionBar
             roomCode={roomCode!}
             isHost={isMJ}

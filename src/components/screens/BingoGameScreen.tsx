@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { Player, Room, UserProfile, isNumberGameType } from '../../types';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BingoCell, Player, Room, UserProfile, isNumberGameType } from '../../types';
 import { GAMES, getAnswerTime, ts } from '../../lib/constants';
-import { BINGO_ORIGINAL_FORMAT, bingoChallengeForRound, missingOne, numberGameMax, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
+import { BINGO_ORIGINAL_FORMAT, bestBingoCard, bingoChallengeForRound, missingOneCards, numberGameMax, originalDrawIntervalSec, originalStageLabel, playerBingoCards, recentDrawnNumbers } from '../../lib/bingo';
 import { awardBingoChallenge, sendBingoTap } from '../../lib/api';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import { AvatarDisplay } from '../AvatarDisplay';
@@ -32,6 +32,117 @@ const ANNOUNCE_LABEL: Record<string, string> = {
   challenge: '🎭 Défi flash réussi !',
 };
 
+function computeTimeLeft(room: Room, maxTime: number, now: number): number {
+  if (room.phase !== 'music' || !room.musicStartedAt) return maxTime;
+  const frozenAt = room.pausedAt
+    || (isNumberGameType(room.gameType) && room.bingo?.autoPaused
+      ? room.bingo.autoPausedAt
+      : null);
+  const at = frozenAt || now;
+  return Math.min(maxTime, Math.max(0, maxTime - (at - effectiveMusicStartedAt(room, at)) / 1000));
+}
+
+// Compteur isolé : son tic de 200 ms ne re-rend que lui, pas les
+// cartons, les scores ni les suspense de tout l'écran de jeu.
+const BingoCountdown: React.FC<{
+  room: Room;
+  maxTime: number;
+  isOriginal: boolean;
+  autoPaused: boolean;
+  audioPending: boolean;
+  bonusLeft: number;
+}> = ({ room, maxTime, isOriginal, autoPaused, audioPending, bonusLeft }) => {
+  const [, setTick] = useState(0);
+  const frozen = !!room.pausedAt || autoPaused;
+  useEffect(() => {
+    if (room.phase !== 'music' || frozen) return;
+    const interval = setInterval(() => setTick((t) => t + 1), 200);
+    return () => clearInterval(interval);
+  }, [room.phase, room.musicStartedAt, room.currentQ, frozen]);
+  const timeLeft = computeTimeLeft(room, maxTime, ts());
+  const expired = timeLeft <= 0 && bonusLeft <= 0;
+  const urgent = timeLeft <= 3 && timeLeft > 0 && !frozen;
+  return (
+    <div
+      className={`bingo-countdown ${isOriginal ? 'compact' : ''} ${urgent ? 'urgent' : ''} ${expired ? 'expired' : ''}`}
+      role="timer"
+      aria-label={isOriginal ? `Prochain numéro dans ${Math.ceil(timeLeft)} secondes` : expired ? 'Temps écoulé' : `Temps restant pour répondre : ${Math.ceil(timeLeft)} secondes`}
+    >
+      <div className="bingo-countdown-label">
+        {room.pausedAt || autoPaused
+          ? '⏸️ En pause'
+          : isOriginal
+            ? expired ? '🎱 Nouveau numéro…' : '🎱 Prochain numéro dans'
+            : audioPending
+              ? '🎵 La musique démarre…'
+              : bonusLeft > 0 && timeLeft <= 0
+                ? `⏱️ Temps bonus : encore ${Math.ceil(bonusLeft)} s pour toi`
+                : expired
+                  ? '⏱️ Temps écoulé'
+                  : '🎵 Temps pour répondre'}
+      </div>
+      <div className="bingo-countdown-num">
+        {Math.ceil(timeLeft)}
+        <span className="bingo-countdown-unit">s</span>
+      </div>
+      <div className="bingo-countdown-bar" aria-hidden="true">
+        <div
+          className="bingo-countdown-fill"
+          style={{ transform: `scaleX(${Math.max(0, Math.min(1, timeLeft / maxTime))})` }}
+        />
+      </div>
+    </div>
+  );
+};
+
+
+// Case mémoïsée : en Loto multi-cartons, 54 cases sont visibles. Une
+// diffusion SSE qui ne change qu'un score ou un tampon ne doit pas
+// re-rendre/repeindre toutes les cases. Les props sont primitives et
+// le callback de tap est stable (voir tapRef plus bas).
+const BingoCellButton = memo(function BingoCellButton({
+  cell, className, disabled, showStamp, wrongStamp, stampId, ariaLabel, onTap,
+}: {
+  cell: BingoCell;
+  className: string;
+  disabled: boolean;
+  showStamp: boolean;
+  wrongStamp: boolean;
+  stampId?: string | null;
+  ariaLabel: string;
+  onTap: (cellId: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={className}
+      disabled={disabled}
+      onClick={() => onTap(cell.id)}
+      aria-label={ariaLabel}
+    >
+      <span className="bingo-cell-label">{cell.label}</span>
+      {cell.sublabel && <span className="bingo-cell-sub">{cell.sublabel}</span>}
+      {showStamp && (
+        <span className={`bingo-stamp ${wrongStamp ? 'wrong-stamp' : ''}`} aria-hidden="true">
+          <StampArt stampId={stampId} />
+        </span>
+      )}
+    </button>
+  );
+}, (prev, next) => (
+  prev.cell.id === next.cell.id
+  && prev.cell.kind === next.cell.kind
+  && prev.cell.label === next.cell.label
+  && prev.cell.sublabel === next.cell.sublabel
+  && prev.className === next.className
+  && prev.disabled === next.disabled
+  && prev.showStamp === next.showStamp
+  && prev.wrongStamp === next.wrongStamp
+  && prev.stampId === next.stampId
+  && prev.ariaLabel === next.ariaLabel
+  && prev.onTap === next.onTap
+));
+
 export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   room,
   roomCode,
@@ -52,10 +163,14 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const [speedPreview, setSpeedPreview] = useState<number | null>(null);
   const intervalSec = isHost && speedPreview != null ? speedPreview : serverIntervalSec;
   const maxTime = isNumberGameType(room.gameType) ? intervalSec : getAnswerTime(room.gameType);
-  const [timeLeft, setTimeLeft] = useState(maxTime);
+  const [, setClockTick] = useState(0);
+  const [localStamped, setLocalStamped] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [shakeCell, setShakeCell] = useState<string | null>(null);
   const [showDrawn, setShowDrawn] = useState(false);
+  const [lotoCardPage, setLotoCardPage] = useState(0);
+  const lotoTouchX = useRef<number | null>(null);
+  const [freshCurrentKey, setFreshCurrentKey] = useState<string | null>(null);
   // Case gardée localement : le serveur masque les tentatives avant révélation.
   const [localAttempt, setLocalAttempt] = useState<{ round: number; cellId: string | null } | null>(null);
 
@@ -63,28 +178,26 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
     if (speedPreview != null && speedPreview === serverIntervalSec) setSpeedPreview(null);
   }, [speedPreview, serverIntervalSec]);
 
+  const timeLeft = computeTimeLeft(room, maxTime, ts());
+  // Le parent ne se réveille qu'aux échéances utiles (fin du délai de
+  // grâce audio, compteur à zéro) ; l'affichage du compteur vit dans
+  // BingoCountdown. Avant : re-rendu complet de l'écran 5 fois/s.
   useEffect(() => {
-    if (room.phase !== 'music' || !room.musicStartedAt) return;
-    // Pause (hôte déconnecté ou défilement mis en pause par l'hôte) :
-    // compteur figé au moment de la pause
-    const frozenAt = room.pausedAt
-      || (isNumberGameType(room.gameType) && room.bingo?.autoPaused
-        ? room.bingo.autoPausedAt
-        : null);
-    if (frozenAt) {
-      setTimeLeft(Math.max(0, maxTime - (frozenAt - room.musicStartedAt) / 1000));
-      return;
-    }
-    const tick = () =>
-      setTimeLeft(Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000)));
-    tick();
-    const interval = setInterval(tick, 200);
-    return () => clearInterval(interval);
-  }, [room, room.phase, room.musicStartedAt, room.audioStartedRound, room.pausedAt, room.bingo?.autoPaused, room.bingo?.autoPausedAt, maxTime]);
+    if (room.phase !== 'music' || !room.musicStartedAt || room.pausedAt) return;
+    if (isNumberGameType(room.gameType) && room.bingo?.autoPaused) return;
+    const now = ts();
+    const wakes = [effectiveMusicStartedAt(room, now) + maxTime * 1000];
+    if (audioSyncPending(room, now)) wakes.push(room.musicStartedAt + 8000);
+    const timers = wakes
+      .filter((at) => at > now)
+      .map((at) => setTimeout(() => setClockTick((t) => t + 1), at - now + 20));
+    return () => timers.forEach(clearTimeout);
+  }, [room.phase, room.musicStartedAt, room.audioStartedRound, room.currentQ, room.pausedAt, room.bingo?.autoPaused, maxTime]);
 
   const bingo = room.bingo;
   const size = bingo?.size || 4;
-  const myGrid = bingo?.grids[player.id] || [];
+  const myCards = playerBingoCards(bingo, player.id);
+  const myGrid = myCards[0] || [];
   const attempts = bingo?.attempts[String(room.currentQ)] || {};
   const myAttempt = attempts[player.id];
   const myAttemptCellId = room.phase === 'reveal'
@@ -116,14 +229,44 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const currentNumber = bingo?.currentNumber;
   const drawnNumbers = bingo?.drawnNumbers || [];
   const recentNumbers = recentDrawnNumbers(drawnNumbers, 4);
+  const lotoCardCount = isLoto ? Math.max(1, myCards.length) : 1;
+  const lotoPageCount = Math.max(1, Math.ceil(lotoCardCount / 2));
+  const safeLotoPage = Math.min(lotoCardPage, lotoPageCount - 1);
+  const visibleLotoCards = isLoto ? myCards.slice(safeLotoPage * 2, safeLotoPage * 2 + 2) : myCards;
+  const drawnSet = useMemo(() => new Set(drawnNumbers), [drawnNumbers]);
+  const currentDrawKey = isLoto && currentNumber != null ? `${drawnNumbers.length}:${currentNumber}` : null;
+  // Le numéro qui vient de sortir pulse brièvement (~2 s), puis il ne
+  // reste qu'une marque discrète : pas d'entourage permanent coûteux
+  // ni d'aide trop insistante pendant tout l'intervalle.
+  useEffect(() => {
+    if (!currentDrawKey) { setFreshCurrentKey(null); return; }
+    setFreshCurrentKey(currentDrawKey);
+    const timer = setTimeout(() => setFreshCurrentKey((key) => (key === currentDrawKey ? null : key)), 2000);
+    return () => clearTimeout(timer);
+  }, [currentDrawKey]);
+  const freshCurrent = !!currentDrawKey && freshCurrentKey === currentDrawKey;
+  const cardAlertCount = (card: typeof myGrid) => card.filter((c) => c.kind === 'number' && !c.stamped && !localStamped.has(c.id) && drawnSet.has(Number(c.label))).length;
+  const myBestCard = bestBingoCard(myCards, room.gameType, size);
 
   // Suspense : joueurs à une case d'une ligne ou du carton plein
   // (hôte en musical, tout le monde en Original)
   const suspense = isHost || isOriginal
     ? players
-        .map((p) => ({ p, near: bingo?.grids[p.id] ? missingOne(bingo.grids[p.id], size, room.gameType) : null }))
+        .map((p) => ({ p, near: missingOneCards(playerBingoCards(bingo, p.id), size, room.gameType) }))
         .filter((x) => x.near)
     : [];
+
+
+  // Tampon optimiste confirmé par le serveur : on retire la copie
+  // locale pour ne pas la resservir sur une revanche (mêmes ids).
+  useEffect(() => {
+    if (!localStamped.size) return;
+    const confirmed = new Set(myCards.flat().filter((c) => c.stamped).map((c) => c.id));
+    if ([...localStamped].some((id) => confirmed.has(id))) {
+      setLocalStamped((prev) => new Set([...prev].filter((id) => !confirmed.has(id))));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.bingo?.cards, room.bingo?.grids]);
 
   const audioPendingEarly = !isOriginal && !isReveal && audioSyncPending(room, ts());
   const joker = useMyJoker({
@@ -151,9 +294,16 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
       // Original : clics libres et illimités sur tout numéro déjà sorti,
       // y compris en rattrapage et pendant la pause manuelle. Gelés
       // uniquement pendant un arrêt d'étape.
-      if (!cellId || stageStop) return;
+      if (!cellId || stageStop || localStamped.has(cellId)) return;
+      // Tampon optimiste : affiché dès le tap si le numéro est sorti,
+      // sans attendre l'aller-retour serveur + diffusion SSE. Le
+      // serveur reste juge : refus = tampon retiré + secousse.
+      const cell = myCards.flat().find((c) => c.id === cellId);
+      const optimistic = !!cell && cell.kind === 'number' && drawnSet.has(Number(cell.label));
+      if (optimistic) setLocalStamped((prev) => new Set(prev).add(cellId));
       const res = await sendBingoTap(roomCode, player.id, room.currentQ, cellId);
       if (!res.stamped) {
+        if (optimistic) setLocalStamped((prev) => { const next = new Set(prev); next.delete(cellId); return next; });
         setShakeCell(cellId);
         setTimeout(() => setShakeCell((c) => (c === cellId ? null : c)), 450);
       }
@@ -172,9 +322,12 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
     }
   };
 
+  const tapRef = useRef(tap);
+  tapRef.current = tap;
+  const stableTap = useCallback((cellId: string) => { void tapRef.current(cellId); }, []);
+
   const autoPaused = isOriginal && !!bingo?.autoPaused;
   const audioPending = audioPendingEarly;
-  const urgent = timeLeft <= 3 && timeLeft > 0 && !room.pausedAt && !autoPaused;
   const expired = effectiveExpired;
 
   const recentEl = (
@@ -196,39 +349,17 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             </div>
   );
   const countdownEl = !isReveal && !(isOriginal && stageStop) && (
-            <div
-              className={`bingo-countdown ${isOriginal ? 'compact' : ''} ${urgent ? 'urgent' : ''} ${expired ? 'expired' : ''}`}
-              role="timer"
-              aria-label={isOriginal ? `Prochain numéro dans ${Math.ceil(timeLeft)} secondes` : expired ? 'Temps écoulé' : `Temps restant pour répondre : ${Math.ceil(timeLeft)} secondes`}
-            >
-              <div className="bingo-countdown-label">
-                {room.pausedAt || autoPaused
-                  ? '⏸️ En pause'
-                  : isOriginal
-                    ? expired ? '🎱 Nouveau numéro…' : '🎱 Prochain numéro dans'
-                    : audioPending
-                      ? '🎵 La musique démarre…'
-                      : bonusActive && timeLeft <= 0
-                        ? `⏱️ Temps bonus : encore ${Math.ceil(joker.bonusLeft)} s pour toi`
-                        : expired
-                          ? '⏱️ Temps écoulé'
-                          : '🎵 Temps pour répondre'}
-              </div>
-              <div className="bingo-countdown-num">
-                {Math.ceil(timeLeft)}
-                <span className="bingo-countdown-unit">s</span>
-              </div>
-              <div className="bingo-countdown-bar" aria-hidden="true">
-                <div
-                  className="bingo-countdown-fill"
-                  style={{ width: `${Math.max(0, Math.min(100, (timeLeft / maxTime) * 100))}%` }}
-                />
-              </div>
-            </div>
+    <BingoCountdown
+      room={room}
+      maxTime={maxTime}
+      isOriginal={isOriginal}
+      autoPaused={autoPaused}
+      audioPending={audioPending}
+      bonusLeft={joker.bonusLeft}
+    />
   );
-
   return (
-    <div className={`game-screen active bingo-fit ${isOriginal ? 'original-fit' : 'musical-fit'} ${isLoto ? 'loto-fit' : ''}`}>
+    <div className={`game-screen active bingo-fit ${isOriginal ? 'original-fit' : 'musical-fit'} ${isLoto ? 'loto-fit' : ''} ${isLoto && lotoCardCount > 1 ? 'loto-multi' : ''}`}>
       <div className="g-topbar">
         <div style={{ width: 54, flexShrink: 0 }} aria-hidden="true" />
         <div className="g-label">
@@ -328,44 +459,91 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             </div>
           )}
 
-          {/* Grille du joueur */}
+          {/* Grille du joueur / cartons Loto : 2 cartons par vue */}
+          {isLoto && lotoCardCount > 1 && (
+            <div className="loto-card-tabs" role="tablist" aria-label="Tes cartons de loto">
+              {myCards.map((card, index) => {
+                const alerts = cardAlertCount(card);
+                const visible = index >= safeLotoPage * 2 && index < safeLotoPage * 2 + 2;
+                return (
+                  <button
+                    key={index}
+                    type="button"
+                    role="tab"
+                    aria-selected={visible}
+                    className={`loto-card-tab ${visible ? 'on' : ''} ${alerts ? 'has-alert' : ''}`}
+                    onClick={() => setLotoCardPage(Math.floor(index / 2))}
+                  >
+                    Carton {index + 1}
+                    {alerts > 0 && <span className="loto-card-alert" aria-label={`${alerts} numéro${alerts > 1 ? 's' : ''} sorti${alerts > 1 ? 's' : ''} à tamponner`}>{alerts}</span>}
+                  </button>
+                );
+              })}
+              <span className="loto-card-view-label">2 par vue · glisse pour changer</span>
+            </div>
+          )}
           <div
-            className={`bingo-grid ${isOriginal ? 'original-grid' : ''} ${isLoto ? 'loto-grid' : ''}`}
-            style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
-            role="grid"
-            aria-label={isLoto ? 'Ton carton de loto' : `Ta grille ${g.name}`}
+            className={isLoto && visibleLotoCards.length > 1 ? 'loto-cards-view' : 'loto-single-view'}
+            onTouchStart={(e) => { lotoTouchX.current = e.touches[0]?.clientX ?? null; }}
+            onTouchEnd={(e) => {
+              if (!isLoto || lotoPageCount < 2 || lotoTouchX.current == null) return;
+              const dx = (e.changedTouches[0]?.clientX ?? lotoTouchX.current) - lotoTouchX.current;
+              if (Math.abs(dx) > 48) {
+                setLotoCardPage((page) => Math.min(lotoPageCount - 1, Math.max(0, page + (dx < 0 ? 1 : -1))));
+              }
+              lotoTouchX.current = null;
+            }}
           >
-            {myGrid.map((cell) => {
-              const isMine = myAttemptCellId === cell.id;
-              let cls = '';
-              if (cell.stamped) cls = 'stamped';
-              if (cell.kind === 'free') cls += ' free';
-              if (cell.kind === 'category') cls += ' category';
-              if (cell.kind === 'number') cls += ' number';
-              if (cell.kind === 'empty') cls += ' empty';
-              if (!isOriginal && isMine && !isReveal) cls += ' pending';
-              if (!isOriginal && isMine && isReveal) cls += myAttempt?.correct ? ' stamped' : ' wrong';
-              if (isOriginal && shakeCell === cell.id) cls += ' shake';
-              const disabled = isOriginal
-                ? cell.stamped || cell.kind === 'free' || cell.kind === 'empty' || !!stageStop
-                : cell.stamped || (!!myAttempt && !canChangeAttempt) || isReveal || effectiveExpired || sending || audioPending;
+            {(isLoto ? visibleLotoCards : [myGrid]).map((card, visibleIndex) => {
+              const cardIndex = isLoto ? safeLotoPage * 2 + visibleIndex : 0;
               return (
-                <button
-                  key={cell.id}
-                  type="button"
-                  className={`bingo-cell ${cls}`}
-                  disabled={disabled}
-                  onClick={() => tap(cell.id)}
-                  aria-label={`${cell.label}${cell.sublabel ? `, ${cell.sublabel}` : ''}${cell.stamped ? ', tamponnée' : ''}`}
-                >
-                  <span className="bingo-cell-label">{cell.label}</span>
-                  {cell.sublabel && <span className="bingo-cell-sub">{cell.sublabel}</span>}
-                  {(cell.stamped || (!isOriginal && isMine)) && cell.kind !== 'free' && cell.kind !== 'empty' && (
-                    <span className={`bingo-stamp ${!isOriginal && isMine && isReveal && !myAttempt?.correct ? 'wrong-stamp' : ''}`} aria-hidden="true">
-                      <StampArt stampId={myStampId} />
-                    </span>
+                <div key={cardIndex} className="loto-card-wrap">
+                  {isLoto && lotoCardCount > 1 && (
+                    <div className="loto-card-title">
+                      <span>Carton {cardIndex + 1}</span>
+                      <span>{card.filter((c) => c.kind === 'number' && (c.stamped || localStamped.has(c.id))).length}/15</span>
+                      {cardAlertCount(card) > 0 && <span className="loto-card-title-alert">🔔 {cardAlertCount(card)} sorti{cardAlertCount(card) > 1 ? 's' : ''}</span>}
+                    </div>
                   )}
-                </button>
+                  <div
+                    className={`bingo-grid ${isOriginal ? 'original-grid' : ''} ${isLoto ? 'loto-grid' : ''}`}
+                    style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+                    role="grid"
+                    aria-label={isLoto ? `Ton carton de loto ${cardIndex + 1}` : `Ta grille ${g.name}`}
+                  >
+                    {card.map((cell) => {
+                      const isMine = myAttemptCellId === cell.id;
+                      let cls = '';
+                      const visualStamped = cell.stamped || localStamped.has(cell.id);
+                      if (visualStamped) cls = 'stamped';
+                      if (cell.kind === 'free') cls += ' free';
+                      if (cell.kind === 'category') cls += ' category';
+                      if (cell.kind === 'number') cls += ' number';
+                      if (cell.kind === 'empty') cls += ' empty';
+                      if (isLoto && cell.kind === 'number' && !visualStamped && Number(cell.label) === currentNumber && freshCurrent) cls += ' current-hit';
+                      else if (isLoto && cell.kind === 'number' && !visualStamped && drawnSet.has(Number(cell.label))) cls += ' drawn-hit';
+                      if (!isOriginal && isMine && !isReveal) cls += ' pending';
+                      if (!isOriginal && isMine && isReveal) cls += myAttempt?.correct ? ' stamped' : ' wrong';
+                      if (isOriginal && shakeCell === cell.id) cls += ' shake';
+                      const disabled = isOriginal
+                        ? visualStamped || cell.kind === 'free' || cell.kind === 'empty' || !!stageStop
+                        : cell.stamped || (!!myAttempt && !canChangeAttempt) || isReveal || effectiveExpired || sending || audioPending;
+                      return (
+                        <BingoCellButton
+                          key={cell.id}
+                          cell={cell}
+                          className={`bingo-cell ${cls}`}
+                          disabled={disabled}
+                          showStamp={(visualStamped || (!isOriginal && isMine)) && cell.kind !== 'free' && cell.kind !== 'empty'}
+                          wrongStamp={!isOriginal && isMine && isReveal && !myAttempt?.correct}
+                          stampId={myStampId}
+                          ariaLabel={`${isLoto ? `Carton ${cardIndex + 1}, ` : ''}${cell.label}${cell.sublabel ? `, ${cell.sublabel}` : ''}${visualStamped ? ', tamponnée' : ''}`}
+                          onTap={stableTap}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -398,7 +576,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                 </button>
               )}
               <div className="text-center text-xs font-bold text-white/70 original-played-count">
-                {myStamp} {myGrid.filter((c) => c.stamped && c.kind !== 'free').length}/{isLoto ? 15 : 24} tamponnées
+                {myStamp} {isLoto && lotoCardCount > 1 ? `meilleur carton ${myBestCard.index + 1} : ${myBestCard.stamped}/15` : `${myGrid.filter((c) => c.stamped && c.kind !== 'free').length}/${isLoto ? 15 : 24} tamponnées`}
               </div>
             </div>
           ) : (
@@ -517,7 +695,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                 </span>
               ))}
             </div>
-            <div className="drawn-panel-sub">{isLoto ? 'Clique les cases de ton carton dont le numéro est sorti, même en rattrapage.' : 'Clique les cases de ta grille dont le numéro est sorti, même en rattrapage.'}</div>
+            <div className="drawn-panel-sub">{isLoto ? 'Clique les cases de tes cartons dont le numéro est sorti, même en rattrapage.' : 'Clique les cases de ta grille dont le numéro est sorti, même en rattrapage.'}</div>
           </div>
         </div>
       )}

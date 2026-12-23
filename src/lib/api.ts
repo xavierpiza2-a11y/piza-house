@@ -422,6 +422,24 @@ export async function dbSet(path: string, value: any): Promise<any> {
         return;
       }
 
+      // Propriété racine acceptée par le PUT partiel du serveur :
+      // envoi direct, sans relire ni renvoyer toute la salle. C'est
+      // le chemin d'« Arrêter la partie » / « Terminer » (phase) :
+      // avant, le GET + PUT complet renvoyait aussi le réglage
+      // cartons verrouillé du Loto et le serveur rejetait l'arrêt.
+      if (parts.length === 3 && ['phase', 'title', 'currentQ', 'interludeRound', 'interludeComment', 'finalComments'].includes(parts[2])) {
+        const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+        const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(hostToken ? { 'x-host-token': hostToken } : {}),
+          },
+          body: JSON.stringify({ [parts[2]]: value }),
+        });
+        return res.ok ? await res.json().catch(() => null) : null;
+      }
+
       // Nested property update on room
       const current = await dbGet<Room>(`rooms/${code}`);
       if (current) {
@@ -1774,4 +1792,22 @@ export async function setFavoriteBadges(uid: string, favoriteBadges: string[]): 
     });
     return res.ok ? await res.json() : null;
   } catch { return null; }
+}
+
+// Loto traditionnel : nombre de cartons par joueur (1 à 4), hôte, salon uniquement
+export async function setLotoCardsPerPlayer(code: string, count: number): Promise<boolean> {
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ lotoCardsPerPlayer: count }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }

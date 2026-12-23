@@ -3,7 +3,7 @@ import { Player, Room, isNumberGameType } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
-import { originalDrawIntervalSec } from '../../lib/bingo';
+import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 
 interface PlayerLobbyScreenProps {
   room: Room;
@@ -59,6 +59,11 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
           {isNumberGameType(room.gameType) && (
             <div className="jokers-state on" role="status">
               ⏱️ Vitesse des numéros : {originalDrawIntervalSec(room)} s
+            </div>
+          )}
+          {room.gameType === 'loto_traditionnel' && (
+            <div className="jokers-state on" role="status">
+              🎱 {lotoCardsPerPlayer(room)} carton{lotoCardsPerPlayer(room) > 1 ? 's' : ''} par joueur
             </div>
           )}
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">

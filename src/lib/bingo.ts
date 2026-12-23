@@ -93,6 +93,48 @@ export function originalDrawIntervalSec(room?: { originalDrawIntervalSec?: numbe
   return normalizeOriginalDrawIntervalSec(room?.originalDrawIntervalSec);
 }
 
+// Loto traditionnel multi-cartons : l'hôte choisit 1 à 4 cartons par
+// joueur dans le salon, verrouillé au lancement. Affichage téléphone :
+// 2 cartons par vue, les suivants par onglet/glissement.
+export const LOTO_CARDS_PER_PLAYER_DEFAULT = 1;
+export const LOTO_CARDS_PER_PLAYER_MIN = 1;
+export const LOTO_CARDS_PER_PLAYER_MAX = 4;
+export function normalizeLotoCardsPerPlayer(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return LOTO_CARDS_PER_PLAYER_DEFAULT;
+  return Math.min(LOTO_CARDS_PER_PLAYER_MAX, Math.max(LOTO_CARDS_PER_PLAYER_MIN, Math.round(value)));
+}
+export function lotoCardsPerPlayer(room?: { lotoCardsPerPlayer?: number; bingo?: { cardsPerPlayer?: number } } | null): number {
+  return normalizeLotoCardsPerPlayer(room?.lotoCardsPerPlayer ?? room?.bingo?.cardsPerPlayer);
+}
+/** Cartons publics d'un joueur (repli ancienne salle : la grille unique). */
+export function playerBingoCards(
+  bingo: { grids?: Record<string, BingoCell[]>; cards?: Record<string, BingoCell[][]> } | undefined | null,
+  playerId: string
+): BingoCell[][] {
+  const cards = bingo?.cards?.[playerId];
+  if (Array.isArray(cards) && cards.length) return cards;
+  const grid = bingo?.grids?.[playerId];
+  return grid ? [grid] : [];
+}
+/** Meilleur carton : plus de numéros tamponnés, puis plus de lignes. */
+export function bestBingoCard(cards: BingoCell[][], gameType?: string, size = 9): { index: number; stamped: number; total: number; lines: number } {
+  let best = { index: 0, stamped: 0, total: 0, lines: 0 };
+  cards.forEach((card, index) => {
+    const playable = card.filter((c) => c.kind === 'number');
+    const stamped = playable.filter((c) => c.stamped).length;
+    const lines = completedGameLines(gameType, card, size);
+    if (index === 0 || stamped > best.stamped || (stamped === best.stamped && lines > best.lines)) {
+      best = { index, stamped, total: playable.length, lines };
+    }
+  });
+  return best;
+}
+export function missingOneCards(cards: BingoCell[][], size: number, gameType?: string): 'ligne' | 'carton' | null {
+  if (cards.some((card) => missingOne(card, size, gameType) === 'carton')) return 'carton';
+  if (cards.some((card) => missingOne(card, size, gameType) === 'ligne')) return 'ligne';
+  return null;
+}
+
 export const BINGO_POINTS = { cell: 10, quine: 100, double: 200, carton: 300, challenge: 50 };
 
 // Bonus unique pour le premier joueur de la partie à franchir chaque

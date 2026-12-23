@@ -5,7 +5,7 @@
 // la même annonce (« Les pompiers, le 18 ! »). Bingo Original en 1 à 75,
 // Loto traditionnel en 1 à 90 : la banque complète 1-90 est utilisée.
 import { Room, isNumberGameType } from '../types';
-import { completedGameLines, isCartonPlein, numberGameMax } from './bingo';
+import { completedGameLines, isCartonPlein, numberGameMax, playerBingoCards } from './bingo';
 
 export const ORIGINAL_VOICE_FIRST_GRACE_MS = 1_500;
 // Premier numéro de la partie : le passage salon -> partie (requête de
@@ -112,20 +112,22 @@ export function originalSuspensePlayerIds(room: Room): string[] {
   const stage = bingo.originalStage || 1;
   const drawn = new Set(bingo.drawnNumbers || []);
   const ids: string[] = [];
-  for (const [playerId, grid] of Object.entries(bingo.grids || {})) {
-    if (!grid?.length || isCartonPlein(grid)) continue;
-    const unstamped = grid
-      .map((cell, index) => ({ cell, index }))
-      .filter(({ cell }) => !cell.stamped && cell.kind === 'number' && !drawn.has(Number(cell.label)));
-    let waiting = false;
-    if (stage >= 3) {
-      waiting = grid.filter((cell) => cell.kind !== 'empty' && !cell.stamped).length === 1 && unstamped.length === 1;
-    } else if (completedGameLines(room.gameType, grid, bingo.size) < stage) {
-      waiting = unstamped.some(({ index }) => {
+  for (const playerId of Object.keys(bingo.grids || {})) {
+    const cards = playerBingoCards(bingo, playerId);
+    const waiting = cards.some((grid) => {
+      if (!grid?.length || isCartonPlein(grid)) return false;
+      const unstamped = grid
+        .map((cell, index) => ({ cell, index }))
+        .filter(({ cell }) => !cell.stamped && cell.kind === 'number' && !drawn.has(Number(cell.label)));
+      if (stage >= 3) {
+        return grid.filter((cell) => cell.kind !== 'empty' && !cell.stamped).length === 1 && unstamped.length === 1;
+      }
+      if (completedGameLines(room.gameType, grid, bingo.size) >= stage) return false;
+      return unstamped.some(({ index }) => {
         const trial = grid.map((cell, i) => (i === index ? { ...cell, stamped: true } : cell));
         return completedGameLines(room.gameType, trial, bingo.size) >= stage;
       });
-    }
+    });
     if (waiting) ids.push(playerId);
   }
   return ids;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Room, isBingoType, isNumberGameType } from '../../types';
 import { GAMES, MEDALS } from '../../lib/constants';
-import { missingOne } from '../../lib/bingo';
+import { missingOneCards, playerBingoCards } from '../../lib/bingo';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 
@@ -29,7 +29,7 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
     : [];
   const suspense = isBingo && room.bingo
     ? players
-        .map((p) => ({ p, near: room.bingo!.grids[p.id] ? missingOne(room.bingo!.grids[p.id], room.bingo!.size) : null }))
+        .map((p) => ({ p, near: missingOneCards(playerBingoCards(room.bingo, p.id), room.bingo!.size, room.gameType) }))
         .filter((x) => x.near)
     : [];
 

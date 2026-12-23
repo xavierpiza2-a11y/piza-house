@@ -146,6 +146,11 @@ export interface BingoState {
   rows?: number; // lignes (Loto traditionnel : 3, absent = carré)
   poolSize: number;
   grids: Record<string, BingoCell[]>;
+  // Loto traditionnel multi-cartons : 1 à 4 cartons par joueur, choisis
+  // par l'hôte dans le salon puis verrouillés au lancement. grids[player]
+  // reste le premier carton (compatibilité anciens écrans/anciennes salles).
+  cardsPerPlayer?: number;
+  cards?: Record<string, BingoCell[][]>;
   attempts: Record<string, Record<string, BingoAttempt>>;
   milestones: Record<string, { quine?: boolean; double?: boolean; carton?: boolean }>;
   // Premier(s) joueur(s) de la partie par étape (égalité exacte partagée)
@@ -243,6 +248,9 @@ export interface Room {
   // Bingo Original : cadence du défilement en secondes (5 à 20, défaut 10),
   // réglée par l'hôte avant ou pendant la partie, conservée en revanche.
   originalDrawIntervalSec?: number;
+  // Loto traditionnel : nombre de cartons par joueur (1 à 4), réglage
+  // hôte du salon uniquement, conservé en revanche.
+  lotoCardsPerPlayer?: number;
   // Interne serveur : récompenses déjà attribuées (uid -> vrai),
   // anti double étoiles. Jamais renvoyé aux clients.
   rewardsApplied?: Record<string, boolean>;

@@ -17,6 +17,8 @@ import {
   generateNumberGrid,
   gridSignature,
   isCartonPlein,
+  lotoCardsPerPlayer,
+  normalizeLotoCardsPerPlayer,
   normalizeOriginalDrawIntervalSec,
   numberGameMax,
   ORIGINAL_DRAW_INTERVAL_DEFAULT_SEC,
@@ -643,11 +645,18 @@ export function initBingoState(room: Room): void {
   if (preset.kind === 'numbers') {
     room.originalDrawIntervalSec = normalizeOriginalDrawIntervalSec(room.originalDrawIntervalSec);
   }
+  if (room.gameType === 'loto_traditionnel') {
+    room.lotoCardsPerPlayer = normalizeLotoCardsPerPlayer(room.lotoCardsPerPlayer ?? room.bingo?.cardsPerPlayer);
+  } else {
+    delete room.lotoCardsPerPlayer;
+  }
   room.bingo = {
     size: preset.size,
     rows: preset.rows,
     poolSize: room.questions.length,
     grids: {},
+    cardsPerPlayer: room.gameType === 'loto_traditionnel' ? room.lotoCardsPerPlayer : undefined,
+    cards: room.gameType === 'loto_traditionnel' ? {} : undefined,
     attempts: {},
     milestones: {},
     firstMilestones: {},
@@ -711,15 +720,64 @@ function addBingoBonusTotals(room: Room, playerId: string, speedBonus: number, f
 
 export function ensureBingoGrid(room: Room, playerId: string): void {
   if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) return;
-  if (room.bingo.grids[playerId]) return;
   const preset = BINGO_PRESETS[room.gameType];
+  if (room.gameType === 'loto_traditionnel') {
+    const count = lotoCardsPerPlayer(room);
+    room.lotoCardsPerPlayer = count;
+    room.bingo.cardsPerPlayer = count;
+    if (!room.bingo.cards) room.bingo.cards = {};
+    const existing = room.bingo.cards[playerId]?.length
+      ? room.bingo.cards[playerId]
+      : room.bingo.grids[playerId]
+        ? [room.bingo.grids[playerId]]
+        : [];
+    if (existing.length >= count) {
+      room.bingo.cards[playerId] = existing.slice(0, count);
+      room.bingo.grids[playerId] = room.bingo.cards[playerId][0];
+      if (!room.bingo.milestones[playerId]) room.bingo.milestones[playerId] = {};
+      return;
+    }
+    if (!room.bingoInternal.cellNumber) room.bingoInternal.cellNumber = {};
+    if (!room.bingoInternal.cellNumber[playerId]) room.bingoInternal.cellNumber[playerId] = {};
+    const signatures = new Set<string>();
+    for (const [pid, cards] of Object.entries(room.bingo.cards)) {
+      if (pid !== playerId) for (const card of cards) signatures.add(gridSignature(card));
+    }
+    for (const [pid, grid] of Object.entries(room.bingo.grids)) {
+      if (pid !== playerId && !room.bingo.cards[pid]?.length) signatures.add(gridSignature(grid));
+    }
+    const cards = [...existing];
+    for (const card of cards) signatures.add(gridSignature(card));
+    const ownNumbers = new Set(cards.flatMap((card) => card.filter((c) => c.kind === 'number').map((c) => Number(c.label))));
+    while (cards.length < count) {
+      let accepted: ReturnType<typeof generateLotoCard> | null = null;
+      for (let attempt = 0; attempt < 160; attempt++) {
+        const candidate = generateLotoCard(Math.random, `p${playerId.slice(-4)}l${cards.length + 1}-`);
+        if (signatures.has(gridSignature(candidate.cells))) continue;
+        const nums = candidate.cells.filter((c) => c.kind === 'number').map((c) => Number(c.label));
+        // Cartons d'un même joueur sans numéro répété quand c'est possible,
+        // sinon au moins des cartons tous différents.
+        if (nums.some((n) => ownNumbers.has(n)) && attempt < 120) continue;
+        accepted = candidate;
+        break;
+      }
+      if (!accepted) throw new Error('Génération des cartons de loto impossible.');
+      cards.push(accepted.cells);
+      signatures.add(gridSignature(accepted.cells));
+      for (const c of accepted.cells) if (c.kind === 'number') ownNumbers.add(Number(c.label));
+      Object.assign(room.bingoInternal.cellNumber[playerId], accepted.cellNumber);
+    }
+    room.bingo.cards[playerId] = cards;
+    room.bingo.grids[playerId] = cards[0];
+    if (!room.bingo.milestones[playerId]) room.bingo.milestones[playerId] = {};
+    return;
+  }
+  if (room.bingo.grids[playerId]) return;
   const signatures = new Set(Object.values(room.bingo.grids).map(gridSignature));
   // Grille unique par joueur : on régénère tant qu'une grille identique existe
   for (let attempt = 0; attempt < 60; attempt++) {
     if (preset.kind === 'numbers') {
-      const grid = room.gameType === 'loto_traditionnel'
-        ? generateLotoCard(Math.random, `p${playerId.slice(-4)}l`)
-        : generateNumberGrid(Math.random, `p${playerId.slice(-4)}n`);
+      const grid = generateNumberGrid(Math.random, `p${playerId.slice(-4)}n`);
       if (signatures.has(gridSignature(grid.cells)) && attempt < 59) continue;
       room.bingo.grids[playerId] = grid.cells;
       if (!room.bingoInternal.cellNumber) room.bingoInternal.cellNumber = {};
@@ -736,6 +794,16 @@ export function ensureBingoGrid(room: Room, playerId: string): void {
   }
 }
 
+// Loto multi-cartons : réglage hôte du salon uniquement (1 à 4 cartons
+// par joueur), verrouillé dès le lancement. Changer dans le salon
+// régénère des cartons frais pour tous les joueurs présents.
+export function setLotoCardsPerPlayer(room: Room, value: unknown): boolean {
+  if (room.gameType !== 'loto_traditionnel' || room.phase !== 'lobby') return false;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 4) return false;
+  room.lotoCardsPerPlayer = value;
+  initBingoState(room);
+  return true;
+}
 
 export type BingoTapResult =
   | {
@@ -767,10 +835,14 @@ function stampOriginalCell(
   if (room.bingo.stageStop) return { error: 'Arrêt d’étape : clics gelés, l’hôte relance.', status: 409 };
   if (!room.players?.[playerId]) return { error: 'Joueur inconnu dans cette salle.', status: 403 };
   ensureBingoGrid(room, playerId);
-  const grid = room.bingo.grids[playerId];
+  const cards = room.gameType === 'loto_traditionnel'
+    ? (room.bingo.cards?.[playerId]?.length ? room.bingo.cards[playerId] : [room.bingo.grids[playerId]].filter(Boolean))
+    : [room.bingo.grids[playerId]].filter(Boolean);
+  const grid = cards[0];
   if (!grid) return { error: 'Grille introuvable.', status: 409 };
   if (cellId === null) return { ok: true, stamped: false, points: 0, reason: 'pass' };
-  const cell = grid.find((c) => c.id === cellId);
+  const card = cards.find((candidate) => candidate.some((c) => c.id === cellId)) || grid;
+  const cell = card.find((c) => c.id === cellId);
   if (!cell) return { error: 'Case inconnue.', status: 400 };
   if (cell.kind === 'free') return { ok: true, stamped: false, points: 0, reason: 'free' };
   if (cell.stamped) return { ok: true, stamped: false, points: 0, reason: 'already-stamped' };
@@ -793,7 +865,7 @@ function stampOriginalCell(
   let firstBonusTotal = 0;
   const firstMilestones = ensureFirstMilestones(room);
   const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
-  const lines = completedGameLines(room.gameType, grid, room.bingo.size);
+  const lines = completedGameLines(room.gameType, card, room.bingo.size);
   const newly: number[] = [];
   const awardMilestone = (kind: BingoMilestone, stage: number) => {
     milestones[kind] = true;
@@ -814,7 +886,7 @@ function stampOriginalCell(
   };
   if (lines >= 1 && !milestones.quine) awardMilestone('quine', 1);
   if (lines >= 2 && !milestones.double) awardMilestone('double', 2);
-  if (isCartonPlein(grid) && !milestones.carton) awardMilestone('carton', 3);
+  if (isCartonPlein(card) && !milestones.carton) awardMilestone('carton', 3);
   addBingoBonusTotals(room, playerId, speedBonus, firstBonusTotal);
   if (!room.scores) room.scores = {};
   room.scores[playerId] = (room.scores[playerId] || 0) + points;

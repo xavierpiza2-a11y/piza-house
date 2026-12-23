@@ -35,7 +35,7 @@ export function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise
 
 async function writeJsonUnlocked(filePath: string, data: unknown): Promise<void> {
   const tmpFile = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
-  await fs.promises.writeFile(tmpFile, JSON.stringify(data, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  await fs.promises.writeFile(tmpFile, JSON.stringify(data), { encoding: 'utf-8', mode: 0o600 });
   await fs.promises.rename(tmpFile, filePath);
 }
 
