@@ -21,6 +21,10 @@ import jokerTime from '../assets/images/3d/joker-time.webp';
 import jokerSecond from '../assets/images/3d/joker-second.webp';
 import jokerShield from '../assets/images/3d/joker-shield.webp';
 import jokerDouble from '../assets/images/3d/joker-double.webp';
+import jokerCatchup from '../assets/images/3d/joker-catchup.webp';
+import jokerRegrid from '../assets/images/3d/joker-regrid.webp';
+import jokerSouvenir from '../assets/images/3d/joker-souvenir.webp';
+import jokerSwap from '../assets/images/3d/joker-swap.webp';
 
 import frameNeon from '../assets/images/3d/frame-neon.webp';
 import frameGold from '../assets/images/3d/frame-gold.webp';
@@ -382,6 +386,10 @@ export const JOKER_IMAGES: Record<string, string> = {
   second: jokerSecond,
   shield: jokerShield,
   double: jokerDouble,
+  catchup: jokerCatchup,
+  regrid: jokerRegrid,
+  souvenir: jokerSouvenir,
+  swap: jokerSwap,
 };
 
 export const FRAME_IMAGES: Record<string, string> = {

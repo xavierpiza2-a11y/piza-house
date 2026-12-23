@@ -271,6 +271,13 @@ export interface Room {
         secondArmedRound?: number;
         secondConsumedRound?: number;
         doubleArmed?: boolean;
+        // Nouveaux jokers musicaux : seconde grille armée/consommée,
+        // tampon souvenir (case + première manche éligible).
+        regridArmedRound?: number;
+        regridConsumedRound?: number;
+        souvenirCellId?: string;
+        souvenirFromRound?: number;
+        souvenirDone?: boolean;
       }
     >;
   };

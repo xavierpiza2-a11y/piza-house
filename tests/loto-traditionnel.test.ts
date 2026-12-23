@@ -206,7 +206,7 @@ describe('jokers affichés selon le mode', () => {
   test('listes exactes par jeu', () => {
     expect(applicableJokersForGame('blindtest')).toEqual(['hint', 'time', 'shield', 'double']);
     for (const g of ['bingo_classique', 'bingo_express', 'bingo_defi']) {
-      expect(applicableJokersForGame(g)).toEqual(['time', 'second', 'shield', 'double']);
+      expect(applicableJokersForGame(g)).toEqual(['time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double']);
     }
     expect(applicableJokersForGame('bingo_original')).toEqual(['double']);
     expect(applicableJokersForGame('loto_traditionnel')).toEqual(['double']);

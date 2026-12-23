@@ -3344,7 +3344,7 @@ apiRouter.post('/rooms/:code/bingo-challenge', async (req: AuthedRequest, res: R
 apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
-    const { playerId, jokerId } = req.body || {};
+    const { playerId, jokerId, cellId } = req.body || {};
     if (!playerId || typeof playerId !== 'string' || !isJokerId(jokerId)) {
       return res.status(400).json({ error: 'playerId et jokerId requis.' });
     }
@@ -3420,7 +3420,7 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
 
     const claimId = crypto.randomBytes(8).toString('hex');
     let failure: { status: number; error: string } | null = null;
-    let activation: { jokersUsed?: string[]; jokersRemaining?: number; hintEliminated?: number; timeBonusUntil?: number } = {};
+    let activation: { jokersUsed?: string[]; jokersRemaining?: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string } = {};
     const room = await updateRoom(code, (r) => {
       const player = r.players?.[playerId];
       if (!player) {
@@ -3436,7 +3436,7 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
         player.guest = false;
         player.cosmetics = { ...(profileBefore.equippedCosmetics || {}) };
       }
-      const result = activateJoker(r, playerId, jokerId, Date.now(), claimId);
+      const result = activateJoker(r, playerId, jokerId, Date.now(), claimId, typeof cellId === 'string' ? cellId : undefined);
       if ('error' in result) {
         failure = result;
         return null;
@@ -3465,6 +3465,8 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
       ...(activation.timeBonusUntil !== undefined
         ? { timeBonusUntil: activation.timeBonusUntil }
         : {}),
+      ...(activation.points !== undefined ? { points: activation.points } : {}),
+      ...(activation.cellId ? { cellId: activation.cellId } : {}),
       jokers: profile.jokers,
       profile,
       room: sanitizeRoom(room),

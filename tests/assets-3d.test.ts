@@ -9,18 +9,19 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('238 images optimisées présentes (dont tuiles Loto événements et médaillons badges), poids mobile raisonnable', () => {
+  test('242 images optimisées présentes (dont tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(238);
+    expect(files).toHaveLength(242);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    expect(total).toBeLessThan(12_500_000);
+    // Budget relevé de 12,5 à 12,8 Mo pour les 4 pastilles des nouveaux jokers musicaux (384 px, ~18 Ko chacune).
+    expect(total).toBeLessThan(12_800_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
     const byPrefix = (prefix: string) => files.filter((f) => f.startsWith(prefix)).length;
     expect(byPrefix('stamp-')).toBe(32);
-    expect(byPrefix('joker-')).toBe(5);
+    expect(byPrefix('joker-')).toBe(9);
     expect(byPrefix('frame-')).toBe(17);
     expect(byPrefix('avatar-')).toBe(42);
     expect(byPrefix('category-')).toBe(19);

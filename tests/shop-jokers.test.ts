@@ -293,6 +293,7 @@ describe('catalogue boutique', () => {
   test('jokers et prix du contrat', () => {
     expect(Object.fromEntries(SHOP_JOKERS.map((j) => [j.id, j.price]))).toEqual({
       hint: 40, time: 40, second: 50, shield: 60, double: 80,
+      catchup: 60, regrid: 70, souvenir: 40, swap: 80,
     });
   });
 
@@ -311,9 +312,9 @@ describe('catalogue boutique', () => {
       ['frame_noel_snow', 'stamp_noel_hat', 'title_noel_queen', 'victory_noel']
     )).toEqual({ frame: 'frame_noel_snow', stamp: 'stamp_noel_hat', title: 'title_noel_queen', victory: 'victory_noel' });
     expect(cleanEquippedCosmetics({ frame: 'frame_noel_garland' }, [])).toEqual({});
-    expect(cleanJokerInventory(undefined)).toEqual({ hint: 0, time: 0, second: 0, shield: 0, double: 0 });
+    expect(cleanJokerInventory(undefined)).toEqual({ hint: 0, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
     expect(cleanJokerInventory({ hint: 2.9, time: -3, double: 'x' }))
-      .toEqual({ hint: 2, time: 0, second: 0, shield: 0, double: 0 });
+      .toEqual({ hint: 2, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
   });
 });
 
@@ -322,7 +323,7 @@ describe('profil et achats', () => {
     const me = await (await request('GET', '/api/auth/me', autreToken)).json();
     expect(me.user.unlockedCosmetics).toEqual([]);
     expect(me.user.equippedCosmetics).toEqual({});
-    expect(me.user.jokers).toEqual({ hint: 0, time: 0, second: 0, shield: 0, double: 0 });
+    expect(me.user.jokers).toEqual({ hint: 0, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
   });
 
   test('le client ne peut pas s’attribuer cosmétiques/jokers via le profil', async () => {
@@ -337,7 +338,7 @@ describe('profil et achats', () => {
     expect(data.stars).toBe(1000);
     expect(data.unlockedCosmetics).toEqual(['frame_neon']);
     expect(data.equippedCosmetics).toEqual({ frame: 'frame_neon' });
-    expect(data.jokers).toEqual({ hint: 2, time: 2, second: 1, shield: 2, double: 2 });
+    expect(data.jokers).toEqual({ hint: 2, time: 2, second: 1, shield: 2, double: 2, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
   });
 
   test('achat cosmétique : étoiles déduites, possédé, équipé, badge', async () => {
@@ -1002,14 +1003,14 @@ describe('maximum 3 jokers de types différents', () => {
     expect(state.hintEliminated).toBeGreaterThanOrEqual(0);
     expect(state.timeBonusUntil).toBeGreaterThan(Date.now());
     expect(readRoom('MAX3').shopInternal.players.uu_joueur.shieldArmed).toBe(true);
-    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3 });
+    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
 
     const fourth = await useJoker('MAX3', joueurToken, 'uu_joueur', 'double');
     expect(fourth.status).toBe(409);
     expect((await fourth.json()).error).toContain('Maximum 3 jokers');
     const same = await useJoker('MAX3', joueurToken, 'uu_joueur', 'hint');
     expect(same.status).toBe(409);
-    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3 });
+    expect(storedUser('u_joueur').jokers).toEqual({ hint: 2, time: 2, second: 3, shield: 2, double: 3, catchup: 0, regrid: 0, souvenir: 0, swap: 0 });
 
     // Reconnexion : les 3 types restent utilisés.
     await request('POST', '/api/rooms/MAX3/join', joueurToken, { id: 'uu_joueur', name: 'Joueur', avatar: 'a' });

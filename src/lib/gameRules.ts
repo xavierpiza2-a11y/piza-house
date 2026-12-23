@@ -77,11 +77,16 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
   },
 };
 
+const MUSICAL_JOKERS_LINE =
+  'Jokers bingo musical (boutique, max 3 types différents) : +5 secondes, Seconde chance, Seconde grille (nouvel essai après une tentative, sans rapidité), Rattrapage (case oubliée tamponnée à la révélation ou à la manche suivante, sans rapidité), Tampon souvenir (case marquée qui se tamponne seule si le titre sort), Échange (case contre le réservoir, avant la moitié), Bouclier de série et Étoiles doublées.';
+
 const COUNTED_GAME_LINE =
   'Badges : une partie compte seulement si elle va jusqu’à sa vraie fin (carton plein au Bingo Original et au Loto traditionnel). Victoires et podiums comptent à partir de 3 joueurs. Si l’hôte arrête avant, les réponses et actions réussies comptent, mais pas la partie.';
 
 export function gameRulesFor(gameType?: string): GameRules | null {
   if (!gameType) return null;
   const rules = GAME_RULES[gameType as GameType];
-  return rules ? { ...rules, lines: [...rules.lines, COUNTED_GAME_LINE] } : null;
+  if (!rules) return null;
+  const musical = ['bingo_classique', 'bingo_express', 'bingo_defi'].includes(gameType);
+  return { ...rules, lines: [...rules.lines, ...(musical ? [MUSICAL_JOKERS_LINE] : []), COUNTED_GAME_LINE] };
 }

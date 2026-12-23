@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Player, Room, UserProfile, isBingoType, isNumberGameType } from '../types';
 import { getMyJokerState, useJoker as apiUseJoker } from '../lib/api';
-import { MAX_JOKERS_PER_GAME, SHOP_JOKERS, applicableJokersForGame, cleanJokersUsed } from '../lib/shop';
+import { MAX_JOKERS_PER_GAME, SELECTION_JOKERS, SHOP_JOKERS, applicableJokersForGame, cleanJokersUsed } from '../lib/shop';
 import {
   JOKER_FALLBACK,
   JOKER_ORDER,
@@ -44,6 +44,9 @@ interface PrivateJokerState {
   shieldRound?: number | null;
   shieldArmed?: boolean;
   doubleArmed?: boolean;
+  souvenirCellId?: string | null;
+  regridRound?: number | null;
+  regridConsumedRound?: number | null;
 }
 
 function parsePrivateState(res: any): { state: PrivateJokerState; jokers?: any } {
@@ -62,6 +65,9 @@ function parsePrivateState(res: any): { state: PrivateJokerState; jokers?: any }
       shieldRound: s.shieldRound ?? s.shieldFromRound ?? res.shieldRound ?? null,
       shieldArmed: !!(s.shieldArmed ?? res.shieldArmed),
       doubleArmed: !!(s.doubleArmed ?? res.doubleArmed),
+      souvenirCellId: s.souvenirCellId ?? res.souvenirCellId ?? null,
+      regridRound: s.regridRound ?? res.regridRound ?? null,
+      regridConsumedRound: s.regridConsumedRound ?? res.regridConsumedRound ?? null,
     },
     jokers: res.jokers ?? res.profile?.jokers,
   };
@@ -104,6 +110,10 @@ export function useMyJoker(opts: {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string>('');
   const [secondConsumedRound, setSecondConsumedRound] = useState<number | null>(null);
+  const [regridConsumedRound, setRegridConsumedRound] = useState<number | null>(null);
+  // Joker en attente de choix de case (rattrapage / souvenir / échange) :
+  // rien n'est consommé tant que la case n'est pas choisie.
+  const [selecting, setSelecting] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const fetchSeq = useRef(0);
 
@@ -161,6 +171,13 @@ export function useMyJoker(opts: {
     secondRound === room.currentQ &&
     secondConsumedRound !== room.currentQ &&
     priv.secondConsumedRound !== room.currentQ;
+  const regridRound = priv.regridRound ?? publicState.regridRound ?? null;
+  const regridAvailable =
+    regridRound === room.currentQ &&
+    regridConsumedRound !== room.currentQ &&
+    priv.regridConsumedRound !== room.currentQ;
+  const souvenirCellId =
+    (priv.souvenirCellId !== undefined ? priv.souvenirCellId : publicState.souvenirCellId) || null;
   const shieldRound = priv.shieldRound ?? publicState.shieldRound ?? null;
   // Backend : bouclier armé = jokerState public vide ; shieldRound
   // n'apparaît qu'à la révélation de la manche protégée.
@@ -194,6 +211,14 @@ export function useMyJoker(opts: {
         );
       case 'second':
         return isMusicalBingo && inMusic && timeOk && !context.blocked;
+      case 'catchup':
+        return isMusicalBingo && (inReveal || room.phase === 'interlude' || (inMusic && room.currentQ > 0));
+      case 'regrid':
+        return isMusicalBingo && inMusic && !!context.attempted && timeOk && !context.blocked;
+      case 'souvenir':
+        return isMusicalBingo && (inMusic || inReveal || room.phase === 'interlude' || room.phase === 'lobby');
+      case 'swap':
+        return isMusicalBingo && room.currentQ * 2 < room.questions.length;
       case 'shield':
         return (isBlind || isMusicalBingo) && (inMusic || inReveal || room.phase === 'lobby');
       case 'double':
@@ -210,12 +235,19 @@ export function useMyJoker(opts: {
   // joker non utilisable ici ou jokers désactivés par l'hôte = grisé.
   const visible = connected;
 
-  const doUse = async (id: string) => {
+  const doUse = async (id: string, cellId?: string) => {
     if (busy || jokersUsed.includes(id) || jokersUsed.length >= MAX_JOKERS_PER_GAME) return;
+    // Rattrapage / souvenir / échange : premier tap = mode choix de
+    // case, le joker n'est consommé qu'au tap sur la case choisie.
+    if ((SELECTION_JOKERS as string[]).includes(id) && !cellId) {
+      setSelecting((prev) => (prev === id ? null : id));
+      setError('');
+      return;
+    }
     setBusy(id);
     setError('');
     try {
-      const res: any = await apiUseJoker(roomCode, player.id, id as any);
+      const res: any = await apiUseJoker(roomCode, player.id, id as any, cellId);
       if (!res || res.ok === false) {
         setError(
           (res && (res.error || res.message)) ||
@@ -223,6 +255,7 @@ export function useMyJoker(opts: {
         );
         return;
       }
+      setSelecting(null);
       setLocalUsed((prev) => cleanJokersUsed([...prev, ...((res.jokersUsed as string[]) || []), id]));
       const parsed = parsePrivateState(res);
       setPriv((prev) => ({
@@ -236,6 +269,8 @@ export function useMyJoker(opts: {
         timeBonusUntil:
           res.timeBonusUntil ?? parsed.state.timeBonusUntil ?? prev.timeBonusUntil,
         secondRound: id === 'second' ? room.currentQ : parsed.state.secondRound ?? prev.secondRound,
+        regridRound: id === 'regrid' ? room.currentQ : parsed.state.regridRound ?? prev.regridRound,
+        souvenirCellId: id === 'souvenir' ? (cellId ?? null) : parsed.state.souvenirCellId ?? prev.souvenirCellId,
         shieldRound: id === 'shield' ? room.currentQ : parsed.state.shieldRound ?? prev.shieldRound,
         doubleArmed: id === 'double' ? true : parsed.state.doubleArmed,
       }));
@@ -277,6 +312,13 @@ export function useMyJoker(opts: {
     secondAvailable,
     secondConsumed: secondConsumedRound === room.currentQ || priv.secondConsumedRound === room.currentQ,
     markSecondConsumed: () => setSecondConsumedRound(room.currentQ),
+    regridAvailable,
+    regridConsumed: regridConsumedRound === room.currentQ || priv.regridConsumedRound === room.currentQ,
+    markRegridConsumed: () => setRegridConsumedRound(room.currentQ),
+    souvenirCellId,
+    selecting,
+    cancelSelection: () => setSelecting(null),
+    useOnCell: (cellId: string) => { if (selecting) void doUse(selecting, cellId); },
     shieldActive,
     shieldProtectedRound,
     doubleArmed,
@@ -294,10 +336,15 @@ export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
     joker.doubleArmed ? '✨ Étoiles doublées' : null,
     joker.bonusLeft > 0 ? `⏱️ Temps bonus ${Math.ceil(joker.bonusLeft)} s` : null,
     joker.secondAvailable && !joker.secondConsumed ? '🔁 Seconde chance prête' : null,
+    joker.regridAvailable && !joker.regridConsumed ? '🔄 Seconde grille : retapez une case' : null,
+    joker.souvenirCellId ? '📌 Tampon souvenir posé' : null,
     joker.shieldActive ? '🛡️ Bouclier actif' : null,
   ].filter(Boolean) as string[];
   const usedNames = joker.jokersUsed.map((id) => joker.meta[id]?.name || id);
-  const status = joker.error
+  const selectingName = joker.selecting ? joker.meta[joker.selecting]?.name || joker.selecting : null;
+  const status = joker.selecting
+    ? `🃏 ${selectingName} : tape la case de ta grille${joker.selecting === 'catchup' ? ' que tu avais oubliée' : joker.selecting === 'souvenir' ? ' à marquer' : ' à échanger'}`
+    : joker.error
     ? `⚠️ ${joker.error}`
     : !joker.jokersEnabled
       ? '🚫 Jokers désactivés par l’hôte'
@@ -334,7 +381,7 @@ export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
             <button
               key={id}
               type="button"
-              className={`joker-pill state-${state} ${id === 'double' && joker.doubleArmed ? 'pulse' : ''} ${joker.busy === id ? 'busy' : ''}`}
+              className={`joker-pill state-${state} ${id === 'double' && joker.doubleArmed ? 'pulse' : ''} ${joker.busy === id ? 'busy' : ''} ${joker.selecting === id ? 'selecting' : ''}`}
               disabled={!isUsable}
               title={`${meta?.name || id} — ${meta?.desc || ''} (×${qty})`}
               aria-label={`${meta?.name || id}, ${qty} en stock${isUsed ? ', déjà utilisé dans cette partie' : isUsable ? ', un tap pour activer' : ', non utilisable pour le moment'}`}
@@ -360,8 +407,13 @@ export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
         })}
       </div>
       {status && (
-        <div className={`joker-pill-status ${joker.error ? 'error' : ''}`} role={joker.error ? 'alert' : 'status'}>
+        <div className={`joker-pill-status ${joker.error && !joker.selecting ? 'error' : ''}`} role={joker.error && !joker.selecting ? 'alert' : 'status'}>
           {status}
+          {joker.selecting && (
+            <button type="button" className="joker-select-cancel" onClick={joker.cancelSelection}>
+              Annuler
+            </button>
+          )}
         </div>
       )}
     </section>

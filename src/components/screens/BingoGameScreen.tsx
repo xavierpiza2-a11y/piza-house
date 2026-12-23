@@ -101,7 +101,7 @@ const BingoCountdown: React.FC<{
 // re-rendre/repeindre toutes les cases. Les props sont primitives et
 // le callback de tap est stable (voir tapRef plus bas).
 const BingoCellButton = memo(function BingoCellButton({
-  cell, className, disabled, showStamp, wrongStamp, stampId, ariaLabel, onTap,
+  cell, className, disabled, showStamp, wrongStamp, stampId, ariaLabel, onTap, souvenir,
 }: {
   cell: BingoCell;
   className: string;
@@ -111,6 +111,7 @@ const BingoCellButton = memo(function BingoCellButton({
   stampId?: string | null;
   ariaLabel: string;
   onTap: (cellId: string) => void;
+  souvenir?: boolean;
 }) {
   return (
     <button
@@ -127,6 +128,9 @@ const BingoCellButton = memo(function BingoCellButton({
           <StampArt stampId={stampId} />
         </span>
       )}
+      {souvenir && !showStamp && (
+        <span className="bingo-souvenir-pin" aria-hidden="true">📌</span>
+      )}
     </button>
   );
 }, (prev, next) => (
@@ -141,6 +145,7 @@ const BingoCellButton = memo(function BingoCellButton({
   && prev.stampId === next.stampId
   && prev.ariaLabel === next.ariaLabel
   && prev.onTap === next.onTap
+  && prev.souvenir === next.souvenir
 ));
 
 export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
@@ -284,8 +289,9 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   // Bonus personnel +5 s : tampon actif même compteur général à 0.
   const bonusActive = joker.bonusLeft > 0;
   const effectiveExpired = timeLeft <= 0 && !bonusActive;
-  // Seconde chance : grille réactivée pour un seul changement de tampon.
-  const canChangeAttempt = !!myAttempt && joker.secondAvailable && !isReveal;
+  // Seconde chance / seconde grille : grille réactivée pour un seul
+  // changement de tampon.
+  const canChangeAttempt = !!myAttempt && (joker.secondAvailable || joker.regridAvailable) && !isReveal;
   const myStampId = equippedId(room.players?.[player.id] || player, 'stamp');
   const myStamp = stampIcon(myStampId);
 
@@ -309,14 +315,22 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
       }
       return;
     }
+    // Joker en mode choix de case (rattrapage / souvenir / échange) :
+    // le tap sur la case consomme le joker, validé côté serveur.
+    if (joker.selecting && cellId) {
+      joker.useOnCell(cellId);
+      return;
+    }
     if (sending || isReveal || effectiveExpired || audioPending) return;
-    if (myAttempt && !joker.secondAvailable) return;
-    const isSecondChange = !!myAttempt;
+    if (myAttempt && !joker.secondAvailable && !joker.regridAvailable) return;
+    const isSecondChange = !!myAttempt && joker.secondAvailable;
+    const isRegridChange = !!myAttempt && !joker.secondAvailable && joker.regridAvailable;
     setSending(true);
     setLocalAttempt({ round: room.currentQ, cellId });
     try {
       const res = await sendBingoTap(roomCode, player.id, room.currentQ, cellId);
       if (isSecondChange && res.success) joker.markSecondConsumed();
+      if (isRegridChange && res.success) joker.markRegridConsumed();
     } finally {
       setSending(false);
     }
@@ -524,10 +538,15 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                       else if (isLoto && cell.kind === 'number' && !visualStamped && drawnSet.has(Number(cell.label))) cls += ' drawn-hit';
                       if (!isOriginal && isMine && !isReveal) cls += ' pending';
                       if (!isOriginal && isMine && isReveal) cls += myAttempt?.correct ? ' stamped' : ' wrong';
+                      const isSouvenir = !isOriginal && joker.souvenirCellId === cell.id && !visualStamped;
+                      if (isSouvenir) cls += ' souvenir';
+                      if (!isOriginal && joker.selecting && !visualStamped && cell.kind !== 'free') cls += ' joker-selectable';
                       if (isOriginal && shakeCell === cell.id) cls += ' shake';
                       const disabled = isOriginal
                         ? visualStamped || cell.kind === 'free' || cell.kind === 'empty' || !!stageStop
-                        : cell.stamped || (!!myAttempt && !canChangeAttempt) || isReveal || effectiveExpired || sending || audioPending;
+                        : joker.selecting
+                          ? cell.stamped || cell.kind === 'free' || !!joker.busy
+                          : cell.stamped || (!!myAttempt && !canChangeAttempt) || isReveal || effectiveExpired || sending || audioPending;
                       return (
                         <BingoCellButton
                           key={cell.id}
@@ -537,8 +556,9 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                           showStamp={(visualStamped || (!isOriginal && isMine)) && cell.kind !== 'free' && cell.kind !== 'empty'}
                           wrongStamp={!isOriginal && isMine && isReveal && !myAttempt?.correct}
                           stampId={myStampId}
-                          ariaLabel={`${isLoto ? `Carton ${cardIndex + 1}, ` : ''}${cell.label}${cell.sublabel ? `, ${cell.sublabel}` : ''}${visualStamped ? ', tamponnée' : ''}`}
+                          ariaLabel={`${isLoto ? `Carton ${cardIndex + 1}, ` : ''}${cell.label}${cell.sublabel ? `, ${cell.sublabel}` : ''}${visualStamped ? ', tamponnée' : ''}${isSouvenir ? ', tampon souvenir posé' : ''}`}
                           onTap={stableTap}
+                          souvenir={isSouvenir}
                         />
                       );
                     })}
@@ -589,7 +609,9 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                 onClick={() => tap(null)}
               >
                 {canChangeAttempt
-                  ? '🔁 Seconde chance : change ton tampon, ou déclare « pas sur ma grille »'
+                  ? joker.secondAvailable
+                    ? '🔁 Seconde chance : change ton tampon, ou déclare « pas sur ma grille »'
+                    : '🔄 Seconde grille : nouvel essai sans bonus rapidité'
                   : myAttempt
                     ? myAttemptCellId === null
                       ? '🙈 Noté : pas sur ta grille'

@@ -8,6 +8,7 @@ import {
   bingoChallengeForRound,
   bingoSpeedBonus,
   BingoMilestoneKind,
+  cellLabel,
   cellMatchesQuestion,
   completedGameLines,
   completedLines,
@@ -294,7 +295,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
 // bouclier) vit dans shopInternal, jamais diffusé aux autres joueurs.
 
 export type JokerActivationResult =
-  | { ok: true; jokerId: JokerId; jokersUsed: JokerId[]; jokersRemaining: number; hintEliminated?: number; timeBonusUntil?: number }
+  | { ok: true; jokerId: JokerId; jokersUsed: JokerId[]; jokersRemaining: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string }
   | { error: string; status: number };
 
 function shopPlayer(room: Room, playerId: string) {
@@ -354,12 +355,54 @@ export function shiftTimeBonuses(room: Room, deltaMs: number): void {
 
 const isMusicalBingo = (room: Room) => isBingoType(room.gameType) && !isNumberGameType(room.gameType);
 
+// Tampon hors révélation (rattrapage) : case + étapes éventuelles,
+// bonus premier si personne ne l'a encore pris, jamais de rapidité.
+// Le serveur seul décide : la case doit être non tamponnée.
+function stampCellWithMilestones(
+  room: Room,
+  playerId: string,
+  cell: { id: string; stamped: boolean },
+  now: number,
+  announceRound: number
+): number {
+  cell.stamped = true;
+  let points = BINGO_POINTS.cell;
+  const firstMilestones = ensureFirstMilestones(room);
+  const milestones = room.bingo!.milestones[playerId] || (room.bingo!.milestones[playerId] = {});
+  const lines = completedLines(room.bingo!.grids[playerId] || [], room.bingo!.size);
+  let firstBonusTotal = 0;
+  const award = (kind: BingoMilestone) => {
+    milestones[kind] = true;
+    let firstBonus = 0;
+    if (!firstMilestones[kind]?.length) {
+      firstMilestones[kind] = [playerId];
+      firstBonus = BINGO_FIRST_BONUS[kind];
+      firstBonusTotal += firstBonus;
+    }
+    points += BINGO_POINTS[kind] + firstBonus;
+    room.bingo!.announcements.push({
+      round: announceRound, playerId, kind,
+      points: BINGO_POINTS[kind] + firstBonus,
+      ...(firstBonus ? { firstBonus } : {}),
+      ts: now,
+    });
+  };
+  if (lines >= 1 && !milestones.quine) award('quine');
+  if (lines >= 2 && !milestones.double) award('double');
+  if (isCartonPlein(room.bingo!.grids[playerId] || []) && !milestones.carton) award('carton');
+  addBingoBonusTotals(room, playerId, 0, firstBonusTotal);
+  if (!room.scores) room.scores = {};
+  room.scores[playerId] = (room.scores[playerId] || 0) + points;
+  return points;
+}
+
 export function activateJoker(
   room: Room,
   playerId: string,
   jokerId: JokerId,
   now: number,
-  claimId?: string
+  claimId?: string,
+  cellId?: string
 ): JokerActivationResult {
   if (room.jokersEnabled === false) {
     return { error: "Les jokers sont désactivés pour cette partie.", status: 409 };
@@ -387,6 +430,7 @@ export function activateJoker(
 
   let hintEliminated: number | undefined;
   let timeBonusUntil: number | undefined;
+  let jokerPoints: number | undefined;
 
   switch (jokerId) {
     case 'hint': {
@@ -436,6 +480,140 @@ export function activateJoker(
       player.jokerState = { ...(player.jokerState || {}), secondRound: room.currentQ };
       break;
     }
+    case 'catchup': {
+      // Rattrapage : tamponner la case oubliée de la manche révélée,
+      // pendant la révélation / l'interlude ou la manche suivante.
+      // Points de case (+ étapes) sans bonus rapidité, validé serveur :
+      // la case doit correspondre au titre révélé et être non tamponnée.
+      if (!isMusicalBingo(room) || !room.bingo || !room.bingoInternal) {
+        return { error: "Le rattrapage n'est utilisable qu'aux bingos musicaux.", status: 400 };
+      }
+      const missedRound =
+        room.phase === 'reveal' ? room.currentQ
+        : room.phase === 'interlude' ? (room.interludeRound ?? room.currentQ)
+        : room.phase === 'music' ? room.currentQ - 1
+        : -1;
+      if (missedRound < 0 || !room.bingoInternal.revealedRounds.includes(missedRound)) {
+        return { error: 'Le rattrapage s’utilise à la révélation ou à la manche suivante, sur un titre oublié.', status: 409 };
+      }
+      ensureBingoGrid(room, playerId);
+      const grid = room.bingo.grids[playerId] || [];
+      const cell = cellId ? grid.find((c) => c.id === cellId) : undefined;
+      if (!cell || cell.kind === 'free') return { error: 'Choisis la case oubliée sur ta grille.', status: 400 };
+      if (cell.stamped) return { error: 'Cette case est déjà tamponnée.', status: 409 };
+      const matches = cellMatchesQuestion(
+        cell.id, missedRound, room.questions,
+        room.bingoInternal.cellQuestion[playerId] || {},
+        room.bingoInternal.cellCategory[playerId] || {}
+      );
+      if (!matches) {
+        return { error: 'Cette case ne correspond pas au titre révélé : rattrapage impossible.', status: 409 };
+      }
+      jokerPoints = stampCellWithMilestones(room, playerId, cell, now, room.currentQ);
+      // Compatibilité XP/badges/série : la manche oubliée devient juste,
+      // points ajoutés à ceux déjà éventuellement gagnés sur la manche.
+      if (!room.answers) room.answers = {};
+      if (!room.answers[missedRound]) room.answers[missedRound] = {};
+      const prev = room.answers[missedRound][playerId];
+      const q = room.questions[missedRound];
+      room.answers[missedRound][playerId] = {
+        choice: q ? q.answer : (prev?.choice ?? -1),
+        points: (prev?.points || 0) + jokerPoints,
+        time: prev?.time || 0,
+        ts: prev?.ts || now,
+      };
+      const internal = shopPlayer(room, playerId);
+      if (internal.souvenirCellId === cell.id) {
+        internal.souvenirDone = true;
+        player.jokerState = { ...(player.jokerState || {}), souvenirCellId: undefined };
+      }
+      break;
+    }
+    case 'regrid': {
+      // Seconde grille : après une tentative posée, rouvre la grille
+      // pour un nouvel essai sur la même manche, sans bonus rapidité.
+      // Aucune fuite : le serveur ne dit pas si la tentative était juste.
+      if (!isMusicalBingo(room)) {
+        return { error: "La seconde grille n'est utilisable qu'aux bingos musicaux.", status: 400 };
+      }
+      if (room.phase !== 'music') {
+        return { error: "La seconde grille s'utilise pendant la manche, avant la révélation.", status: 409 };
+      }
+      if (!hasPlayedCurrentRound(room, playerId)) {
+        return { error: 'Pose d’abord une tentative : la seconde grille rouvre ta grille après une erreur.', status: 409 };
+      }
+      const state = player.jokerState;
+      const personalDeadline =
+        state?.timeRound === room.currentQ && state.timeBonusUntil
+          ? Math.max(deadline, state.timeBonusUntil)
+          : deadline;
+      if (now > personalDeadline + ANSWER_GRACE_SEC * 1000) {
+        return { error: 'Temps écoulé pour cette manche.', status: 409 };
+      }
+      const internal = shopPlayer(room, playerId);
+      internal.regridArmedRound = room.currentQ;
+      internal.regridConsumedRound = undefined;
+      player.jokerState = { ...(player.jokerState || {}), regridRound: room.currentQ, regridConsumedRound: undefined };
+      break;
+    }
+    case 'souvenir': {
+      // Tampon souvenir : marque une case incertaine ; si un titre
+      // correspondant sort à partir de maintenant, elle se tamponne
+      // toute seule à la révélation (points sans rapidité). Jamais
+      // rétroactif sur un titre déjà révélé.
+      if (!isMusicalBingo(room) || !room.bingo || !room.bingoInternal) {
+        return { error: "Le tampon souvenir n'est utilisable qu'aux bingos musicaux.", status: 400 };
+      }
+      ensureBingoGrid(room, playerId);
+      const grid = room.bingo.grids[playerId] || [];
+      const cell = cellId ? grid.find((c) => c.id === cellId) : undefined;
+      if (!cell || cell.kind === 'free') return { error: 'Choisis la case à marquer sur ta grille.', status: 400 };
+      if (cell.stamped) return { error: 'Cette case est déjà tamponnée.', status: 409 };
+      const internal = shopPlayer(room, playerId);
+      internal.souvenirCellId = cell.id;
+      internal.souvenirDone = false;
+      internal.souvenirFromRound = room.phase === 'music' ? room.currentQ : room.currentQ + 1;
+      player.jokerState = { ...(player.jokerState || {}), souvenirCellId: cell.id };
+      break;
+    }
+    case 'swap': {
+      // Échange : une case non tamponnée contre un titre du réservoir
+      // (pool de la playlist) pas encore joué et absent de la grille,
+      // avant la moitié de la partie. Choix 100 % serveur.
+      if (!isMusicalBingo(room) || !room.bingo || !room.bingoInternal) {
+        return { error: "L'échange n'est utilisable qu'aux bingos musicaux.", status: 400 };
+      }
+      if (room.currentQ * 2 >= room.questions.length) {
+        return { error: "L'échange s'utilise avant la moitié de la partie.", status: 409 };
+      }
+      ensureBingoGrid(room, playerId);
+      const grid = room.bingo.grids[playerId] || [];
+      const cell = cellId ? grid.find((c) => c.id === cellId) : undefined;
+      if (!cell || cell.kind === 'free') return { error: 'Choisis la case à échanger sur ta grille.', status: 400 };
+      if (cell.stamped) return { error: 'Cette case est déjà tamponnée : échange impossible.', status: 409 };
+      const cellQuestion = room.bingoInternal.cellQuestion[playerId] || (room.bingoInternal.cellQuestion[playerId] = {});
+      const cellCategory = room.bingoInternal.cellCategory[playerId] || (room.bingoInternal.cellCategory[playerId] = {});
+      const onGrid = new Set(Object.values(cellQuestion));
+      const labels = new Set(grid.filter((c) => c.id !== cell.id).map((c) => c.label));
+      const candidates = room.questions
+        .map((q, i) => i)
+        .filter((i) => i > revealedUpTo(room) && !(room.phase === 'music' && i === room.currentQ)
+          && !onGrid.has(i) && !labels.has(cellLabel(room.questions[i]).label));
+      if (!candidates.length) return { error: 'Aucun titre disponible dans le réservoir pour un échange.', status: 409 };
+      const picked = candidates[Math.floor(Math.random() * candidates.length)];
+      const { label, sublabel } = cellLabel(room.questions[picked]);
+      cell.kind = 'track';
+      cell.label = label;
+      cell.sublabel = sublabel;
+      cellQuestion[cell.id] = picked;
+      delete cellCategory[cell.id];
+      const internal = shopPlayer(room, playerId);
+      if (internal.souvenirCellId === cell.id) {
+        internal.souvenirDone = true;
+        player.jokerState = { ...(player.jokerState || {}), souvenirCellId: undefined };
+      }
+      break;
+    }
     case 'shield': {
       if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
         return { error: "Le bouclier n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
@@ -471,6 +649,8 @@ export function activateJoker(
     jokersRemaining: MAX_JOKERS_PER_GAME - player.jokersUsed.length,
     hintEliminated,
     timeBonusUntil,
+    ...(jokerPoints !== undefined ? { points: jokerPoints } : {}),
+    ...(cellId ? { cellId } : {}),
   };
 }
 
@@ -514,6 +694,12 @@ export function privateJokerState(room: Room, playerId: string) {
       ...(internal?.secondConsumedRound !== undefined
         ? { secondConsumedRound: internal.secondConsumedRound }
         : {}),
+      ...(internal?.regridConsumedRound !== undefined
+        ? { regridConsumedRound: internal.regridConsumedRound }
+        : {}),
+      ...(internal?.souvenirCellId && !internal.souvenirDone
+        ? { souvenirCellId: internal.souvenirCellId }
+        : { souvenirCellId: undefined }),
       ...(hintEliminated !== undefined ? { hintEliminated } : {}),
     },
     secondConsumedRound: internal?.secondConsumedRound,
@@ -813,6 +999,7 @@ export type BingoTapResult =
       speedBonus?: number;
       firstBonus?: number;
       secondChanceUsed?: boolean;
+      regridUsed?: boolean;
       reason?: 'not-drawn' | 'already-stamped' | 'free' | 'pass';
     }
   | { error: string; status: number };
@@ -955,7 +1142,15 @@ export function recordBingoTap(
     !!room.bingo.attempts[roundKey][playerId] &&
     internal?.secondArmedRound === room.currentQ &&
     internal.secondConsumedRound !== room.currentQ;
-  if (room.bingo.attempts[roundKey][playerId] && !secondChance) {
+  // Seconde grille : nouvel essai après une tentative, sans rapidité.
+  // La seconde chance (qui garde la rapidité) passe d'abord si les
+  // deux sont armées.
+  const regrid =
+    !!room.bingo.attempts[roundKey][playerId] &&
+    !secondChance &&
+    internal?.regridArmedRound === room.currentQ &&
+    internal.regridConsumedRound !== room.currentQ;
+  if (room.bingo.attempts[roundKey][playerId] && !secondChance && !regrid) {
     return { error: 'Une seule tentative par manche.', status: 409 };
   }
   // Joker temps : deadline personnelle étendue (+5 s), même grâce réseau.
@@ -981,7 +1176,7 @@ export function recordBingoTap(
       room.bingoInternal.cellQuestion[playerId] || {},
         room.bingoInternal.cellCategory[playerId] || {}
       ));
-  const speedBonus = cellId === null
+  const speedBonus = cellId === null || regrid
     ? 0
     : bingoSpeedBonus(now - effectiveMusicStartedAt(room, now), answerTime(room.gameType));
   room.bingo.attempts[roundKey][playerId] = { cellId, ts: now, speedBonus };
@@ -992,7 +1187,16 @@ export function recordBingoTap(
     const player = room.players[playerId];
     player.jokerState = { ...(player.jokerState || {}), secondConsumedRound: room.currentQ };
   }
-  return { ok: true, ...(secondChance ? { secondChanceUsed: true } : {}) };
+  if (regrid && internal) {
+    internal.regridConsumedRound = room.currentQ;
+    const player = room.players[playerId];
+    player.jokerState = { ...(player.jokerState || {}), regridConsumedRound: room.currentQ };
+  }
+  return {
+    ok: true,
+    ...(secondChance ? { secondChanceUsed: true } : {}),
+    ...(regrid ? { regridUsed: true } : {}),
+  };
 }
 
 // Applique les tentatives d'une manche à sa révélation : tampons, points,
@@ -1024,6 +1228,7 @@ export function applyBingoReveal(room: Room, round: number, now: number = Date.n
     kinds: BingoMilestone[];
     points: number;
     firstBonus: number;
+    souvenir?: boolean;
   }
   const plans: RevealPlan[] = entries.map(([playerId, attempt]) => {
     const correct = !!room.bingoInternal!.attemptCorrect[roundKey]?.[playerId];
@@ -1048,6 +1253,52 @@ export function applyBingoReveal(room: Room, round: number, now: number = Date.n
     }
     return { playerId, attempt, correct, speedBonus, kinds, points, firstBonus: 0 };
   });
+
+  // Tampon souvenir : la case marquée se tamponne toute seule si le
+  // titre de la manche lui correspond (manches éligibles seulement,
+  // jamais rétroactif). Points sans rapidité ; pour le bonus premier,
+  // son horodatage est celui de la révélation : les tentatives
+  // normales, plus tôt, passent devant.
+  for (const [playerId, internal] of Object.entries(room.shopInternal?.players || {})) {
+    if (!internal.souvenirCellId || internal.souvenirDone) continue;
+    if (round < (internal.souvenirFromRound ?? 0)) continue;
+    const grid = room.bingo.grids[playerId] || [];
+    const cell = grid.find((c) => c.id === internal.souvenirCellId);
+    if (!cell || cell.stamped) {
+      internal.souvenirDone = true;
+      const player = room.players?.[playerId];
+      if (player) player.jokerState = { ...(player.jokerState || {}), souvenirCellId: undefined };
+      continue;
+    }
+    const matches = cellMatchesQuestion(
+      cell.id, round, room.questions,
+      room.bingoInternal.cellQuestion[playerId] || {},
+      room.bingoInternal.cellCategory[playerId] || {}
+    );
+    if (!matches) continue;
+    internal.souvenirDone = true;
+    const player = room.players?.[playerId];
+    if (player) player.jokerState = { ...(player.jokerState || {}), souvenirCellId: undefined };
+    let points = BINGO_POINTS.cell;
+    const kinds: BingoMilestone[] = [];
+    const simulated = grid.map((c) => c.id === cell.id ? { ...c, stamped: true } : c);
+    const milestones = room.bingo.milestones[playerId] || {};
+    const lines = completedLines(simulated, room.bingo.size);
+    if (lines >= 1 && !milestones.quine) kinds.push('quine');
+    if (lines >= 2 && !milestones.double) kinds.push('double');
+    if (isCartonPlein(simulated) && !milestones.carton) kinds.push('carton');
+    for (const kind of kinds) points += BINGO_POINTS[kind];
+    plans.push({
+      playerId,
+      attempt: { cellId: cell.id, ts: now },
+      correct: true,
+      speedBonus: 0,
+      kinds,
+      points,
+      firstBonus: 0,
+      souvenir: true,
+    });
+  }
 
   const firstMilestones = ensureFirstMilestones(room);
   const firstShare = new Map<string, number>();
@@ -1094,13 +1345,15 @@ export function applyBingoReveal(room: Room, round: number, now: number = Date.n
     attempt.speedBonus = plan.speedBonus;
     attempt.firstBonus = plan.firstBonus;
     addBingoBonusTotals(room, playerId, plan.speedBonus, plan.firstBonus);
-    // Compatibilité XP/badges/classement : choice = bonne réponse si juste
+    // Compatibilité XP/badges/classement : choice = bonne réponse si juste.
+    // Fusion : tentative et tampon souvenir peuvent coexister sur la manche.
     const q = room.questions[round];
+    const prevAnswer = room.answers[round][playerId];
     room.answers[round][playerId] = {
-      choice: correct && q ? q.answer : -1,
-      points: plan.points,
-      time: Math.max(0, (attempt.ts - (room.musicStartedAt || attempt.ts)) / 1000),
-      ts: attempt.ts,
+      choice: correct && q ? q.answer : (prevAnswer?.choice ?? -1),
+      points: (prevAnswer?.points || 0) + plan.points,
+      time: prevAnswer?.time ?? Math.max(0, (attempt.ts - (room.musicStartedAt || attempt.ts)) / 1000),
+      ts: prevAnswer?.ts ?? attempt.ts,
     };
     room.scores[playerId] = (room.scores[playerId] || 0) + plan.points;
   }

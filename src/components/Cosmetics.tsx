@@ -87,9 +87,33 @@ export const JOKER_FALLBACK: Record<
     price: 80,
     desc: 'Les étoiles que tu gagnes en fin de partie sont doublées. À activer avant ou pendant la partie.',
   },
+  catchup: {
+    name: 'Rattrapage',
+    emoji: '🩹',
+    price: 60,
+    desc: 'Bingo musical : à la révélation ou à la manche suivante, tamponne la case que tu avais oubliée. Points sans bonus rapidité.',
+  },
+  regrid: {
+    name: 'Seconde grille',
+    emoji: '🔄',
+    price: 70,
+    desc: 'Bingo musical : après une tentative, rouvre ta grille pour un nouvel essai sur la même manche, sans bonus rapidité.',
+  },
+  souvenir: {
+    name: 'Tampon souvenir',
+    emoji: '📌',
+    price: 40,
+    desc: 'Bingo musical : marque une case dont tu n’es pas sûr ; si le titre sort plus tard, elle se tamponne toute seule.',
+  },
+  swap: {
+    name: 'Échange',
+    emoji: '🔀',
+    price: 80,
+    desc: 'Bingo musical : avant la moitié de la partie, échange une case non tamponnée contre un titre du réservoir.',
+  },
 };
 
-export const JOKER_ORDER = ['hint', 'time', 'second', 'shield', 'double'];
+export const JOKER_ORDER = ['hint', 'time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double'];
 
 /** Normalise un catalogue backend (tableau / record par id / record par catégorie). */
 export function normalizeCatalog(raw: unknown): any[] {

@@ -128,7 +128,7 @@ Les étoiles gagnées en partie peuvent être dépensées dans la boutique :
 - effets de victoire ;
 - jokers consommables.
 
-Les jokers disponibles sont notamment **Indice**, **+5 secondes**, **Seconde chance**, **Bouclier de série** et **Étoiles doublées**. Un joueur peut utiliser jusqu'à 3 jokers par partie, de types différents, et l'hôte peut désactiver les jokers avant le démarrage. Les pastilles jokers ne s'affichent que pendant la partie, pas dans le salon d'attente.
+Les jokers disponibles sont notamment **Indice** (Blind Test), **+5 secondes**, **Seconde chance**, **Seconde grille** (nouvel essai après une tentative, sans bonus rapidité), **Rattrapage** (case oubliée tamponnée à la révélation ou à la manche suivante, sans bonus rapidité), **Tampon souvenir** (case marquée qui se tamponne seule si le titre sort plus tard), **Échange** (case non tamponnée contre un titre du réservoir, avant la moitié de la partie), **Bouclier de série** et **Étoiles doublées**. Les quatre nouveaux jokers de rattrapage sont réservés aux bingos musicaux ; seuls les jokers utilisables dans le mode sont affichés en partie. Un joueur peut utiliser jusqu'à 3 jokers par partie, de types différents, et l'hôte peut désactiver les jokers avant le démarrage. Les pastilles jokers ne s'affichent que pendant la partie, pas dans le salon d'attente.
 
 Les prix, soldes, inventaires, équipements et effets des jokers sont vérifiés côté serveur.
 

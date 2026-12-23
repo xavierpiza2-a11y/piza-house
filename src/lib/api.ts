@@ -1088,6 +1088,8 @@ export interface UseJokerResponse {
   jokersRemaining?: number;
   hintEliminated?: number;
   timeBonusUntil?: number;
+  points?: number;
+  cellId?: string;
   profile?: UserProfile;
   jokers?: JokerInventory;
   room?: Room;
@@ -1099,13 +1101,14 @@ export interface UseJokerResponse {
 export async function useJoker(
   code: string,
   playerId: string,
-  jokerId: JokerId
+  jokerId: JokerId,
+  cellId?: string
 ): Promise<UseJokerResponse> {
   try {
     const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/use-joker`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerId, jokerId }),
+      body: JSON.stringify({ playerId, jokerId, ...(cellId ? { cellId } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, jokerId, error: data.error || 'Joker refusé.' };

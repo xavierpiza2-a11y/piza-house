@@ -3778,6 +3778,31 @@ textarea.inp {
 }
 .joker-pill-status.error { color: #ffb4ab; }
 .joker-bar-wrap.musical-jokers { padding: 2px 0 0; }
+/* 8 jokers utilisables en bingo musical : pastilles resserrées pour
+   tenir sur un téléphone sans défilement horizontal. */
+.musical-jokers .joker-pills { gap: 6px; flex-wrap: wrap; }
+.musical-jokers .joker-pill { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+.joker-pill.selecting {
+  border-color: #4ade80;
+  box-shadow: 0 0 20px rgba(74,222,128,.95);
+  transform: scale(1.12);
+}
+.joker-select-cancel {
+  margin-left: 8px; padding: 2px 10px; border-radius: 999px;
+  border: 1.5px solid rgba(255,255,255,.5); background: rgba(0,0,0,.35);
+  color: #fff; font: inherit; font-size: 11px; font-weight: 900; cursor: pointer;
+}
+/* Choix de case pour rattrapage / souvenir / échange */
+.bingo-cell.joker-selectable {
+  outline: 2px dashed rgba(74,222,128,.9); outline-offset: -3px;
+  cursor: pointer;
+}
+.bingo-cell.souvenir { outline: 2px solid rgba(255,215,0,.85); outline-offset: -3px; }
+.bingo-souvenir-pin {
+  position: absolute; top: 1px; right: 3px; z-index: 4;
+  font-size: 14px; pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,.7));
+}
 .joker-bar-wrap.original-jokers { padding-top: 2px; padding-bottom: 2px; }
 .original-fit .joker-pill { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
 

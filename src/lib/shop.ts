@@ -3,7 +3,7 @@
 // pour les prix : le client n'envoie jamais de montant.
 
 export type CosmeticKind = 'frame' | 'title' | 'stamp' | 'victory';
-export type JokerId = 'hint' | 'time' | 'second' | 'shield' | 'double';
+export type JokerId = 'hint' | 'time' | 'second' | 'shield' | 'double' | 'catchup' | 'regrid' | 'souvenir' | 'swap';
 
 export interface ShopCosmetic {
   id: string;
@@ -124,6 +124,12 @@ export const SHOP_JOKERS: ShopJoker[] = [
   { id: 'second', name: 'Seconde chance', desc: 'Change ton tampon une fois au bingo musical.', price: 50, icon: '🔁' },
   { id: 'shield', name: 'Bouclier de série', desc: 'Une mauvaise réponse ne casse pas ta série.', price: 60, icon: '🛡️' },
   { id: 'double', name: 'Étoiles doublées', desc: 'Double les étoiles gagnées en fin de partie.', price: 80, icon: '✨' },
+  // Nouveaux jokers bingos musicaux (validés par Xavier, 23 décembre 2026) :
+  // rattraper une erreur ou un oubli de tampon.
+  { id: 'catchup', name: 'Rattrapage', desc: 'Bingo musical : tamponne une case oubliée à la révélation ou à la manche suivante, points sans bonus rapidité.', price: 60, icon: '🩹' },
+  { id: 'regrid', name: 'Seconde grille', desc: 'Bingo musical : après une tentative, rouvre ta grille pour un nouvel essai, sans bonus rapidité.', price: 70, icon: '🔄' },
+  { id: 'souvenir', name: 'Tampon souvenir', desc: 'Bingo musical : marque une case dont tu n’es pas sûr ; si le titre sort plus tard, elle se tamponne toute seule.', price: 40, icon: '📌' },
+  { id: 'swap', name: 'Échange', desc: 'Bingo musical : échange une case non tamponnée contre un titre du réservoir, avant la moitié de la partie.', price: 80, icon: '🔀' },
 ];
 
 export interface EquippedCosmetics {
@@ -148,21 +154,31 @@ export interface JokerState {
   secondConsumedRound?: number;
   shieldRound?: number;
   doubleArmed?: boolean;
+  // Nouveaux jokers musicaux : case souvenir marquée (grille publique,
+  // aucun secret), manches d'armement pour l'affichage du joueur.
+  souvenirCellId?: string;
+  regridRound?: number;
+  regridConsumedRound?: number;
 }
 
 export const COSMETIC_KINDS: CosmeticKind[] = ['frame', 'title', 'stamp', 'victory'];
-export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double'];
+export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double', 'catchup', 'regrid', 'souvenir', 'swap'];
+
+// Jokers qui demandent de choisir une case de la grille après le tap
+// sur la pastille (le serveur valide la case choisie).
+export const SELECTION_JOKERS: JokerId[] = ['catchup', 'souvenir', 'swap'];
 export const MAX_JOKERS_PER_GAME = 3;
 
 // Jokers réellement utilisables selon le mode (demande Xavier,
 // 23 décembre 2026) : on n'affiche que ceux-là en partie.
 // Blind Test : indice, temps, bouclier, double. Bingos musicaux :
-// temps, seconde chance, bouclier, double. Jeux à numéros (Bingo
+// temps, seconde chance, rattrapage, seconde grille, tampon souvenir,
+// échange, bouclier, double. Jeux à numéros (Bingo
 // Original, Loto traditionnel) : étoiles doublées uniquement.
 export function applicableJokersForGame(gameType?: string): JokerId[] {
   if (gameType === 'blindtest') return ['hint', 'time', 'shield', 'double'];
   if (gameType === 'bingo_classique' || gameType === 'bingo_express' || gameType === 'bingo_defi') {
-    return ['time', 'second', 'shield', 'double'];
+    return ['time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double'];
   }
   if (gameType === 'bingo_original' || gameType === 'loto_traditionnel') return ['double'];
   return [];
@@ -252,7 +268,7 @@ export function jokerById(id: unknown): ShopJoker | undefined {
 }
 
 export function defaultJokerInventory(): JokerInventory {
-  return { hint: 0, time: 0, second: 0, shield: 0, double: 0 };
+  return { hint: 0, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0 };
 }
 
 function cleanCount(value: unknown, max = 9999): number {
