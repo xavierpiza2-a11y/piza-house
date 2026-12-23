@@ -2,11 +2,10 @@
 // par Xavier, masculine chaleureuse). Chaque numéro est annoncé UNE SEULE
 // FOIS à sa sortie, précédé de « le » (« Le 42 ») ; pour les numéros à
 // expression, l'expression typique du loto est dite avant le numéro, dans
-// la même annonce (« Les pompiers, le 18 ! »). Le jeu reste en 1 à 75 ;
-// les fichiers 76 à 90 existent dans la banque pour un futur projet, sans
-// être utilisés ni préchargés ici.
-import { Room } from '../types';
-import { completedLines, isCartonPlein } from './bingo';
+// la même annonce (« Les pompiers, le 18 ! »). Bingo Original en 1 à 75,
+// Loto traditionnel en 1 à 90 : la banque complète 1-90 est utilisée.
+import { Room, isNumberGameType } from '../types';
+import { completedGameLines, isCartonPlein, numberGameMax } from './bingo';
 
 export const ORIGINAL_VOICE_FIRST_GRACE_MS = 1_500;
 // Premier numéro de la partie : le passage salon -> partie (requête de
@@ -17,8 +16,7 @@ export const ORIGINAL_VOICE_FIRST_DRAW_GRACE_MS = 4_000;
 export const ORIGINAL_VOICE_MAX_GAME_NUMBER = 75;
 
 // Expressions de loto validées par Xavier le 17 décembre 2026 (44, 59 et
-// 66 explicitement retirés). 80, 88, 89 et 90 sont en réserve pour son
-// futur projet, hors du jeu actuel limité à 75.
+// 66 explicitement retirés). 80, 88, 89 et 90 servent au Loto traditionnel.
 export const ORIGINAL_NUMBER_EXPRESSIONS: Record<number, string> = {
   1: 'Le petit',
   4: 'La chaise',
@@ -108,7 +106,7 @@ export function pickOriginalEventPhraseIndex(
 // ou carton plein). Pendant un arrêt d'étape, aucun suspense : l'état
 // d'attente de l'étape suivante sera évalué à la relance.
 export function originalSuspensePlayerIds(room: Room): string[] {
-  if (room.gameType !== 'bingo_original' || room.phase !== 'music' || !room.bingo) return [];
+  if (!isNumberGameType(room.gameType) || room.phase !== 'music' || !room.bingo) return [];
   const bingo = room.bingo;
   if (bingo.stageStop) return [];
   const stage = bingo.originalStage || 1;
@@ -121,11 +119,11 @@ export function originalSuspensePlayerIds(room: Room): string[] {
       .filter(({ cell }) => !cell.stamped && cell.kind === 'number' && !drawn.has(Number(cell.label)));
     let waiting = false;
     if (stage >= 3) {
-      waiting = grid.filter((cell) => !cell.stamped).length === 1 && unstamped.length === 1;
-    } else if (completedLines(grid, bingo.size) < stage) {
+      waiting = grid.filter((cell) => cell.kind !== 'empty' && !cell.stamped).length === 1 && unstamped.length === 1;
+    } else if (completedGameLines(room.gameType, grid, bingo.size) < stage) {
       waiting = unstamped.some(({ index }) => {
         const trial = grid.map((cell, i) => (i === index ? { ...cell, stamped: true } : cell));
-        return completedLines(trial, bingo.size) >= stage;
+        return completedGameLines(room.gameType, trial, bingo.size) >= stage;
       });
     }
     if (waiting) ids.push(playerId);
@@ -136,7 +134,7 @@ export function originalSuspensePlayerIds(room: Room): string[] {
 // Catégorie d'annonce d'un arrêt d'étape : l'étape la plus haute
 // franchie, une seule phrase même en cas de saut d'étape.
 export function originalStageVoiceCategory(room: Room): OriginalVoiceEventCategory | null {
-  if (room.gameType !== 'bingo_original' || !room.bingo?.stageStop) return null;
+  if (!isNumberGameType(room.gameType) || !room.bingo?.stageStop) return null;
   if (room.phase !== 'music' && room.phase !== 'scores') return null;
   const highest = Math.max(...room.bingo.stageStop.completedStages);
   return highest >= 3 ? 'carton' : highest === 2 ? 'double' : 'quine';
@@ -164,10 +162,10 @@ export function planOriginalVoiceEvents(
   now: number,
   played: ReadonlySet<string> = new Set()
 ): OriginalVoiceEvent[] {
-  if (room.gameType !== 'bingo_original' || room.phase !== 'music') return [];
+  if (!isNumberGameType(room.gameType) || room.phase !== 'music') return [];
   const bingo = room.bingo;
   const n = bingo?.currentNumber;
-  if (!bingo || n == null || n < 1 || n > ORIGINAL_VOICE_MAX_GAME_NUMBER) return [];
+  if (!bingo || n == null || n < 1 || n > numberGameMax(room.gameType)) return [];
   if (bingo.voiceEnabled === false) return [];
   if (room.pausedAt || bingo.autoPaused || bingo.stageStop) return [];
   // Garde anti-état périmé : « Tirer maintenant » met d'abord l'écran à

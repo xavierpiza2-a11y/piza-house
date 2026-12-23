@@ -9,7 +9,8 @@ export type StudioGameType =
   | 'bingo_classique'
   | 'bingo_express'
   | 'bingo_defi'
-  | 'bingo_original';
+  | 'bingo_original'
+  | 'loto_traditionnel';
 
 export const STUDIO_GAMES: { id: StudioGameType; name: string; emoji: string }[] = [
   { id: 'blindtest', name: 'Blind Test', emoji: '🎤' },
@@ -17,6 +18,7 @@ export const STUDIO_GAMES: { id: StudioGameType; name: string; emoji: string }[]
   { id: 'bingo_express', name: 'Bingo Express', emoji: '⚡' },
   { id: 'bingo_defi', name: 'Bingo Défi', emoji: '🎭' },
   { id: 'bingo_original', name: 'Bingo Original', emoji: '⭐' },
+  { id: 'loto_traditionnel', name: 'Loto traditionnel', emoji: '🎱' },
 ];
 
 export const isStudioGameType = (t?: string): t is StudioGameType =>
@@ -28,7 +30,7 @@ export function studioBlocksForGame(game: StudioGameType): StudioBlock[] {
   // L'Original est un bingo à numéros en défilement continu : aucune
   // génération de playlist, aucun interlude pendant la partie. Seuls les
   // commentaires de scores finaux restent.
-  return game === 'bingo_original'
+  return game === 'bingo_original' || game === 'loto_traditionnel'
     ? ['finalScores']
     : ['generation', 'interlude', 'finalScores'];
 }
@@ -319,7 +321,7 @@ export function normalizeStudioConfig(game: StudioGameType, raw: any): StudioCon
       && data.finalScores !== LEGACY_DEFAULT_FINAL) {
     templates.finalScores = data.finalScores;
   }
-  if (game === 'bingo_original') delete templates.generation;
+  if (game === 'bingo_original' || game === 'loto_traditionnel') delete templates.generation;
 
   return { version: 2, settings, templates };
 }
@@ -401,12 +403,12 @@ export function copyStudioConfig(
     },
     templates: { ...source.templates },
   };
-  if (targetGame === 'bingo_original') {
+  if (targetGame === 'bingo_original' || targetGame === 'loto_traditionnel') {
     // Pas de génération pour l'Original : on ne copie ni template ni réglages musique.
     delete copied.templates.generation;
     copied.settings.generation = defaultStudioSettings(targetGame).generation;
     copied.settings.providers.generation = defaultProviderChoice('generation');
-  } else if (sourceGame === 'bingo_original') {
+  } else if (sourceGame === 'bingo_original' || sourceGame === 'loto_traditionnel') {
     // L'Original n'a pas de réglages de génération : on garde ceux du jeu cible.
     copied.settings.generation = {
       ...currentTarget.settings.generation,
@@ -479,6 +481,7 @@ const GAME_LABEL: Record<StudioGameType, string> = {
   bingo_express: 'Bingo Express',
   bingo_defi: 'Bingo Défi',
   bingo_original: 'Bingo Original',
+  loto_traditionnel: 'Loto traditionnel',
 };
 
 export function defaultTemplate(game: StudioGameType, block: StudioBlock): string {
@@ -526,6 +529,9 @@ ${specific[game] || specific.blindtest}`;
       bingo_original:
         'Tirage {round} du Bingo Original terminé. Numéro tiré : "{answer}". ' +
         'Vocabulaire du jeu : numéros, boules, grille 5×5, quine, double ligne, carton plein. Aucune musique.',
+      loto_traditionnel:
+        'Tirage {round} du Loto traditionnel terminé. Numéro tiré : "{answer}". ' +
+        'Vocabulaire du jeu : numéros 1 à 90, boules, carton 3×9, quine, double quine, carton plein, ambiance salle des fêtes du village. Aucune musique.',
     };
     const bingoEvents = game === 'blindtest'
       ? ''
@@ -544,6 +550,7 @@ Commente cette manche en t’adressant aux joueurs par leur prénom.`;
     bingo_express: 'Bingo Express terminé, partie éclair bouclée ! Classement :',
     bingo_defi: 'Bingo Défi terminé, catégories et défis flash relevés ! Classement :',
     bingo_original: 'Bingo Original terminé, dernier numéro tiré et carton plein ! Classement :',
+    loto_traditionnel: 'Loto traditionnel terminé, dernier numéro tiré et carton plein à la salle des fêtes ! Classement :',
   };
   return `[SEED:{seed}] ${finalContext[game]}
 {ranking}
@@ -587,6 +594,7 @@ export function lockedRules(game: StudioGameType, block: StudioBlock, count?: nu
     bingo_express: 'Vocabulaire : bingo express, grille 3×3, tampons, quine, carton plein.',
     bingo_defi: 'Vocabulaire : bingo défi, cases catégories, défis flash, quine, double ligne, carton plein.',
     bingo_original: 'Vocabulaire : bingo à numéros, boules tirées, grille 5×5, quine, double ligne, carton plein. Aucune musique.',
+    loto_traditionnel: 'Vocabulaire : loto traditionnel, boules tirées 1 à 90, carton 3×9, quine, double quine, carton plein, salle des fêtes du village. Aucune musique.',
   };
   const format = block === 'interlude'
     ? '- Réponds UNIQUEMENT avec ce JSON : {"comment":"ta phrase","emoji":"1 emoji"}'
@@ -679,8 +687,8 @@ export function buildGenerationPrompt(
   config: StudioConfig,
   values: { seed: string; theme: string; count: number; difficulty: string }
 ): BuiltPrompt {
-  if (game === 'bingo_original') {
-    throw new Error('Le Bingo Original est un bingo à numéros : aucune génération de playlist.');
+  if (game === 'bingo_original' || game === 'loto_traditionnel') {
+    throw new Error('Les jeux à numéros n’ont aucune génération de playlist.');
   }
   const template = config.templates.generation || defaultTemplate(game, 'generation');
   const rendered = renderTemplate(template, {
@@ -728,7 +736,7 @@ export function previewPrompt(
   if (block === 'interlude') {
     return buildCommentPrompt(game, block, config, {
       seed: 'exemple', round: 3,
-      answer: game === 'bingo_original' ? '42' : 'Exemple de bonne réponse',
+      answer: game === 'bingo_original' || game === 'loto_traditionnel' ? '42' : 'Exemple de bonne réponse',
       correct: 2, total: 4, found: 'Léa, Hugo',
       scores: 'Léa 300pts | Hugo 180pts | Mia 90pts | Noah 40pts',
       leader: 'Léa', loser: 'Noah',

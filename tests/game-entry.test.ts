@@ -28,13 +28,13 @@ describe('parcours créer / rejoindre dans le jeu', () => {
   });
 
 
-  test("accueil : une seule grille Nos jeux, cinq jeux une seule fois, sans catégories", () => {
+  test("accueil : une seule grille Nos jeux, six jeux une seule fois, sans catégories", () => {
     const src = home();
     expect(src).toContain('<div className="sect-title">Nos jeux</div>');
     expect(src).not.toContain('Principaux jeux');
     expect(src).not.toContain('3 MODES');
     expect(src.match(/className="game-buttons-grid"/g)).toHaveLength(1);
-    const games = ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original'];
+    const games = ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel'];
     const positions = games.map((game) => src.indexOf(`onOpenGame('${game}')`));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -42,7 +42,7 @@ describe('parcours créer / rejoindre dans le jeu', () => {
       expect(src.match(new RegExp(`onOpenGame\\('${game}'\\)`, 'g'))).toHaveLength(1);
       expect(src.match(new RegExp(`gameType="${game}"`, 'g'))).toHaveLength(1);
     }
-    expect(src).toContain('className="game-btn game-btn-original"');
+    expect(src).not.toContain('game-btn-original'); // 6 tuiles égales, aucune centrée
     expect(src).toContain('activeEvent={activeEvent}');
   });
 

@@ -35,14 +35,15 @@ const finalValues = {
 };
 
 describe('Studio IA — jeux et blocs', () => {
-  test('cinq jeux actuels, pas de Quiz', () => {
+  test('six jeux actuels, pas de Quiz', () => {
     expect(STUDIO_GAMES.map((g) => g.id)).toEqual([
-      'blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original',
+      'blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel',
     ]);
   });
 
   test('Original sans génération, autres jeux avec les trois blocs', () => {
     expect(studioBlocksForGame('bingo_original')).toEqual(['finalScores']);
+    expect(studioBlocksForGame('loto_traditionnel')).toEqual(['finalScores']);
     for (const game of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi'] as const) {
       expect(studioBlocksForGame(game)).toEqual(['generation', 'interlude', 'finalScores']);
     }
@@ -51,6 +52,7 @@ describe('Studio IA — jeux et blocs', () => {
   test('génération refusée pour l’Original', async () => {
     await expect(generateQuestions('bingo_original', 'test', 25, 'facile')).rejects.toThrow('numéros');
     await expect(generatePack('bingo_original', 'test', 25, 'facile')).rejects.toThrow('bingos musicaux');
+    await expect(generateQuestions('loto_traditionnel', 'test', 25, 'facile')).rejects.toThrow('numéros');
     expect(() => buildGenerationPrompt('bingo_original', defaultStudioConfig('bingo_original'), {
       seed: 'x', theme: 't', count: 25, difficulty: 'facile',
     })).toThrow('numéros');

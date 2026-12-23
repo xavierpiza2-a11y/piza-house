@@ -11,7 +11,7 @@ import { QrScanner, type QrScanResult } from '../QrScanner';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 
-export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
+export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
 
 const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -164,7 +164,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
         <h2>{game.emoji} {game.name}</h2>
       </div>
 
-      <div className={`game-entry-hero${entryGame === 'bingo_original' ? ' game-entry-hero-original' : ''}`}>
+      <div className={`game-entry-hero${(entryGame === 'bingo_original' || entryGame === 'loto_traditionnel') ? ' game-entry-hero-original' : ''}`}>
         <GameEntryArt gameType={entryGame} label={game.name} activeEvent={activeEvent} />
       </div>
 
@@ -175,7 +175,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
             <button type="button" className="game-entry-pill create" onClick={onCreate}>
               <Icon3D name="create" size={34} />
               <span className="game-entry-pill-title">Créer une salle</span>
-              <span className="game-entry-pill-sub">Choisis la catégorie et invite la famille avec le QR code.</span>
+              <span className="game-entry-pill-sub">{entryGame === 'bingo_original' || entryGame === 'loto_traditionnel' ? 'Ouvre la salle et invite la famille avec le QR code.' : 'Choisis la catégorie et invite la famille avec le QR code.'}</span>
             </button>
             <button type="button" className="game-entry-pill join" onClick={() => setMode('join')}>
               <Icon3D name="join" size={34} />

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Room } from '../../types';
+import { Room, isNumberGameType } from '../../types';
 import { GAMES } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Soundboard } from '../Soundboard';
@@ -47,7 +47,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
         <div className="g-label">{room.title || g.name}</div>
         <div className="g-score">
           <span className="g-score-num text-sm">{room.questions?.length || '—'}</span>
-          <span className="g-score-lbl">{room.gameType === 'bingo_original' ? 'numéros' : room.gameType.startsWith('bingo') ? 'titres' : 'manches'}</span>
+          <span className="g-score-lbl">{isNumberGameType(room.gameType) ? 'numéros' : room.gameType.startsWith('bingo') ? 'titres' : 'manches'}</span>
         </div>
       </div>
 
@@ -161,7 +161,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
             />
           </div>
 
-          {room.gameType === 'bingo_original' && onSetOriginalSpeed && (
+          {isNumberGameType(room.gameType) && onSetOriginalSpeed && (
             <OriginalSpeedSlider seconds={originalDrawIntervalSec(room)} onChange={onSetOriginalSpeed} />
           )}
           </div>

@@ -58,7 +58,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { isBingoType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
+import { isBingoType, isNumberGameType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import {
   cleanEquippedCosmetics,
   cleanJokerInventory,
@@ -257,12 +257,12 @@ function cleanUnlockedAvatars(value: unknown): string[] {
 
 const STAT_COUNT_KEYS = [
   'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
-  'quines','doubles','cartons','firstBonuses','challengeWins','originalWins',
+  'quines','doubles','cartons','firstBonuses','challengeWins','originalWins','lotoWins',
   'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
   'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','halloweenGames','eteGames','anniversaireGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
 ] as const;
-const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original'];
+const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel'];
 function cleanStatMap(value: unknown): Record<string, number> {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const out: Record<string, number> = {};
@@ -302,7 +302,7 @@ function progressionMetrics(user: StoredUser): MetricBag {
     winGameTypes: Object.keys(stats.winsByType || {}).length,
     quines: stats.quines || 0, doubles: stats.doubles || 0, cartons: stats.cartons || 0,
     cartonGameTypes: Object.keys(stats.cartonByType || {}).length,
-    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0,
+    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0, lotoWins: stats.lotoWins || 0,
     hostedGames: stats.hostedGames || 0, bigGames: stats.bigGames || 0,
     tvGames: stats.tvGames || 0, rematches: stats.rematches || 0,
     nightGames: Math.max(stats.nightGames || 0, (user.badges || []).includes('night_owl') ? 1 : 0),
@@ -1670,7 +1670,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     room.jokersEnabled = typeof room.jokersEnabled === 'boolean' ? room.jokersEnabled : true;
     // Nouvelle salle Original : cadence au défaut, l'hôte la règle ensuite
     // dans le salon ou pendant la partie (jamais acceptée à la création).
-    if (room.gameType === 'bingo_original') room.originalDrawIntervalSec = 10;
+    if (isNumberGameType(room.gameType)) room.originalDrawIntervalSec = 10;
     else delete room.originalDrawIntervalSec;
     delete room.shopInternal;
     delete room.rewardsApplied;
@@ -1753,10 +1753,10 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       });
     }
     let bingoCompleted = 0;
-    if (room.gameType === 'bingo_original') {
-      // Bingo Original : aucun titre, aucun pack. Manches factices = tirages,
+    if (isNumberGameType(room.gameType)) {
+      // Jeux à numéros : aucun titre, aucun pack. Manches factices = tirages,
       // l'ordre réel des numéros est généré et gardé côté serveur.
-      questions = Array.from({ length: BINGO_PRESETS.bingo_original.poolSize }, (_, i) => ({
+      questions = Array.from({ length: BINGO_PRESETS[room.gameType].poolSize }, (_, i) => ({
         id: `draw-${i}`,
         url: '',
         title: '',
@@ -1882,7 +1882,7 @@ async function applyDeferredTransition(code: string): Promise<void> {
   const updated = await updateRoom(code, (r) => {
     if (r.phase !== 'music' || r.currentQ !== deferred.fromQ) return null;
     if (pendingTimeExtensionUntil(r, Date.now())) return null;
-    if (isBingoType(r.gameType) && r.gameType !== 'bingo_original') {
+    if (isBingoType(r.gameType) && !isNumberGameType(r.gameType)) {
       applyBingoReveal(r, deferred.fromQ);
     }
     r.phase = deferred.phase;
@@ -1945,7 +1945,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     }
     const body = { ...(req.body || {}) };
     if ('originalDrawIntervalSec' in body) {
-      if (existing.gameType !== 'bingo_original' || !setOriginalDrawIntervalSec({ ...existing }, body.originalDrawIntervalSec)) {
+      if (!isNumberGameType(existing.gameType) || !setOriginalDrawIntervalSec({ ...existing }, body.originalDrawIntervalSec)) {
         return res.status(400).json({ error: 'Vitesse des numéros : entre 5 et 20 secondes.' });
       }
     }
@@ -1982,7 +1982,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         setOriginalAutoPaused(room, body.originalAutoPaused);
       }
       // Bingo Original : voix des numéros (hôte/TV), défaut actif
-      if (typeof body.originalVoiceEnabled === 'boolean' && room.gameType === 'bingo_original' && room.bingo) {
+      if (typeof body.originalVoiceEnabled === 'boolean' && isNumberGameType(room.gameType) && room.bingo) {
         room.bingo.voiceEnabled = body.originalVoiceEnabled;
       }
       // Bingo Original : cadence réglable par l'hôte à tout moment
@@ -2003,7 +2003,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // défilement. Un arrêt d'étape (premier clic quine/double) gèle les
       // tirages tant que l'hôte n'a pas relancé vers l'étape suivante ;
       // après carton plein, direction scores.
-      if (room.gameType === 'bingo_original') {
+      if (isNumberGameType(room.gameType)) {
         if (room.bingo?.stageStop && body.phase !== 'scores') {
           if (room.phase === 'music' && room.currentQ > prevQ) {
             if (!resumeOriginalStage(room) || room.currentQ >= room.questions.length) {
@@ -2032,7 +2032,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // Bingo musical : quitter la manche (révélation, scores ou manche
       // suivante) applique tampons et points côté serveur, une seule fois.
       // Original : tamponnage immédiat au clic, rien à appliquer ici.
-      if (isBingoType(room.gameType) && room.gameType !== 'bingo_original' && prevPhase === 'music' && (room.phase !== 'music' || room.currentQ !== prevQ)) {
+      if (isBingoType(room.gameType) && !isNumberGameType(room.gameType) && prevPhase === 'music' && (room.phase !== 'music' || room.currentQ !== prevQ)) {
         applyBingoReveal(room, prevQ);
       }
       if (room.phase === 'music' && (prevPhase !== 'music' || room.currentQ !== prevQ)) {
@@ -2044,7 +2044,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         room.pausedAt = null;
         // Tirage manuel pendant une pause du défilement : le compteur
         // reste figé au début de la manche jusqu'à la reprise.
-        if (room.gameType === 'bingo_original' && room.bingo?.autoPaused) {
+        if (isNumberGameType(room.gameType) && room.bingo?.autoPaused) {
           room.bingo.autoPausedAt = Date.now();
         }
         if (prevPhase === 'lobby') {
@@ -2064,7 +2064,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       }
       if (room.phase === 'scores' && prevPhase !== 'scores') {
         const total = room.questions.length;
-        if (room.gameType === 'bingo_original') {
+        if (isNumberGameType(room.gameType)) {
           const progress = roomProgress(room);
           const carton = Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
             || (!!room.bingo?.stageStop && room.bingo.stageStop.nextStage === null
@@ -2669,6 +2669,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         stats.winsByType = stats.winsByType || {};
         if (STAT_GAME_TYPES.includes(gameType)) stats.winsByType[gameType] = (stats.winsByType[gameType] || 0) + 1;
         if (gameType === 'bingo_original') stats.originalWins = (stats.originalWins || 0) + 1;
+        if (gameType === 'loto_traditionnel') stats.lotoWins = (stats.lotoWins || 0) + 1;
       }
       if (countedRanking && rank >= 0 && rank <= 2) stats.podiums = (stats.podiums || 0) + 1;
       if (completed && answered >= Math.ceil(nQ / 2) && answered > 0 && correct === answered) stats.perfectGames = (stats.perfectGames || 0) + 1;
@@ -2926,7 +2927,7 @@ setInterval(async () => {
     // Bingo Original : pause dès l'absence constatée (8 s), pour ne
     // jamais tirer un nouveau numéro sans l'hôte.
     // Autres jeux : comportement historique (12 s, manche en cours).
-    const isOriginal = room.gameType === 'bingo_original';
+    const isOriginal = isNumberGameType(room.gameType);
     const staleMs = isOriginal ? ORIGINAL_HOST_PRESENT_MS : 12000;
     if (now - seen < staleMs) continue;
     const pausable = isOriginal
@@ -3204,7 +3205,7 @@ apiRouter.post('/rooms/:code/bingo-tap', async (req: Request, res: Response) => 
     const room = await updateRoom(code, (r) => {
       // Original : le rattrapage ignore la manche du clic, seul compte
       // que le numéro soit déjà sorti au moment de la validation serveur.
-      if (r.gameType !== 'bingo_original' && round !== undefined && Number(round) !== r.currentQ) {
+      if (!isNumberGameType(r.gameType) && round !== undefined && Number(round) !== r.currentQ) {
         failure = { status: 409, error: 'Mauvaise manche.' };
         return null;
       }
@@ -3296,9 +3297,11 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
     if (usedBefore.length >= MAX_JOKERS_PER_GAME) {
       return res.status(409).json({ error: 'Maximum 3 jokers par partie : tu as déjà utilisé tes 3 jokers.' });
     }
-    if (roomBefore.gameType === 'bingo_original' && jokerId !== 'double') {
+    if (isNumberGameType(roomBefore.gameType) && jokerId !== 'double') {
       return res.status(400).json({
-        error: 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
+        error: roomBefore.gameType === 'loto_traditionnel'
+          ? 'Au Loto traditionnel, seul le joker Étoiles doublées est utilisable.'
+          : 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
       });
     }
     const existingUser = (await getUser(uid)) as StoredUser | null;
@@ -4783,7 +4786,7 @@ apiRouter.put('/config', requireAdmin, async (req: AuthedRequest, res: Response)
     if (incoming.commentMode === 'ai' || incoming.commentMode === 'bank') config.commentMode = incoming.commentMode;
     const prompts: Record<string, any> = {};
     if (body.prompts && typeof body.prompts === 'object') {
-      for (const key of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'interlude', 'final']) {
+      for (const key of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel', 'interlude', 'final']) {
         if (key in body.prompts) prompts[key] = body.prompts[key];
       }
     }

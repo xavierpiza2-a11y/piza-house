@@ -47,8 +47,7 @@ import {
   Room,
   SavedGame,
   SessionData,
-  UserProfile,
-} from './types';
+  UserProfile, isNumberGameType } from './types';
 import {
   BADGES,
   DESIGN_AVATARS,
@@ -820,7 +819,7 @@ export const App: React.FC = () => {
 
   const handleStopGame = async () => {
     if (!roomCode || !isMJ || !room) return;
-    const complete = room.gameType === 'bingo_original'
+    const complete = isNumberGameType(room.gameType)
       ? Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
       : (room.phase === 'reveal' || room.phase === 'interlude')
         && room.currentQ + 1 >= room.questions.length;
@@ -851,19 +850,19 @@ export const App: React.FC = () => {
 
   // Bingo Original : pause / reprise du défilement automatique
   const handleToggleOriginalAuto = async () => {
-    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    if (!room || !roomCode || !isNumberGameType(room.gameType)) return;
     await setOriginalAutoPaused(roomCode, !room.bingo?.autoPaused);
   };
 
   // Bingo Original : voix des numéros chez l'hôte et sur la TV
   const handleToggleOriginalVoice = async () => {
-    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    if (!room || !roomCode || !isNumberGameType(room.gameType)) return;
     await setOriginalVoiceEnabled(roomCode, room.bingo?.voiceEnabled === false);
   };
 
   // Bingo Original : cadence du défilement, réglable pendant la partie
   const handleSetOriginalSpeed = async (seconds: number) => {
-    if (!room || !roomCode || room.gameType !== 'bingo_original') return;
+    if (!room || !roomCode || !isNumberGameType(room.gameType)) return;
     await setOriginalDrawIntervalSec(roomCode, seconds);
   };
 
@@ -879,7 +878,7 @@ export const App: React.FC = () => {
     // Bingo Original : défilement continu sans révélation ni interlude.
     // « Tirer maintenant » et la relance après arrêt d'étape passent
     // directement au numéro suivant (ou aux scores après carton plein).
-    if (room.gameType === 'bingo_original') {
+    if (isNumberGameType(room.gameType)) {
       if (room.bingo?.stageStop && !room.bingo.stageStop.nextStage) {
         await dbSet(`rooms/${roomCode}/phase`, 'scores');
         return;
@@ -1374,7 +1373,7 @@ export const App: React.FC = () => {
 
       {/* Voix des numéros du Bingo Original : hôte et TV uniquement,
           préchargée dès le salon d'attente, jamais chez les joueurs */}
-      {screen === 'game' && room && roomCode && room.gameType === 'bingo_original' && isMJ && !tvMode && (
+      {screen === 'game' && room && roomCode && isNumberGameType(room.gameType) && isMJ && !tvMode && (
         <OriginalNumberVoice room={room} roomCode={roomCode} />
       )}
 

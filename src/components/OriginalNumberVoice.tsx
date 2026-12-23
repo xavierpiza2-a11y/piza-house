@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Room } from '../types';
+import { Room, isNumberGameType } from '../types';
+import { numberGameMax } from '../lib/bingo';
 import { ts } from '../lib/constants';
 import {
   ORIGINAL_EVENT_PHRASES,
-  ORIGINAL_VOICE_MAX_GAME_NUMBER,
   OriginalVoiceEventCategory,
   OriginalVoicePlayer,
   originalEventVoiceUrl,
@@ -61,7 +61,7 @@ export const OriginalNumberVoice: React.FC<{
       a.load();
       audios.push(a);
     };
-    for (let n = 1; n <= ORIGINAL_VOICE_MAX_GAME_NUMBER; n++) preload(originalNumberVoiceUrl(n));
+    for (let n = 1; n <= numberGameMax(room.gameType); n++) preload(originalNumberVoiceUrl(n));
     (Object.keys(ORIGINAL_EVENT_PHRASES) as OriginalVoiceEventCategory[]).forEach((category) => {
       ORIGINAL_EVENT_PHRASES[category].forEach((_, i) => preload(originalEventVoiceUrl(category, i)));
     });
@@ -76,7 +76,7 @@ export const OriginalNumberVoice: React.FC<{
 
   const bingo = room.bingo;
   const hardSilent = (tvMode && !listenEnabled)
-    || room.gameType !== 'bingo_original'
+    || !isNumberGameType(room.gameType)
     || !!room.pausedAt
     || !!bingo?.autoPaused
     || bingo?.voiceEnabled === false;

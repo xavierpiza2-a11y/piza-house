@@ -1,5 +1,5 @@
 import React from 'react';
-import { Room, isBingoType } from '../../types';
+import { Room, isBingoType, isNumberGameType } from '../../types';
 import { GAMES, MEDALS } from '../../lib/constants';
 import { missingOne } from '../../lib/bingo';
 import { AvatarDisplay } from '../AvatarDisplay';
@@ -40,7 +40,7 @@ export const InterludeScreen: React.FC<InterludeScreenProps> = ({ room, isHost, 
     <div className="game-screen active">
       <div className="interlude">
         <div className="interlude-game">
-          {g.emoji} {g.name} · {room.gameType === 'bingo_original' ? `tirage ${roundIdx + 1}` : `manche ${roundIdx + 1}`}
+          {g.emoji} {g.name} · {isNumberGameType(room.gameType) ? `tirage ${roundIdx + 1}` : `manche ${roundIdx + 1}`}
         </div>
         {room.pausedAt && (
           <div className="final-comment" role="status">

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Player, Room, UserProfile, isBingoType } from '../types';
+import { Player, Room, UserProfile, isBingoType, isNumberGameType } from '../types';
 import { getMyJokerState, useJoker as apiUseJoker } from '../lib/api';
-import { MAX_JOKERS_PER_GAME, SHOP_JOKERS, cleanJokersUsed } from '../lib/shop';
+import { MAX_JOKERS_PER_GAME, SHOP_JOKERS, applicableJokersForGame, cleanJokersUsed } from '../lib/shop';
 import {
   JOKER_FALLBACK,
   JOKER_ORDER,
@@ -171,7 +171,7 @@ export function useMyJoker(opts: {
     jokersUsed.includes('double') && !!(priv.doubleArmed || publicState.doubleArmed || localUsed.includes('double'));
 
   const isBlind = room.gameType === 'blindtest';
-  const isMusicalBingo = isBingoType(room.gameType) && room.gameType !== 'bingo_original';
+  const isMusicalBingo = isBingoType(room.gameType) && !isNumberGameType(room.gameType);
   const inMusic = room.phase === 'music';
   const inReveal = room.phase === 'reveal';
   const timeOk = !context.expired || bonusLeft > 0;
@@ -203,7 +203,9 @@ export function useMyJoker(opts: {
     }
   };
 
-  const usableIds = JOKER_ORDER.filter(usable);
+  // Seuls les jokers utilisables dans ce mode sont affichés.
+  const applicableIds = applicableJokersForGame(room.gameType);
+  const usableIds = applicableIds.filter(usable);
   // Pastilles toujours visibles pour un joueur connecté : stock à 0,
   // joker non utilisable ici ou jokers désactivés par l'hôte = grisé.
   const visible = connected;
@@ -265,6 +267,7 @@ export function useMyJoker(opts: {
     jokersUsed,
     jokersRemaining,
     usableIds,
+    applicableIds,
     busy,
     error,
     doUse,
@@ -301,16 +304,18 @@ export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
       : joker.busy
         ? '⏳ Joker en cours…'
         : joker.jokersUsed.length
-          ? `🃏 ${joker.jokersUsed.length}/3 jokers utilisés (${usedNames.join(', ')}) · ${joker.jokersRemaining} restant${joker.jokersRemaining > 1 ? 's' : ''}${activeEffects.length ? ` — ${activeEffects.join(' · ')}` : ''}`
-          : '🃏 Jusqu’à 3 jokers, types différents';
+          ? `🃏 ${joker.jokersUsed.length}/${Math.min(3, joker.applicableIds.length)} joker${joker.applicableIds.length > 1 ? 's' : ''} utilisé${joker.jokersUsed.length > 1 ? 's' : ''} (${usedNames.join(', ')})${activeEffects.length ? ` — ${activeEffects.join(' · ')}` : ''}`
+          : joker.applicableIds.length <= 1
+            ? '🃏 Joker utilisable ici : Étoiles doublées'
+            : '🃏 Jusqu’à 3 jokers, types différents';
 
   return (
     <section
       className={`joker-pills-wrap ${joker.jokersEnabled ? '' : 'jokers-off'}`}
-      aria-label="Tes jokers, maximum 3 types différents par partie, un tap pour activer"
+      aria-label="Tes jokers utilisables dans ce mode, un tap pour activer"
     >
       <div className="joker-pills" role="group" aria-label="Pastilles jokers">
-        {JOKER_ORDER.map((id) => {
+        {joker.applicableIds.map((id) => {
           const meta = joker.meta[id];
           const qty = inventoryCount(joker.inventory, id);
           const isUsed = joker.jokersUsed.includes(id);

@@ -9,7 +9,7 @@ import type {
 export type { ProgressionState };
 export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerState } from './lib/shop';
 
-export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original';
+export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
 export type GameType =
   | 'blindtest'
   | BingoGameType
@@ -27,9 +27,16 @@ export const BINGO_GAME_TYPES: BingoGameType[] = [
   'bingo_classique',
   'bingo_defi',
   'bingo_original',
+  'loto_traditionnel',
 ];
 export const isBingoType = (t?: string): t is BingoGameType =>
   !!t && (BINGO_GAME_TYPES as string[]).includes(t);
+// Jeux à numéros partageant le moteur du Bingo Original (tirage serveur,
+// étapes quine/double/carton, voix, cadence) : Bingo Original 1-75 et
+// Loto traditionnel 1-90.
+export const NUMBER_GAME_TYPES = ['bingo_original', 'loto_traditionnel'] as const;
+export const isNumberGameType = (t?: string): t is (typeof NUMBER_GAME_TYPES)[number] =>
+  !!t && (NUMBER_GAME_TYPES as readonly string[]).includes(t);
 
 // Dossiers de playlists : un par jeu musical, accessibles uniquement
 // depuis le jeu correspondant. Bingo Original (numéros) n'a pas de dossier.
@@ -95,7 +102,7 @@ export interface Answer {
 // jamais renvoyé aux clients) pour que la validation soit 100 % serveur.
 export interface BingoCell {
   id: string;
-  kind: 'track' | 'category' | 'free' | 'number';
+  kind: 'track' | 'category' | 'free' | 'number' | 'empty';
   label: string;
   sublabel?: string;
   stamped: boolean;
@@ -135,7 +142,8 @@ export interface BingoStageStop {
 }
 
 export interface BingoState {
-  size: number;
+  size: number; // colonnes de la grille/carton
+  rows?: number; // lignes (Loto traditionnel : 3, absent = carré)
   poolSize: number;
   grids: Record<string, BingoCell[]>;
   attempts: Record<string, Record<string, BingoAttempt>>;
@@ -286,7 +294,7 @@ export interface UserStats {
   wins?: number; podiums?: number; perfectGames?: number;
   bestStreak?: number; fastAnswers?: number; fastUnder2?: number; bestFastInGame?: number;
   quines?: number; doubles?: number; cartons?: number; firstBonuses?: number;
-  challengeWins?: number; originalWins?: number;
+  challengeWins?: number; originalWins?: number; lotoWins?: number;
   hostedGames?: number; tvGames?: number; rematches?: number; bigGames?: number;
   nightGames?: number; earlyGames?: number;
   eventGames?: number; eventWins?: number; noel2026Games?: number; saintValentinGames?: number; paquesGames?: number; halloweenGames?: number; eteGames?: number; anniversaireGames?: number;

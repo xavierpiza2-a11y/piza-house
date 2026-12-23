@@ -177,7 +177,7 @@ export async function generateQuestions(
 ): Promise<Question[]> {
   const seed = Math.random().toString(36).slice(2, 8);
 
-  if (gameType === 'bingo_original') {
+  if ((gameType === 'bingo_original' || gameType === 'loto_traditionnel')) {
     throw new Error('Le Bingo Original est un bingo à numéros : aucune génération de playlist.');
   }
 
@@ -414,7 +414,7 @@ export async function testStudioComment(
   const built = block === 'interlude'
     ? buildCommentPrompt(game, block, config, {
         seed, round: 3,
-        answer: game === 'bingo_original' ? '42 (numéro d’exemple)' : 'Bonne réponse d’exemple',
+        answer: (game === 'bingo_original' || game === 'loto_traditionnel') ? '42 (numéro d’exemple)' : 'Bonne réponse d’exemple',
         correct: 2, total: 4,
         found: 'Léa (exemple), Hugo (exemple)',
         scores: 'Léa (exemple) 300pts | Hugo (exemple) 180pts | Mia (exemple) 90pts | Noah (exemple) 40pts',

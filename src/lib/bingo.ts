@@ -1,7 +1,7 @@
 // Moteur bingo musical partagé (client + serveur).
 // Le serveur génère les grilles et valide tout ; le client ne fait qu'afficher
 // l'état public et envoyer la case tapée (une tentative par manche).
-import { BingoCell, BingoGameType, Question } from '../types';
+import { BingoCell, BingoGameType, isNumberGameType, Question } from '../types';
 
 export interface BingoPreset {
   gameType: BingoGameType;
@@ -10,6 +10,7 @@ export interface BingoPreset {
   poolSize: number; // nombre de titres joués (extraits)
   freeCenter: boolean;
   categoryCells: number; // cases catégories (Bingo Défi)
+  rows?: number; // lignes si non carré (Loto traditionnel : 3 lignes × 9 colonnes)
   timer: number; // secondes par extrait
   desc: string;
 }
@@ -36,6 +37,13 @@ export const BINGO_PRESETS: Record<BingoGameType, BingoPreset> = {
     categoryCells: 0, timer: 10,
     desc: 'Le bingo original : grille 5×5 B-I-N-G-O, numéros 1 à 75 tirés par l\'hôte, centre libre. Aucune musique, que des numéros !',
   },
+  loto_traditionnel: {
+    // Loto traditionnel français : carton 3 lignes × 9 colonnes, 15 numéros,
+    // tirage 1 à 90. Même moteur que le Bingo Original.
+    gameType: 'loto_traditionnel', kind: 'numbers', size: 9, rows: 3, poolSize: 90, freeCenter: false,
+    categoryCells: 0, timer: 10,
+    desc: 'Le loto du village : carton 3×9 de 15 numéros, tirage 1 à 90, quine, double quine puis carton plein.',
+  },
 };
 
 // Format du Bingo Original, isolé ici pour basculer facilement si Xavier
@@ -52,6 +60,22 @@ export const BINGO_ORIGINAL_FORMAT = {
     [61, 75],
   ] as [number, number][],
 };
+
+export const LOTO_FORMAT = {
+  max: 90,
+  rows: 3,
+  cols: 9,
+  numbersPerCard: 15,
+  // Colonnes par dizaines : 1-9, 10-19, …, 70-79, 80-90.
+  columns: [
+    [1, 9], [10, 19], [20, 29], [30, 39], [40, 49],
+    [50, 59], [60, 69], [70, 79], [80, 90],
+  ] as [number, number][],
+};
+
+export function numberGameMax(gameType?: string): number {
+  return gameType === 'loto_traditionnel' ? LOTO_FORMAT.max : BINGO_ORIGINAL_FORMAT.max;
+}
 
 // Bingo Original : cadence réglable par l'hôte pendant la partie.
 // 5 s minimum pour laisser finir l'annonce vocale avec expression.
@@ -132,16 +156,37 @@ export function completedLines(cells: BingoCell[], size: number): number {
   return bingoLines(size).filter((line) => line.every((i) => cells[i]?.stamped)).length;
 }
 
+// Lignes gagnantes selon le jeu : lignes/colonnes/diagonales pour les
+// grilles carrées, uniquement les 3 lignes horizontales du carton de loto
+// (les cases vides ne comptent pas).
+export function gameLines(gameType: string | undefined, cells: BingoCell[], size: number): number[][] {
+  if (gameType === 'loto_traditionnel') {
+    const lines: number[][] = [];
+    for (let r = 0; r < LOTO_FORMAT.rows; r++) {
+      const line = Array.from({ length: LOTO_FORMAT.cols }, (_, c) => r * LOTO_FORMAT.cols + c)
+        .filter((i) => cells[i]?.kind === 'number');
+      if (line.length) lines.push(line);
+    }
+    return lines;
+  }
+  return bingoLines(size);
+}
+
+export function completedGameLines(gameType: string | undefined, cells: BingoCell[], size: number): number {
+  return gameLines(gameType, cells, size).filter((line) => line.every((i) => cells[i]?.stamped)).length;
+}
+
 export function isCartonPlein(cells: BingoCell[]): boolean {
-  return cells.length > 0 && cells.every((c) => c.stamped);
+  const playable = cells.filter((c) => c.kind !== 'empty');
+  return playable.length > 0 && playable.every((c) => c.stamped);
 }
 
 // Suspense : joueurs à une case d'une ligne (ou du carton plein)
-export function missingOne(cells: BingoCell[], size: number): 'ligne' | 'carton' | null {
+export function missingOne(cells: BingoCell[], size: number, gameType?: string): 'ligne' | 'carton' | null {
   if (isCartonPlein(cells)) return null;
-  const unstamped = cells.filter((c) => !c.stamped).length;
+  const unstamped = cells.filter((c) => c.kind !== 'empty' && !c.stamped).length;
   if (unstamped === 1) return 'carton';
-  const nearLine = bingoLines(size).some(
+  const nearLine = gameLines(gameType, cells, size).some(
     (line) => line.filter((i) => !cells[i]?.stamped).length === 1
   );
   return nearLine ? 'ligne' : null;
@@ -373,9 +418,70 @@ export function generateNumberGrid(
 }
 
 // Ordre de tirage complet, généré et gardé côté serveur (sans doublon)
-export function generateDrawOrder(rand: () => number = Math.random): number[] {
+export function generateDrawOrder(rand: () => number = Math.random, max = BINGO_ORIGINAL_FORMAT.max): number[] {
   return shuffle(
-    Array.from({ length: BINGO_ORIGINAL_FORMAT.max }, (_, i) => i + 1),
+    Array.from({ length: max }, (_, i) => i + 1),
     rand
   );
 }
+
+// ── Loto traditionnel : carton 3 lignes × 9 colonnes, 15 numéros ──
+// 5 numéros par ligne, 1 à 3 par colonne, colonnes par dizaines,
+// numéros croissants dans chaque colonne, comme un vrai carton.
+export function generateLotoCard(
+  rand: () => number = Math.random,
+  idPrefix = 'l'
+): GeneratedNumberGrid {
+  const { rows, cols, columns } = LOTO_FORMAT;
+  // Nombre de numéros par colonne : base 1 partout, 6 de plus répartis
+  // au hasard, plafond 3 par colonne.
+  let counts: number[] = [];
+  for (let attempt = 0; attempt < 200; attempt++) {
+    counts = Array(cols).fill(1);
+    let extra = LOTO_FORMAT.numbersPerCard - cols;
+    while (extra > 0) {
+      const c = Math.floor(rand() * cols);
+      if (counts[c] < rows) { counts[c]++; extra--; }
+    }
+    // Matrice lignes×colonnes : sommes colonnes = counts, 5 par ligne.
+    const matrix: boolean[][] = Array.from({ length: rows }, () => Array(cols).fill(false));
+    const rowLeft = Array(rows).fill(5);
+    const order = shuffle(Array.from({ length: cols }, (_, c) => c), rand)
+      .sort((a, b) => counts[b] - counts[a]);
+    let ok = true;
+    for (const c of order) {
+      const candidates = shuffle(
+        Array.from({ length: rows }, (_, r) => r).filter((r) => rowLeft[r] > 0),
+        rand
+      ).sort((a, b) => rowLeft[b] - rowLeft[a]);
+      if (candidates.length < counts[c]) { ok = false; break; }
+      for (const r of candidates.slice(0, counts[c])) { matrix[r][c] = true; rowLeft[r]--; }
+    }
+    if (ok && rowLeft.every((n) => n === 0)) {
+      const cells: BingoCell[] = [];
+      const cellNumber: Record<string, number> = {};
+      const byColumn = columns.map(([lo, hi], c) => {
+        const range = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+        return shuffle(range, rand).slice(0, counts[c]).sort((a, b) => a - b);
+      });
+      const colCursor = Array(cols).fill(0);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i = r * cols + c;
+          const id = `${idPrefix}${i}`;
+          if (matrix[r][c]) {
+            const n = byColumn[c][colCursor[c]++];
+            cells.push({ id, kind: 'number', label: String(n), stamped: false });
+            cellNumber[id] = n;
+          } else {
+            cells.push({ id, kind: 'empty', label: '', stamped: false });
+          }
+        }
+      }
+      return { cells, cellNumber };
+    }
+  }
+  throw new Error('Génération du carton de loto impossible.');
+}
+
+export { isNumberGameType };

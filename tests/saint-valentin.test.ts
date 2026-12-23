@@ -64,7 +64,7 @@ describe('kit Saint-Valentin', () => {
   });
 
   test('badges événements génériques sans année', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(47);
+    expect(BADGE_DEFINITIONS).toHaveLength(48);
     expect(BADGE_BY_ID.noel_2026).toMatchObject({ name: 'Noël', metric: 'noel2026Games', target: 3 });
     expect(BADGE_BY_ID.saint_valentin).toMatchObject({ name: 'Saint-Valentin', metric: 'saintValentinGames', target: 3 });
     for (const badge of [BADGE_BY_ID.noel_2026, BADGE_BY_ID.saint_valentin]) {

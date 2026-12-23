@@ -15,7 +15,7 @@ import { BadgeMedallion } from '../BadgeMedallion';
 import { LegalLinks } from '../LegalModal';
 import type { LegalPage } from '../../lib/legal';
 
-type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original';
+type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
 const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const eventSrc = gameImageForEvent(gameType, activeEvent);
@@ -173,7 +173,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </button>
       )}
-      {/* Nos jeux : une seule grille, les cinq jeux une seule fois */}
+      {/* Nos jeux : une seule grille, les six jeux une seule fois */}
       <div className="sect-title">Nos jeux</div>
       <div className="game-buttons-grid">
         <button
@@ -222,13 +222,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <button
           type="button"
-          className="game-btn game-btn-original"
+          className="game-btn"
           onClick={() => onOpenGame('bingo_original')}
         >
           <div className="game-btn-img-box">
             <GameTileArt gameType="bingo_original" label="Bingo Original" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">⭐ Bingo Original · numéros</div>
+        </button>
+
+        <button
+          type="button"
+          className="game-btn"
+          onClick={() => onOpenGame('loto_traditionnel')}
+        >
+          <div className="game-btn-img-box">
+            <GameTileArt gameType="loto_traditionnel" label="Loto traditionnel" activeEvent={activeEvent} />
+          </div>
+          <div className="game-btn-label">🎱 Loto traditionnel · 1-90</div>
         </button>
       </div>
 

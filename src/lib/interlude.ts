@@ -1,7 +1,7 @@
 // Interludes IA entre les manches : éligibilité, rythme et contexte de
 // commentaire. Partagé client (App) et tests ; aucune donnée de la manche
 // suivante n'entre dans le contexte (aucun indice).
-import { GameType, isBingoType, Room } from '../types';
+import { GameType, isBingoType, isNumberGameType, Room } from '../types';
 import { isArcadeType } from './arcade';
 import { missingOne } from './bingo';
 
@@ -11,7 +11,7 @@ import { missingOne } from './bingo';
 // commentaires de scores finaux restent). Anciens arcade exclus.
 export function isInterludeEligible(gameType?: string): boolean {
   if (!gameType || isArcadeType(gameType)) return false;
-  if (gameType === 'bingo_original') return false;
+  if (isNumberGameType(gameType)) return false;
   return gameType === 'blindtest' || gameType === 'quiz' || isBingoType(gameType);
 }
 
@@ -62,7 +62,7 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
   const nameOf = (id: string) => room.players?.[id]?.name || id;
   const q = room.questions[roundIdx];
   const isBingo = isBingoType(room.gameType);
-  const isOriginal = room.gameType === 'bingo_original';
+  const isOriginal = isNumberGameType(room.gameType);
 
   let answerLabel = q?.choices[q.answer] || '';
   if (isOriginal) {
@@ -108,7 +108,7 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
     ? players
         .map((p) => {
           const grid = room.bingo!.grids[p.id];
-          const near = grid ? missingOne(grid, room.bingo!.size) : null;
+          const near = grid ? missingOne(grid, room.bingo!.size, room.gameType) : null;
           return near ? `${p.name} (plus qu'une case pour ${near === 'carton' ? 'le CARTON PLEIN' : 'une ligne'})` : null;
         })
         .filter(Boolean) as string[]

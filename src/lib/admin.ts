@@ -1,7 +1,7 @@
 // Administration : recherche, filtres et tris partagés
 // entre l'écran admin et les tests. Module pur, aucun accès réseau.
 
-import { PlaylistGameType, SavedGame, UserProfile } from '../types';
+import { PlaylistGameType, SavedGame, UserProfile, isNumberGameType } from '../types';
 import {
   announcedPlaylistSize,
   DEFAULT_CATEGORY_SLUGS,
@@ -637,14 +637,14 @@ export function historyEntryFromRoom(code: string, room: any, finishedAt = Date.
   const total = Array.isArray(room.questions) ? room.questions.length : 0;
   const marked = room.finish && ['natural', 'host_stopped'].includes(room.finish.reason)
     ? room.finish : null;
-  const originalCarton = room.gameType === 'bingo_original'
+  const originalCarton = isNumberGameType(room.gameType)
     && Object.values(room.bingo?.milestones || {}).some((m: any) => !!m?.carton);
   const completed = marked ? !!marked.completed
-    : room.gameType === 'bingo_original' ? originalCarton
+    : isNumberGameType(room.gameType) ? originalCarton
     : total > 0 && Number(room.currentQ || 0) >= total - 1;
   const progress = marked
     ? Math.min(total, Math.max(0, Math.floor(Number(marked.progress) || 0)))
-    : room.gameType === 'bingo_original'
+    : isNumberGameType(room.gameType)
       ? Math.min(total, room.bingo?.drawnNumbers?.length || 0)
       : completed ? total : Math.min(total, Math.max(0, Number(room.currentQ || 0) + 1));
   return {
@@ -663,7 +663,7 @@ export function historyEntryFromRoom(code: string, room: any, finishedAt = Date.
     completed,
     progress,
     total,
-    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
+    unit: isNumberGameType(room.gameType) ? 'numbers' : 'rounds',
     players,
     // Victoire comptabilisée seulement en fin complète à 3 joueurs ou plus.
     winner: completed && players.length >= 3 ? players[0]?.name : undefined,

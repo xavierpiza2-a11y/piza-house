@@ -1,5 +1,5 @@
 import React from 'react';
-import { Room } from '../../types';
+import { Room, isNumberGameType } from '../../types';
 import { MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle, equippedId } from '../Cosmetics';
@@ -52,7 +52,7 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
           />
         </div>
         <div className="final-title hdr-name-icon"><Icon3D name="trophy" size={34} /> Classement final</div>
-        {room.gameType === 'bingo_original' && room.bingo?.stageStop && !room.bingo.stageStop.nextStage && (
+        {isNumberGameType(room.gameType) && room.bingo?.stageStop && !room.bingo.stageStop.nextStage && (
           <div className="bingo-stage-stop" role="status" style={{ marginBottom: 12 }}>
             🏆 CARTON PLEIN pour {(room.bingo.stageStop.winners['3'] || []).map((id) => room.players?.[id]?.name || id).join(', ')} !
           </div>

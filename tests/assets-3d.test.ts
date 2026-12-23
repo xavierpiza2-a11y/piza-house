@@ -8,10 +8,10 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('230 images optimisées présentes (dont Anniversaire et médaillons badges), poids mobile raisonnable', () => {
+  test('232 images optimisées présentes (dont Anniversaire et médaillons badges), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(230);
+    expect(files).toHaveLength(232);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
     expect(total).toBeLessThan(12_500_000);
     for (const f of files) {
@@ -34,10 +34,10 @@ describe('images 3D Piza-House', () => {
     ]) {
       expect(files).toContain(file);
     }
-    expect(byPrefix('game-')).toBe(35);
+    expect(byPrefix('game-')).toBe(36);
     expect(byPrefix('logo-')).toBe(14);
     expect(byPrefix('icon-')).toBe(20);
-    expect(byPrefix('bg-')).toBe(24);
+    expect(byPrefix('bg-')).toBe(25);
   });
 
   test('nouveaux tampons au catalogue avec prix validés', () => {
@@ -154,9 +154,9 @@ describe('images 3D Piza-House', () => {
 
 
 describe('tuiles de jeux 3D accueil', () => {
-  test('cinq jeux, images 3D et repli SVG ou ancien visuel', () => {
+  test('six jeux, images 3D et repli SVG ou ancien visuel', () => {
     expect(Object.keys(GAME_IMAGES).sort()).toEqual([
-      'bingo_classique', 'bingo_defi', 'bingo_express', 'bingo_original', 'blindtest',
+      'bingo_classique', 'bingo_defi', 'bingo_express', 'bingo_original', 'blindtest', 'loto_traditionnel',
     ]);
     const home = read('src/components/screens/HomeScreen.tsx');
     for (const game of Object.keys(GAME_IMAGES)) {
@@ -165,12 +165,9 @@ describe('tuiles de jeux 3D accueil', () => {
     expect(home).toContain('game-tile-3d');
     expect(home).toContain('onError={() => setFailedSrc(src)}');
     expect(home).toContain('<BingoTileArt mode={gameType} />');
-    expect(home).toContain('game-btn game-btn-original');
+    expect(home).not.toContain('game-btn-original'); // 6 tuiles égales
     expect(home).not.toContain('game-btn-wide');
     const css = read('src/index.css');
-    expect(css).toContain('.game-btn-original .game-tile-3d');
-    expect(css).toContain('width: calc((100% - 14px) / 2)');
-    expect(css).toContain('justify-self: center');
     expect(css).not.toContain('.game-btn-wide');
     // Modèle téléphone : contenu 328 px en 360 de large, 358 px en 390 ;
     // la tuile Original carrée a la même taille que les autres tuiles.

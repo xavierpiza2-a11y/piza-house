@@ -106,7 +106,7 @@ describe('Bingo Original — vitesse des numéros réglable par l’hôte', () =
     expect(put).toContain('originalDrawIntervalSec');
     expect(put).toContain('Vitesse des numéros : entre 5 et 20 secondes.');
     // Nouvelle salle : cadence forcée au défaut à la création.
-    expect(routes).toContain("if (room.gameType === 'bingo_original') room.originalDrawIntervalSec = 10;");
+    expect(routes).toContain("if (isNumberGameType(room.gameType)) room.originalDrawIntervalSec = 10;");
     const slider = readFileSync('src/components/OriginalSpeedSlider.tsx', 'utf8');
     expect(slider).toContain('Vitesse des numéros');
     expect(slider).toContain('type="range"');

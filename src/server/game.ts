@@ -1,4 +1,4 @@
-import { GameType, isBingoType, JokerId, Room, RoomFinish } from '../types';
+import { GameType, isBingoType, isNumberGameType, JokerId, Room, RoomFinish } from '../types';
 import { cleanEquippedCosmetics, cleanJokersUsed, MAX_JOKERS_PER_GAME } from '../lib/shop';
 import { audioSyncPending, effectiveMusicStartedAt } from '../lib/audioSync';
 import {
@@ -9,13 +9,16 @@ import {
   bingoSpeedBonus,
   BingoMilestoneKind,
   cellMatchesQuestion,
+  completedGameLines,
   completedLines,
   generateDrawOrder,
   generateGrid,
+  generateLotoCard,
   generateNumberGrid,
   gridSignature,
   isCartonPlein,
   normalizeOriginalDrawIntervalSec,
+  numberGameMax,
   ORIGINAL_DRAW_INTERVAL_DEFAULT_SEC,
   ORIGINAL_DRAW_INTERVAL_MAX_SEC,
   ORIGINAL_DRAW_INTERVAL_MIN_SEC,
@@ -29,6 +32,7 @@ export const GAME_TIMERS: Record<GameType, number> = {
   bingo_classique: 30,
   bingo_defi: 30,
   bingo_original: 10,
+  loto_traditionnel: 10,
   frenzy: 30,
   quiz: 20,
   catch: 30,
@@ -102,7 +106,7 @@ function revealedUpTo(room: Room): number {
 // mais ne compte pas comme partie jouée.
 export function roomProgress(room: Room, phase: Room['phase'] = room.phase): number {
   const total = Array.isArray(room.questions) ? room.questions.length : 0;
-  if (room.gameType === 'bingo_original') {
+  if (isNumberGameType(room.gameType)) {
     return Math.min(total, room.bingo?.drawnNumbers?.length || 0);
   }
   if (isBingoType(room.gameType) && room.bingoInternal?.revealedRounds?.length) {
@@ -129,7 +133,7 @@ export function cleanRoomFinish(room: Room): RoomFinish | undefined {
     completed: !!f.completed,
     progress: Math.min(total, Math.max(0, Math.floor(Number(f.progress) || 0))),
     total,
-    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
+    unit: isNumberGameType(room.gameType) ? 'numbers' : 'rounds',
     finishedAt: Number(f.finishedAt) || Date.now(),
   };
 }
@@ -140,7 +144,7 @@ export function roomFinish(room: Room): RoomFinish | null {
   const marked = cleanRoomFinish(room);
   if (marked) return marked;
   const total = Array.isArray(room.questions) ? room.questions.length : 0;
-  if (room.gameType === 'bingo_original') {
+  if (isNumberGameType(room.gameType)) {
     const carton = hasOriginalCarton(room);
     return {
       reason: carton ? 'natural' : 'host_stopped',
@@ -169,7 +173,7 @@ export function markRoomFinished(
 ): RoomFinish {
   const total = Array.isArray(room.questions) ? room.questions.length : 0;
   const completed = options.completed ?? (
-    room.gameType === 'bingo_original'
+    isNumberGameType(room.gameType)
       ? hasOriginalCarton(room)
       : total > 0 && roomProgress(room, 'reveal') >= total
   );
@@ -178,7 +182,7 @@ export function markRoomFinished(
     completed,
     progress: Math.min(total, Math.max(0, Math.floor(options.progress ?? roomProgress(room)))),
     total,
-    unit: room.gameType === 'bingo_original' ? 'numbers' : 'rounds',
+    unit: isNumberGameType(room.gameType) ? 'numbers' : 'rounds',
     finishedAt: options.now ?? Date.now(),
   };
   return room.finish;
@@ -252,7 +256,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
       }
     }
   }
-  const bingo = room.bingo && room.gameType !== 'bingo_original'
+  const bingo = room.bingo && !isNumberGameType(room.gameType)
     ? {
         ...room.bingo,
         attempts: Object.fromEntries(Object.entries(room.bingo.attempts || {}).map(([roundKey, byPlayer]) => {
@@ -308,7 +312,7 @@ export function resetRoomShopState(room: Room): void {
 }
 
 export function hasPlayedCurrentRound(room: Room, playerId: string): boolean {
-  if (isBingoType(room.gameType) && room.gameType !== 'bingo_original') {
+  if (isBingoType(room.gameType) && !isNumberGameType(room.gameType)) {
     return !!room.bingo?.attempts?.[String(room.currentQ)]?.[playerId];
   }
   return !!room.answers?.[room.currentQ]?.[playerId];
@@ -346,7 +350,7 @@ export function shiftTimeBonuses(room: Room, deltaMs: number): void {
   }
 }
 
-const isMusicalBingo = (room: Room) => isBingoType(room.gameType) && room.gameType !== 'bingo_original';
+const isMusicalBingo = (room: Room) => isBingoType(room.gameType) && !isNumberGameType(room.gameType);
 
 export function activateJoker(
   room: Room,
@@ -368,9 +372,9 @@ export function activateJoker(
     return { error: 'Maximum 3 jokers par partie : tu as déjà utilisé tes 3 jokers.', status: 409 };
   }
   if (room.phase === 'scores') return { error: 'La partie est terminée.', status: 409 };
-  if (room.gameType === 'bingo_original' && jokerId !== 'double') {
+  if (isNumberGameType(room.gameType) && jokerId !== 'double') {
     return {
-      error: 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
+      error: room.gameType === 'loto_traditionnel' ? 'Au Loto traditionnel, seul le joker Étoiles doublées est utilisable.' : 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
       status: 400,
     };
   }
@@ -641,6 +645,7 @@ export function initBingoState(room: Room): void {
   }
   room.bingo = {
     size: preset.size,
+    rows: preset.rows,
     poolSize: room.questions.length,
     grids: {},
     attempts: {},
@@ -666,7 +671,7 @@ export function initBingoState(room: Room): void {
     attemptCorrect: {},
     revealedRounds: [],
     cellNumber: {},
-    drawOrder: preset.kind === 'numbers' ? generateDrawOrder() : undefined,
+    drawOrder: preset.kind === 'numbers' ? generateDrawOrder(Math.random, numberGameMax(room.gameType)) : undefined,
   };
   for (const playerId of Object.keys(room.players || {})) ensureBingoGrid(room, playerId);
 }
@@ -712,7 +717,9 @@ export function ensureBingoGrid(room: Room, playerId: string): void {
   // Grille unique par joueur : on régénère tant qu'une grille identique existe
   for (let attempt = 0; attempt < 60; attempt++) {
     if (preset.kind === 'numbers') {
-      const grid = generateNumberGrid(Math.random, `p${playerId.slice(-4)}n`);
+      const grid = room.gameType === 'loto_traditionnel'
+        ? generateLotoCard(Math.random, `p${playerId.slice(-4)}l`)
+        : generateNumberGrid(Math.random, `p${playerId.slice(-4)}n`);
       if (signatures.has(gridSignature(grid.cells)) && attempt < 59) continue;
       room.bingo.grids[playerId] = grid.cells;
       if (!room.bingoInternal.cellNumber) room.bingoInternal.cellNumber = {};
@@ -786,7 +793,7 @@ function stampOriginalCell(
   let firstBonusTotal = 0;
   const firstMilestones = ensureFirstMilestones(room);
   const milestones = room.bingo.milestones[playerId] || (room.bingo.milestones[playerId] = {});
-  const lines = completedLines(grid, room.bingo.size);
+  const lines = completedGameLines(room.gameType, grid, room.bingo.size);
   const newly: number[] = [];
   const awardMilestone = (kind: BingoMilestone, stage: number) => {
     milestones[kind] = true;
@@ -853,7 +860,7 @@ export function recordBingoTap(
   if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) {
     return { error: 'Salle bingo invalide.', status: 409 };
   }
-  if (room.gameType === 'bingo_original') return stampOriginalCell(room, playerId, cellId, now);
+  if (isNumberGameType(room.gameType)) return stampOriginalCell(room, playerId, cellId, now);
   if (room.phase !== 'music' || room.pausedAt) return { error: 'Manche terminée ou en pause.', status: 409 };
   // Compteur synchronisé sur l'audio audible : pas de tentative avant
   // que la musique joue chez l'hôte (délai de grâce borné en repli).
@@ -921,7 +928,7 @@ export function recordBingoTap(
 export function applyBingoReveal(room: Room, round: number, now: number = Date.now()): void {
   if (!isBingoType(room.gameType) || !room.bingo || !room.bingoInternal) return;
   // Bingo Original : pas de révélation, tamponnage immédiat au clic.
-  if (room.gameType === 'bingo_original') return;
+  if (isNumberGameType(room.gameType)) return;
   if (room.bingoInternal.revealedRounds.includes(round)) return;
   room.bingoInternal.revealedRounds.push(round);
 
@@ -1032,7 +1039,7 @@ export function applyBingoReveal(room: Room, round: number, now: number = Date.n
 // suivante sur les mêmes grilles et scores. Refuse si carton plein (la
 // suite, ce sont les scores finaux).
 export function resumeOriginalStage(room: Room): boolean {
-  if (room.gameType !== 'bingo_original' || !room.bingo?.stageStop) return false;
+  if (!isNumberGameType(room.gameType) || !room.bingo?.stageStop) return false;
   const next = room.bingo.stageStop.nextStage;
   if (!next) return false;
   room.bingo.originalStage = next;
@@ -1068,7 +1075,7 @@ export function awardBingoChallenge(
 // Bingo Original : révèle le numéro de la manche depuis l'ordre de tirage
 // gardé côté serveur. Les numéros déjà tirés sont publics, la suite reste secrète.
 export function advanceBingoDraw(room: Room): void {
-  if (room.gameType !== 'bingo_original' || !room.bingo || !room.bingoInternal?.drawOrder) return;
+  if (!isNumberGameType(room.gameType) || !room.bingo || !room.bingoInternal?.drawOrder) return;
   const order = room.bingoInternal.drawOrder;
   const idx = Math.min(room.currentQ, order.length - 1);
   room.bingo.currentNumber = order[idx];
@@ -1093,7 +1100,7 @@ export interface OriginalAutoOptions {
 // décalée de la durée de pause, rien n'est sauté. Les clics de
 // rattrapage restent possibles pendant la pause (voir stampOriginalCell).
 export function setOriginalAutoPaused(room: Room, paused: boolean, now: number = Date.now()): boolean {
-  if (room.gameType !== 'bingo_original' || !room.bingo) return false;
+  if (!isNumberGameType(room.gameType) || !room.bingo) return false;
   const wasPaused = !!room.bingo.autoPaused;
   if (paused === wasPaused) return false;
   if (paused) {
@@ -1116,7 +1123,7 @@ export function setOriginalAutoPaused(room: Room, paused: boolean, now: number =
 // seule fois ; ralentir allonge visiblement le compteur. Pendant une
 // pause, autoPausedAt fige l'écoulé et la reprise applique la cadence.
 export function setOriginalDrawIntervalSec(room: Room, seconds: unknown): boolean {
-  if (room.gameType !== 'bingo_original') return false;
+  if (!isNumberGameType(room.gameType)) return false;
   if (
     typeof seconds !== 'number' || !Number.isInteger(seconds)
     || seconds < ORIGINAL_DRAW_INTERVAL_MIN_SEC
@@ -1133,7 +1140,7 @@ export function advanceOriginalAuto(
   now: number = Date.now(),
   options: OriginalAutoOptions = { hostPresent: true }
 ): boolean {
-  if (room.gameType !== 'bingo_original' || !room.bingo) return false;
+  if (!isNumberGameType(room.gameType) || !room.bingo) return false;
   if (!options.hostPresent || room.pausedAt || room.bingo.autoPaused) return false;
   if (room.bingo.stageStop) return false; // arrêt d'étape : relance hôte
 

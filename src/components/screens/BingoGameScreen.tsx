@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Player, Room, UserProfile } from '../../types';
+import { Player, Room, UserProfile, isNumberGameType } from '../../types';
 import { GAMES, getAnswerTime, ts } from '../../lib/constants';
-import { BINGO_ORIGINAL_FORMAT, bingoChallengeForRound, missingOne, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
+import { BINGO_ORIGINAL_FORMAT, bingoChallengeForRound, missingOne, numberGameMax, originalDrawIntervalSec, originalStageLabel, recentDrawnNumbers } from '../../lib/bingo';
 import { awardBingoChallenge, sendBingoTap } from '../../lib/api';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import { AvatarDisplay } from '../AvatarDisplay';
@@ -51,7 +51,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const serverIntervalSec = originalDrawIntervalSec(room);
   const [speedPreview, setSpeedPreview] = useState<number | null>(null);
   const intervalSec = isHost && speedPreview != null ? speedPreview : serverIntervalSec;
-  const maxTime = room.gameType === 'bingo_original' ? intervalSec : getAnswerTime(room.gameType);
+  const maxTime = isNumberGameType(room.gameType) ? intervalSec : getAnswerTime(room.gameType);
   const [timeLeft, setTimeLeft] = useState(maxTime);
   const [sending, setSending] = useState(false);
   const [shakeCell, setShakeCell] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
     // Pause (hôte déconnecté ou défilement mis en pause par l'hôte) :
     // compteur figé au moment de la pause
     const frozenAt = room.pausedAt
-      || (room.gameType === 'bingo_original' && room.bingo?.autoPaused
+      || (isNumberGameType(room.gameType) && room.bingo?.autoPaused
         ? room.bingo.autoPausedAt
         : null);
     if (frozenAt) {
@@ -100,7 +100,10 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const announcements = (bingo?.announcements || []).filter((a) => a.round === room.currentQ);
   const challenge = room.gameType === 'bingo_defi' ? bingoChallengeForRound(room.currentQ) : null;
   const challengeAwarded = bingo?.challenges?.[String(room.currentQ)];
-  const isOriginal = room.gameType === 'bingo_original';
+  const isOriginal = isNumberGameType(room.gameType);
+  const isLoto = room.gameType === 'loto_traditionnel';
+  const rows = bingo?.rows || size;
+  const maxNumber = numberGameMax(room.gameType);
   // Bingo Original en 3 étapes : étape en cours et arrêt éventuel (serveur)
   const stageStop = isOriginal ? bingo?.stageStop : null;
   const currentStage = stageStop
@@ -118,7 +121,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   // (hôte en musical, tout le monde en Original)
   const suspense = isHost || isOriginal
     ? players
-        .map((p) => ({ p, near: bingo?.grids[p.id] ? missingOne(bingo.grids[p.id], size) : null }))
+        .map((p) => ({ p, near: bingo?.grids[p.id] ? missingOne(bingo.grids[p.id], size, room.gameType) : null }))
         .filter((x) => x.near)
     : [];
 
@@ -225,7 +228,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   );
 
   return (
-    <div className={`game-screen active bingo-fit ${isOriginal ? 'original-fit' : 'musical-fit'}`}>
+    <div className={`game-screen active bingo-fit ${isOriginal ? 'original-fit' : 'musical-fit'} ${isLoto ? 'loto-fit' : ''}`}>
       <div className="g-topbar">
         <div style={{ width: 54, flexShrink: 0 }} aria-hidden="true" />
         <div className="g-label">
@@ -317,7 +320,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             </div>
           )}
 
-          {isOriginal && (
+          {room.gameType === 'bingo_original' && (
             <div className="bingo-letters" aria-hidden="true">
               {BINGO_ORIGINAL_FORMAT.letters.map((l) => (
                 <div key={l}>{l}</div>
@@ -327,10 +330,10 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
 
           {/* Grille du joueur */}
           <div
-            className={`bingo-grid ${isOriginal ? 'original-grid' : ''}`}
-            style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${size}, minmax(0, 1fr))` }}
+            className={`bingo-grid ${isOriginal ? 'original-grid' : ''} ${isLoto ? 'loto-grid' : ''}`}
+            style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
             role="grid"
-            aria-label={`Ta grille ${g.name}`}
+            aria-label={isLoto ? 'Ton carton de loto' : `Ta grille ${g.name}`}
           >
             {myGrid.map((cell) => {
               const isMine = myAttemptCellId === cell.id;
@@ -339,11 +342,12 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
               if (cell.kind === 'free') cls += ' free';
               if (cell.kind === 'category') cls += ' category';
               if (cell.kind === 'number') cls += ' number';
+              if (cell.kind === 'empty') cls += ' empty';
               if (!isOriginal && isMine && !isReveal) cls += ' pending';
               if (!isOriginal && isMine && isReveal) cls += myAttempt?.correct ? ' stamped' : ' wrong';
               if (isOriginal && shakeCell === cell.id) cls += ' shake';
               const disabled = isOriginal
-                ? cell.stamped || cell.kind === 'free' || !!stageStop
+                ? cell.stamped || cell.kind === 'free' || cell.kind === 'empty' || !!stageStop
                 : cell.stamped || (!!myAttempt && !canChangeAttempt) || isReveal || effectiveExpired || sending || audioPending;
               return (
                 <button
@@ -354,13 +358,13 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                   onClick={() => tap(cell.id)}
                   aria-label={`${cell.label}${cell.sublabel ? `, ${cell.sublabel}` : ''}${cell.stamped ? ', tamponnée' : ''}`}
                 >
-                  {(cell.stamped || (!isOriginal && isMine)) && cell.kind !== 'free' && (
+                  <span className="bingo-cell-label">{cell.label}</span>
+                  {cell.sublabel && <span className="bingo-cell-sub">{cell.sublabel}</span>}
+                  {(cell.stamped || (!isOriginal && isMine)) && cell.kind !== 'free' && cell.kind !== 'empty' && (
                     <span className={`bingo-stamp ${!isOriginal && isMine && isReveal && !myAttempt?.correct ? 'wrong-stamp' : ''}`} aria-hidden="true">
                       <StampArt stampId={myStampId} />
                     </span>
                   )}
-                  <span className="bingo-cell-label">{cell.label}</span>
-                  {cell.sublabel && <span className="bingo-cell-sub">{cell.sublabel}</span>}
                 </button>
               );
             })}
@@ -394,7 +398,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                 </button>
               )}
               <div className="text-center text-xs font-bold text-white/70 original-played-count">
-                {myStamp} {myGrid.filter((c) => c.stamped && c.kind !== 'free').length}/24 tamponnées
+                {myStamp} {myGrid.filter((c) => c.stamped && c.kind !== 'free').length}/{isLoto ? 15 : 24} tamponnées
               </div>
             </div>
           ) : (
@@ -503,17 +507,17 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
         <div className="drawn-overlay" role="dialog" aria-modal="true" aria-label="Numéros déjà sortis">
           <div className="drawn-panel">
             <div className="drawn-panel-head">
-              <strong>🔢 Numéros sortis ({drawnNumbers.length}/75)</strong>
+              <strong>🔢 Numéros sortis ({drawnNumbers.length}/{maxNumber})</strong>
               <button type="button" className="drawn-close" onClick={() => setShowDrawn(false)} aria-label="Fermer">✕</button>
             </div>
             <div className="drawn-grid">
-              {Array.from({ length: 75 }, (_, i) => i + 1).map((n) => (
+              {Array.from({ length: maxNumber }, (_, i) => i + 1).map((n) => (
                 <span key={n} className={`drawn-chip ${drawnNumbers.includes(n) ? 'out' : ''} ${n === currentNumber ? 'current' : ''}`}>
                   {n}
                 </span>
               ))}
             </div>
-            <div className="drawn-panel-sub">Clique les cases de ta grille dont le numéro est sorti, même en rattrapage.</div>
+            <div className="drawn-panel-sub">{isLoto ? 'Clique les cases de ton carton dont le numéro est sorti, même en rattrapage.' : 'Clique les cases de ta grille dont le numéro est sorti, même en rattrapage.'}</div>
           </div>
         </div>
       )}

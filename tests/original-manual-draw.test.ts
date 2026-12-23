@@ -5,7 +5,7 @@ describe('Bingo Original — « Tirer maintenant » affiche immédiatement le no
   test('l’hôte applique la salle renvoyée par le serveur, pas son état optimiste périmé', () => {
     const app = readFileSync('src/App.tsx', 'utf8');
     const originalBranch = app.slice(
-      app.indexOf("if (room.gameType === 'bingo_original') {", app.indexOf('const handleNextRound')),
+      app.indexOf("if (isNumberGameType(room.gameType)) {", app.indexOf('const handleNextRound')),
       app.indexOf('const cfg =', app.indexOf('const handleNextRound'))
     );
 

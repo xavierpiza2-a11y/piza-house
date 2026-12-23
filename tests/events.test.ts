@@ -96,7 +96,7 @@ describe('moteur événements — résolution', () => {
     expect(css).toContain('aspect-ratio: 1280 / 600');
     expect(css).not.toContain('.event-logo-badge');
     expect(css).not.toContain('.home-logo-edition');
-    expect(home.match(/activeEvent=\{activeEvent\}/g)?.length).toBe(5);
+    expect(home.match(/activeEvent=\{activeEvent\}/g)?.length).toBe(6);
     const entry = read('src/components/screens/GameEntryScreen.tsx');
     expect(entry).toContain('gameImageForEvent(gameType, activeEvent)');
     expect(entry).toContain('game-entry-hero-original');

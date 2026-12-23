@@ -154,6 +154,20 @@ export const COSMETIC_KINDS: CosmeticKind[] = ['frame', 'title', 'stamp', 'victo
 export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double'];
 export const MAX_JOKERS_PER_GAME = 3;
 
+// Jokers réellement utilisables selon le mode (demande Xavier,
+// 23 décembre 2026) : on n'affiche que ceux-là en partie.
+// Blind Test : indice, temps, bouclier, double. Bingos musicaux :
+// temps, seconde chance, bouclier, double. Jeux à numéros (Bingo
+// Original, Loto traditionnel) : étoiles doublées uniquement.
+export function applicableJokersForGame(gameType?: string): JokerId[] {
+  if (gameType === 'blindtest') return ['hint', 'time', 'shield', 'double'];
+  if (gameType === 'bingo_classique' || gameType === 'bingo_express' || gameType === 'bingo_defi') {
+    return ['time', 'second', 'shield', 'double'];
+  }
+  if (gameType === 'bingo_original' || gameType === 'loto_traditionnel') return ['double'];
+  return [];
+}
+
 // Types de jokers déjà utilisés dans une partie : liste nettoyée,
 // sans doublon, avec repli sur l'ancien champ unique jokerUsed pour
 // les salles créées avant la règle des 3 types différents.

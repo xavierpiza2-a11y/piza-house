@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GameType, isPlaylistGameType, Question } from '../../types';
+import { GameType, isNumberGameType, isPlaylistGameType, Question } from '../../types';
 import { BINGO_PRESETS } from '../../lib/bingo';
 import { GAMES } from '../../lib/constants';
 import { listPlaylistCategories, PlaylistCategoryWithCount } from '../../lib/api';
@@ -15,8 +15,8 @@ interface SetupScreenProps {
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({ gameType, onBack, onLaunchGame, onLaunchCategory }) => {
   const g = GAMES[gameType] || GAMES.blindtest;
-  const preset = gameType === 'bingo_original' ? BINGO_PRESETS.bingo_original : null;
-  const isOriginal = gameType === 'bingo_original';
+  const preset = isNumberGameType(gameType) ? BINGO_PRESETS[gameType] : null;
+  const isOriginal = isNumberGameType(gameType);
   const [categories, setCategories] = useState<PlaylistCategoryWithCount[]>([]);
   const [loading, setLoading] = useState(!isOriginal);
   const [launching, setLaunching] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ gameType, onBack, onLa
           <div className="text-5xl mb-2">{g.emoji}</div>
           <p className="font-bold text-sm">{preset?.desc}</p>
           <button type="button" className="btn btn-primary mb-0 mt-4" onClick={() => onLaunchGame(`${g.name} Piza-House`, [], undefined, true)}><Icon3D name="create" size={24} /> Ouvrir la salle !</button>
-          <p className="text-[11px] text-white/70 font-bold mt-3">Chaque joueur reçoit sa grille de numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.</p>
+          <p className="text-[11px] text-white/70 font-bold mt-3">{gameType === 'loto_traditionnel' ? 'Chaque joueur reçoit son carton de 15 numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.' : 'Chaque joueur reçoit sa grille de numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.'}</p>
         </div>
       </div>
     );

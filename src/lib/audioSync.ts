@@ -74,7 +74,7 @@ export function previewFadeVolume(
   currentTime: number,
   duration: number
 ): number {
-  if (!gameType || !gameType.startsWith('bingo_') || gameType === 'bingo_original') return 1;
+  if (!gameType || !(gameType.startsWith('bingo_') && gameType !== 'bingo_original')) return 1;
   if (!Number.isFinite(duration) || duration <= 0) return 1;
   const remaining = duration - currentTime;
   if (remaining >= 1.5) return 1;

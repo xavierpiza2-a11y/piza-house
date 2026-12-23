@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Player, Room, isBingoType } from '../../types';
+import { Player, Room, isBingoType, isNumberGameType } from '../../types';
 import { GAMES, MEDALS, getAnswerTime, ts } from '../../lib/constants';
 import { BADGE_BY_ID } from '../../lib/progression';
 import { BadgeMedallion } from '../BadgeMedallion';
@@ -10,7 +10,7 @@ import { GameRules } from '../GameRules';
 import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
-import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
+import { BACKGROUND_IMAGES, LOTO_BACKGROUND_IMAGE, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
 
 /**
  * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
@@ -68,7 +68,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0) || a.name.localeCompare(b.name),
   );
   const isBingo = isBingoType(room.gameType);
-  const isOriginal = room.gameType === 'bingo_original';
+  const isOriginal = isNumberGameType(room.gameType);
+  const isLoto = room.gameType === 'loto_traditionnel';
   const isBlind = room.gameType === 'blindtest';
   const phase = room.phase;
   const isReveal = phase === 'reveal';
@@ -120,7 +121,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   const suspense =
     isBingo && room.bingo && (isOriginal ? !stageStop : phase === 'music')
       ? players
-          .map((p) => ({ p, near: room.bingo!.grids[p.id] ? missingOne(room.bingo!.grids[p.id], room.bingo!.size) : null }))
+          .map((p) => ({ p, near: room.bingo!.grids[p.id] ? missingOne(room.bingo!.grids[p.id], room.bingo!.size, room.gameType) : null }))
           .filter((x) => x.near)
       : [];
   const announceRound = phase === 'interlude' ? statusRound : room.currentQ;
@@ -136,7 +137,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
         played: stamped > 0,
         result: winner ? 'correct' : null,
         gain: 0,
-        label: winner ? '⭐ étape !' : grid.length ? `🎱 ${stamped}/${grid.length}` : '',
+        label: winner ? '⭐ étape !' : grid.length ? `🎱 ${stamped}/${grid.filter((c) => c.kind !== 'empty' && c.kind !== 'free').length}` : '',
       };
     }
     if (phase !== 'music' && phase !== 'reveal' && phase !== 'interlude') {
@@ -220,8 +221,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
 
   const density = players.length > 20 ? ' tvs-rail--xxdense' : players.length > 14 ? ' tvs-rail--xdense' : players.length > 10 ? ' tvs-rail--dense' : players.length > 7 ? ' tvs-rail--compact' : '';
   const bgKind = backgroundKindForTv(room.gameType, phase);
-  const bgImage = backgroundImageForEvent(bgKind, activeEvent);
-  const fallbackBgImage = BACKGROUND_IMAGES[bgKind];
+  const bgImage = isLoto ? LOTO_BACKGROUND_IMAGE : backgroundImageForEvent(bgKind, activeEvent);
+  const fallbackBgImage = isLoto ? LOTO_BACKGROUND_IMAGE : BACKGROUND_IMAGES[bgKind];
   const tvBackgroundStyle = {
     '--tvs-bg-image': `url(${bgImage})`,
     '--tvs-bg-fallback': `url(${fallbackBgImage})`,
@@ -278,14 +279,14 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   );
 
   return (
-    <div className="tvs-root" data-bg-kind={bgKind} style={tvBackgroundStyle}>
+    <div className={`tvs-root${isLoto ? ' tv-loto' : ''}`} data-bg-kind={bgKind} style={tvBackgroundStyle}>
       <div className="tvs-stage">
         {/* ── Haut : jeu / code / manche / compteur ── */}
         <header className="tvs-header">
           <div className="tvs-header-game">
             <span className="tvs-header-emoji" aria-hidden="true">{g.emoji}</span>
             <span className="tvs-header-titles">
-              <span className="tvs-header-name">{g.name}</span>
+              <span className="tvs-header-name">{isLoto ? 'LOTO PIZA-HOUSE' : g.name}</span>
               {(room.title || room.categoryName) && (
                 <span className="tvs-header-sub">{room.title || room.categoryName}</span>
               )}

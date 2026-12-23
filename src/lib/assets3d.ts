@@ -63,6 +63,8 @@ import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
 import gameBingoExpress from '../assets/images/3d/game-bingo-express.webp';
 import gameBingoDefi from '../assets/images/3d/game-bingo-defi.webp';
 import gameBingoOriginal from '../assets/images/3d/game-bingo-original.webp';
+import gameLotoTraditionnel from '../assets/images/3d/game-loto-traditionnel.webp';
+import bgGameLotoTraditionnel from '../assets/images/3d/bg-game-loto-traditionnel.webp';
 import logoPizaHouse from '../assets/images/3d/logo-piza-house.webp';
 import logoPizaHouseNoel from '../assets/images/3d/logo-piza-house-noel.webp';
 import logoPizaHouseBanner from '../assets/images/3d/logo-piza-house-banner.webp';
@@ -263,7 +265,11 @@ export const GAME_IMAGES: Record<string, string> = {
   bingo_express: gameBingoExpress,
   bingo_defi: gameBingoDefi,
   bingo_original: gameBingoOriginal,
+  loto_traditionnel: gameLotoTraditionnel,
 };
+
+/** Fond salle des fêtes du village pour le Loto traditionnel (mobile et TV). */
+export const LOTO_BACKGROUND_IMAGE = bgGameLotoTraditionnel;
 
 /** Pastilles de jeux adaptées à l'événement Noël. */
 export const GAME_IMAGES_NOEL: Record<string, string> = {

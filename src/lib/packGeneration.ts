@@ -61,7 +61,7 @@ export async function generatePack(
   // Chaque jeu musical génère avec ses propres réglages Studio IA
   // (plus de réutilisation aveugle du prompt blind test pour les bingos).
   // L'Original est un bingo à numéros : aucune playlist à générer.
-  if (!isStudioGameType(gameType) || gameType === 'bingo_original') {
+  if (!isStudioGameType(gameType) || (gameType === 'bingo_original' || gameType === 'loto_traditionnel')) {
     throw new Error('La génération de packs concerne le Blind Test et les bingos musicaux.');
   }
   onProgress?.('✨ Génération des titres…');

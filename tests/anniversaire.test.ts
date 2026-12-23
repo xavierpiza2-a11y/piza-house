@@ -60,7 +60,7 @@ describe('kit Anniversaire', () => {
   });
 
   test('badge événement générique sans année, 3 parties complètes', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(47);
+    expect(BADGE_DEFINITIONS).toHaveLength(48);
     expect(BADGE_BY_ID.anniversaire).toMatchObject({ name: 'Anniversaire', metric: 'anniversaireGames', target: 3 });
     expect(`${BADGE_BY_ID.anniversaire.name} ${BADGE_BY_ID.anniversaire.desc}`).not.toMatch(/20\d\d/);
     expect(read('src/server/routes.ts')).toContain("stats.anniversaireGames = (stats.anniversaireGames || 0) + 1");

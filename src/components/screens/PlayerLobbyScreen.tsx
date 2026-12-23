@@ -1,5 +1,5 @@
 import React from 'react';
-import { Player, Room } from '../../types';
+import { Player, Room, isNumberGameType } from '../../types';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
@@ -56,7 +56,7 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
             <div className="waiting-dot" />
           </div>
           <p className="text-white/70 text-xs font-bold">L'hôte prépare la soirée… 🎲</p>
-          {room.gameType === 'bingo_original' && (
+          {isNumberGameType(room.gameType) && (
             <div className="jokers-state on" role="status">
               ⏱️ Vitesse des numéros : {originalDrawIntervalSec(room)} s
             </div>

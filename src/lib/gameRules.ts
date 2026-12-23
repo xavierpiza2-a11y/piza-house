@@ -64,10 +64,21 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'Après le carton plein, scores finaux. Le plus de points gagne.',
     ],
   },
+  loto_traditionnel: {
+    title: '🎱 Règles du Loto traditionnel',
+    lines: [
+      'Ton carton 3 lignes × 9 colonnes est unique : 15 numéros, 5 par ligne, colonnes par dizaines. Aucune musique, que des numéros, comme au loto du village !',
+      'Les numéros de 1 à 90 défilent tout seuls, un nouveau toutes les 10 secondes par défaut (l’hôte peut régler la vitesse de 5 à 20 secondes, même pendant la partie). Dès qu’un numéro sorti est sur ton carton, clique sa case : elle est tamponnée tout de suite. Les numéros à venir ne sont jamais affichés.',
+      'Aucune limite de clics : tu peux rattraper à tout moment tes numéros déjà sortis, dans n’importe quel ordre, pour les points de base. Le bonus rapidité ne concerne que le numéro en cours. Un numéro pas encore sorti ne valide rien, sans pénalité.',
+      BINGO_POINTS_LINE + '.',
+      'Partie en 3 étapes : le jeu s’arrête dès le premier clic qui complète la quine (une ligne), puis la double quine (deux lignes), puis le carton plein (les 15 numéros). L’hôte relance entre chaque étape, sur les mêmes cartons.',
+      'Après le carton plein, scores finaux. Le plus de points gagne.',
+    ],
+  },
 };
 
 const COUNTED_GAME_LINE =
-  'Badges : une partie compte seulement si elle va jusqu’à sa vraie fin (carton plein au Bingo Original). Victoires et podiums comptent à partir de 3 joueurs. Si l’hôte arrête avant, les réponses et actions réussies comptent, mais pas la partie.';
+  'Badges : une partie compte seulement si elle va jusqu’à sa vraie fin (carton plein au Bingo Original et au Loto traditionnel). Victoires et podiums comptent à partir de 3 joueurs. Si l’hôte arrête avant, les réponses et actions réussies comptent, mais pas la partie.';
 
 export function gameRulesFor(gameType?: string): GameRules | null {
   if (!gameType) return null;

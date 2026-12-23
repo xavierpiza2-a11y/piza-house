@@ -29,6 +29,7 @@ export const GAMES: Record<GameType, GameDefinition> = {
   bingo_express: { id: 'bingo_express', name: 'Bingo Express', emoji: '⚡', hostPlays: true, timer: 30, tag: '🎱 BINGO 3×3' },
   bingo_defi: { id: 'bingo_defi', name: 'Bingo Défi', emoji: '🎭', hostPlays: true, timer: 30, tag: '🎱 BINGO DÉFI' },
   bingo_original: { id: 'bingo_original', name: 'Bingo Original', emoji: '⭐', hostPlays: true, timer: 10, tag: '🎱 BINGO 5×5' },
+  loto_traditionnel: { id: 'loto_traditionnel', name: 'Loto traditionnel', emoji: '🎱', hostPlays: true, timer: 10, tag: '🎱 LOTO 1-90' },
   // Anciens modes remplacés/supprimés : définitions conservées pour
   // afficher les salles/parties enregistrées héritées, plus proposés à la création.
   frenzy: { id: 'frenzy', name: 'Frénésie Pizza', emoji: '👆', hostPlays: true, timer: 30, tag: '👆 ARCADE' },

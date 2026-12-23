@@ -117,7 +117,7 @@ export const BingoTileArt: React.FC<{ mode: BingoGameType }> = ({ mode }) => {
         mode === 'bingo_classique' ? 'Grille de bingo musical 4 par 4 et boules'
           : mode === 'bingo_express' ? 'Grille de bingo musical 3 par 3 et éclair'
             : mode === 'bingo_defi' ? 'Grille de bingo défi avec catégories'
-              : 'Boules de bingo numérotées B I N G O'
+              : mode === 'loto_traditionnel' ? 'Boulier et carton de loto du village' : 'Boules de bingo numérotées B I N G O'
       }
     >
       <defs>
@@ -191,6 +191,26 @@ export const BingoTileArt: React.FC<{ mode: BingoGameType }> = ({ mode }) => {
           <Ball cx={94} cy={320} r={34} fill="#ec4899" label="♪" labelSize={26} />
           <text x="44" y="132" fontSize="40" fontWeight="900" fill="#f9a8d4" aria-hidden="true">★</text>
           <text x="326" y="120" fontSize="38" fontWeight="900" fill="#67e8f9" aria-hidden="true">♪</text>
+        </>
+      )}
+
+      {mode === 'loto_traditionnel' && (
+        <>
+          <Ball cx={110} cy={150} r={56} fill="#ec4899" label="90" labelSize={36} />
+          <Ball cx={250} cy={110} r={44} fill="#f5c518" label="7" labelSize={34} />
+          <Ball cx={300} cy={250} r={52} fill="#06b6d4" label="42" labelSize={34} />
+          <g aria-hidden="true">
+            {Array.from({ length: 27 }, (_, i) => {
+              const col = i % 9;
+              const row = Math.floor(i / 9);
+              const filled = (i + row) % 2 === 0;
+              return (
+                <rect key={i} x={52 + col * 34} y={292 + row * 30} width="29" height="25" rx="6"
+                  fill={filled ? 'rgba(255,251,235,.92)' : 'rgba(255,255,255,.14)'}
+                  stroke="rgba(255,215,0,.55)" strokeWidth="1.5" />
+              );
+            })}
+          </g>
         </>
       )}
 

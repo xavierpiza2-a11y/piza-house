@@ -285,7 +285,7 @@ describe('voix des numéros du Bingo Original', () => {
 
   test('montée uniquement chez l’hôte et sur la TV, bouton son hôte', async () => {
     const app = await Bun.file(join(import.meta.dir, '..', 'src', 'App.tsx')).text();
-    expect(app).toContain("room.gameType === 'bingo_original' && isMJ && !tvMode");
+    expect(app).toContain("isNumberGameType(room.gameType) && isMJ && !tvMode");
     const persistentTv = await Bun.file(join(import.meta.dir, '..', 'src', 'components', 'PersistentTv.tsx')).text();
     expect(persistentTv).toContain('<OriginalNumberVoice');
     expect(persistentTv).toContain('tvMode');

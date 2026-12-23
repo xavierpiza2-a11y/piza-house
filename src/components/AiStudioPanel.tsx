@@ -57,6 +57,7 @@ const emptyMap = (): ConfigMap => ({
   bingo_express: defaultStudioConfig('bingo_express'),
   bingo_defi: defaultStudioConfig('bingo_defi'),
   bingo_original: defaultStudioConfig('bingo_original'),
+  loto_traditionnel: defaultStudioConfig('loto_traditionnel'),
 });
 
 const Badge: React.FC<{ custom: boolean }> = ({ custom }) => (
@@ -495,7 +496,7 @@ export const AiStudioPanel: React.FC = () => {
       <div className="admin-section-title">🎛️ Studio IA — prompts par jeu</div>
       <p className="ai-studio-hint" style={{ marginBottom: 12 }}>
         Réglages simples d’abord, texte avancé si tu veux. Chaque jeu a ses propres
-        réglages ; le Bingo Original n’a pas de génération, que des numéros.
+        réglages ; le Bingo Original et le Loto traditionnel n’ont pas de génération, que des numéros.
       </p>
 
       {providerStatus && (
