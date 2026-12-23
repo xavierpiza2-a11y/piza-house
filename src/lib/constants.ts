@@ -32,6 +32,7 @@ export const GAMES: Record<GameType, GameDefinition> = {
   loto_traditionnel: { id: 'loto_traditionnel', name: 'Loto traditionnel', emoji: '🎱', hostPlays: true, timer: 10, tag: '🎱 LOTO 1-90' },
   // Anciens modes remplacés/supprimés : définitions conservées pour
   // afficher les salles/parties enregistrées héritées, plus proposés à la création.
+  echelle_piza: { id: 'echelle_piza', name: 'Échelle Piza', emoji: '🪜', hostPlays: true, timer: 90, tag: '🪜 ÉCHELLE 1-10' },
   frenzy: { id: 'frenzy', name: 'Frénésie Pizza', emoji: '👆', hostPlays: true, timer: 30, tag: '👆 ARCADE' },
   quiz: { id: 'quiz', name: 'Quiz Culture G.', emoji: '💡', hostPlays: true, timer: 20 },
   catch: { id: 'catch', name: 'Pizza Catch', emoji: '🍕', hostPlays: true, timer: 30, tag: '🍕 ARCADE' },

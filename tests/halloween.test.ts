@@ -97,7 +97,7 @@ describe('kit Halloween', () => {
   });
 
   test('badge événement générique sans année, 3 parties complètes', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(48);
+    expect(BADGE_DEFINITIONS).toHaveLength(49);
     expect(BADGE_BY_ID.halloween).toMatchObject({ name: 'Halloween', metric: 'halloweenGames', target: 3 });
     expect(`${BADGE_BY_ID.halloween.name} ${BADGE_BY_ID.halloween.desc}`).not.toMatch(/20\d\d/);
     expect(read('src/server/routes.ts')).toContain("stats.halloweenGames = (stats.halloweenGames || 0) + 1");

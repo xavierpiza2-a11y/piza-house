@@ -75,6 +75,18 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'Après le carton plein, scores finaux. Le plus de points gagne.',
     ],
   },
+  echelle_piza: {
+    title: '🪜 Règles d’Échelle Piza',
+    lines: [
+      'Jeu oral de 3 à 10 joueurs, rien à écrire sur les téléphones : on joue ensemble, avec un petit classement individuel aux points.',
+      'À chaque manche, le capitaine change : c’est le joueur qui reçoit le thème en secret sur son téléphone. Il le lit à voix haute à tout le monde, puis choisit le mode de réponse : dire une phrase, mimer, bruitage, chant fredonné ou geste sans parler. Les modes adaptés au thème sont signalés.',
+      'Ensuite, chaque autre joueur reçoit secrètement un numéro d’intensité de 1 à 10. L’ordre de passage s’affiche : chacun répond à son tour, à voix haute ou en mimant, avec l’intensité de son numéro secret, sans jamais le dire.',
+      'Quand tout le monde a fait son tour, le capitaine attribue sur son écran une intensité de 1 à 10 à chaque joueur, chaque numéro une seule fois.',
+      'Révélation : on découvre qui avait quelle intensité. Chaque attribution rapporte au capitaine 100 points si elle est exacte, 50 à un numéro près, 25 à deux près, plus 250 si tout est exact. Le joueur dont l’intensité est devinée marque la moitié des points de son attribution (50, 25 ou 13). Les points se cumulent manche après manche dans le classement, avec podium à la fin.',
+      'Jokers du capitaine : Indice, Échange de deux intensités, Seconde chance d’attribution, plus Étoiles doublées. Maximum 3 types différents par partie.',
+      'L’hôte choisit 3, 5 ou 8 manches dans le salon. Badge Capitaine parfait pour une attribution sans faute.',
+    ],
+  },
 };
 
 const MUSICAL_JOKERS_LINE =

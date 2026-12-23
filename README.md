@@ -41,6 +41,18 @@ Le projet est auto-hébergeable : le serveur, les comptes, les parties et les pl
 - Cadence réglable par l'hôte de 5 à 20 secondes, avec 10 secondes par défaut.
 - Annonces vocales des numéros et des événements sur l'appareil de l'hôte, et sur l'écran TV si son écoute est activée.
 
+### Loto traditionnel
+
+- Cartons français 3 × 9, numéros de 1 à 90, 1 à 4 cartons par joueur choisis par l'hôte, 2 cartons par vue sur téléphone.
+- Quine, double quine et carton plein, voix des numéros et écran TV dédié.
+
+### Échelle Piza
+
+- Jeu oral de 3 à 10 joueurs, invités sans compte, salon QR et écran TV.
+- Capitaine tournant parmi tous les joueurs : il reçoit le thème seul, le lit à voix haute et choisit le mode (phrase, mime, bruitage, chant fredonné, geste sans parler). Chaque autre joueur reçoit ensuite un numéro secret de 1 à 10 et répond à l'oral à son tour, ordre affiché, rien à écrire. Le capitaine attribue enfin une intensité à chaque joueur avant la révélation.
+- 200 thèmes originaux, dont 10 par événement Noël, Saint-Valentin, Pâques, Halloween, Été et Anniversaire ; tuiles et fonds suivent l'événement actif.
+- Classement individuel cumulé : chaque attribution rapporte au capitaine 100 points si exacte, 50 à un numéro près, 25 à deux près, +250 si tout est exact ; le joueur deviné marque la moitié des points de son attribution (50, 25 ou 13). Révélation détaillée par joueur, podium final, badge Capitaine parfait, jokers du capitaine Indice, Échange et Seconde chance.
+
 Dans le salon d'attente, le QR code, le partage et la copie du lien sont en avant, avec le code de la salle en discret sous le QR. Un bouton **« Règles du jeu »**, visible au premier écran chez l'hôte comme chez les joueurs, ouvre les règles en feuille plein écran ; chez l'hôte, un bouton **« Sons »** ouvre la soundboard en modale. Sur l'écran TV, les règles restent affichées en grand format dans le salon.
 
 ## Catégories et playlists

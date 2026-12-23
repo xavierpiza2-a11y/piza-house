@@ -173,7 +173,7 @@ export const AdminEventsPanel: React.FC = () => {
                 <div className="event-preview-assets" aria-label={`Aperçu local du logo, des pastilles et des fonds ${event.name}`}>
                   <img className="event-preview-logo" src={logoImageForEvent(previewEvent)} alt={`Logo Piza-House ${event.name}`} />
                   <div className="event-preview-games">
-                    {['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel'].map((gameType) => (
+                    {['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel','echelle_piza'].map((gameType) => (
                       <img key={gameType} src={gameImageForEvent(gameType, previewEvent)} alt="" aria-hidden="true" loading="lazy" decoding="async" />
                     ))}
                   </div>

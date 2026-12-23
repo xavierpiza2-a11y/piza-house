@@ -1,0 +1,64 @@
+import {describe,expect,test} from 'bun:test';
+import fs from 'fs';import path from 'path';
+import {ECHELLE_THEMES} from '../src/lib/echelleThemes';
+import {advanceEchelleTurn,initEchelleRoom,launchEchelleRound,nextEchelleRound,recommendedEchelleModes,scoreEchelleAssignments,submitEchelleRanking,submitEchelleResponse} from '../src/lib/echelle';
+import {sanitizeRoomForClient,activateJoker} from '../src/server/game';
+import {applicableJokersForGame,SHOP_JOKERS} from '../src/lib/shop';
+import {gameImageForEvent,GAME_IMAGES} from '../src/lib/assets3d';
+import {gameRulesFor} from '../src/lib/gameRules';
+import {BADGE_DEFINITIONS} from '../src/lib/progression';
+const root=path.join(import.meta.dir,'..');const read=(p:string)=>fs.readFileSync(path.join(root,p),'utf8');
+function room(n=4):any{return{title:'Échelle',gameType:'echelle_piza',hostPlays:true,hostId:'p1',questions:[],phase:'lobby',currentQ:0,players:Object.fromEntries(Array.from({length:n},(_,i)=>[`p${i+1}`,{id:`p${i+1}`,name:`Joueur ${i+1}`,avatar:'avatar_rockstar',jokersUsed:[]}])),answers:{},scores:{},musicStartedAt:null,createdAt:1,echelleRounds:3,jokersEnabled:true};}
+describe('Échelle Piza',()=>{
+ test('200 thèmes originaux, 10 par événement',()=>{
+  expect(ECHELLE_THEMES).toHaveLength(200);expect(new Set(ECHELLE_THEMES.map(t=>t.id)).size).toBe(200);expect(new Set(ECHELLE_THEMES.map(t=>t.text)).size).toBe(200);
+  for(const e of ['noel','saint-valentin','paques','halloween','ete','anniversaire'])expect(ECHELLE_THEMES.filter(t=>t.event===e)).toHaveLength(10);
+ });
+ test('capitaine tournant oral, thème privé, tour de parole, attribution exacte',()=>{
+  const r=room();initEchelleRoom(r,'noel');expect(r.questions).toHaveLength(3);expect(r.echelle.captainId).toBe('p1');
+  expect(r.echelle.stage).toBe('briefing');expect(r.echelle.theme.text).toBe('');
+  const safe:any=sanitizeRoomForClient(r);expect(safe.echelleInternal).toBeUndefined();expect(JSON.stringify(safe)).not.toContain(r.echelleInternal.currentTheme.text);
+  expect(launchEchelleRound(r,'p2','mime')).toHaveProperty('error');
+  expect(launchEchelleRound(r,'p1','mime')).toEqual({ok:true});expect(r.echelle.stage).toBe('speaking');expect(r.echelle.mode).toBe('mime');
+  expect(submitEchelleResponse(r,'p2','écrit')).toHaveProperty('error');
+  expect(new Set(Object.values(r.echelleInternal.intensities)).size).toBe(3);
+  const order=[...r.echelle.turnOrder];expect(order.sort()).toEqual(['p2','p3','p4']);
+  for(const id of r.echelle.turnOrder){expect(r.echelle.currentSpeakerId).toBe(id);expect(advanceEchelleTurn(r,id)).toHaveProperty('ok');}
+  expect(r.echelle.stage).toBe('ranking');
+  const exact={...r.echelleInternal.intensities};
+  const out:any=submitEchelleRanking(r,'p1',exact);expect(out.perfect).toBe(true);expect(out.points).toBe(550);
+  expect(r.scores).toEqual({p1:550,p2:50,p3:50,p4:50});expect(r.echelle.history[0].perfect).toBe(true);
+  expect(r.echelle.captainRoundPoints).toBe(550);expect(r.echelle.roundPlayerPoints).toEqual({p2:50,p3:50,p4:50});
+  expect(r.echelle.responses.p2.attributionPoints).toBe(100);expect(r.echelle.responses.p2.playerPoints).toBe(50);
+  expect(r.echelle.responses.p2.guessedIntensity).toBe(exact.p2);
+  nextEchelleRound(r);expect(r.echelle.captainId).toBe('p2');expect(r.currentQ).toBe(1);expect(r.echelle.stage).toBe('briefing');
+  // Cumul individuel sur la manche suivante : capitaine p2 parfait.
+  launchEchelleRound(r,'p2','phrase');for(const id of [...r.echelle.turnOrder])advanceEchelleTurn(r,id);
+  const out2:any=submitEchelleRanking(r,'p2',{...r.echelleInternal.intensities});
+  expect(out2.captainPoints).toBe(550);expect(r.scores).toEqual({p1:600,p2:600,p3:100,p4:100});
+  expect(r.answers[1].p2.points).toBe(550);expect(r.answers[1].p1.points).toBe(50);
+  expect(recommendedEchelleModes({id:'x',text:'Imite le bruit d’un animal en chantant',low:'doux',high:'fort'})).toEqual(expect.arrayContaining(['phrase','mime','bruit','chant','geste']));
+ });
+ test('attributions partielles : capitaine 100/50/25/0, joueur moitié',()=>{
+  const r:any={gameType:'echelle_piza',echelle:{responses:{a:{},b:{},c:{},d:{}}},echelleInternal:{intensities:{a:2,b:5,c:8,d:10}}};
+  const out=scoreEchelleAssignments(r,{a:2,b:6,c:6,d:1});
+  expect(out.attributionPoints).toEqual({a:100,b:50,c:25,d:0});
+  expect(out.playerPoints).toEqual({a:50,b:25,c:13,d:0});
+  expect(out.captainPoints).toBe(175);expect(out.perfect).toBe(false);
+ });
+ test('jokers capitaine prix et modes',()=>{
+  expect(applicableJokersForGame('echelle_piza')).toEqual(['echelle_hint','echelle_swap','echelle_second','double']);
+  const prices=Object.fromEntries(SHOP_JOKERS.map(j=>[j.id,j.price]));expect(prices.echelle_hint).toBe(40);expect(prices.echelle_swap).toBe(50);expect(prices.echelle_second).toBe(70);
+  const r=room();initEchelleRoom(r);launchEchelleRound(r,'p1','phrase');for(const id of [...r.echelle.turnOrder])advanceEchelleTurn(r,id);
+  const hint:any=activateJoker(r,'p1','echelle_hint',Date.now(),'c','p2');expect(hint.echelleHint).toMatch(/1 à 3|4 à 7|8 à 10/);
+  expect(activateJoker(r,'p2','echelle_swap',Date.now())).toHaveProperty('error');
+ });
+ test('tuiles classique et événements, accueil septième jeu, règles badge',()=>{
+  const variants=['noel','saint-valentin','paques','halloween','ete','anniversaire'].map(theme=>gameImageForEvent('echelle_piza',{theme,toggles:{theme:true}} as any));
+  expect(new Set(variants).size).toBe(6);expect(variants).not.toContain(GAME_IMAGES.echelle_piza);
+  expect(read('src/components/screens/HomeScreen.tsx')).toContain("onOpenGame('echelle_piza')");
+  expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('rien à écrire');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('chant fredonné');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('classement');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('moitié');
+  expect(BADGE_DEFINITIONS.find(b=>b.id==='echelle_capitaine_parfait')?.name).toBe('Capitaine parfait');
+  expect(BADGE_DEFINITIONS).toHaveLength(49);
+ });
+});

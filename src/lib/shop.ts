@@ -3,7 +3,7 @@
 // pour les prix : le client n'envoie jamais de montant.
 
 export type CosmeticKind = 'frame' | 'title' | 'stamp' | 'victory';
-export type JokerId = 'hint' | 'time' | 'second' | 'shield' | 'double' | 'catchup' | 'regrid' | 'souvenir' | 'swap';
+export type JokerId = 'hint' | 'time' | 'second' | 'shield' | 'double' | 'catchup' | 'regrid' | 'souvenir' | 'swap' | 'echelle_hint' | 'echelle_swap' | 'echelle_second';
 
 export interface ShopCosmetic {
   id: string;
@@ -129,6 +129,9 @@ export const SHOP_JOKERS: ShopJoker[] = [
   { id: 'catchup', name: 'Rattrapage', desc: 'Bingo musical : tamponne une case oubliée à la révélation ou à la manche suivante, points sans bonus rapidité.', price: 60, icon: '🩹' },
   { id: 'regrid', name: 'Seconde grille', desc: 'Bingo musical : après une tentative, rouvre ta grille pour un nouvel essai, sans bonus rapidité.', price: 70, icon: '🔄' },
   { id: 'souvenir', name: 'Tampon souvenir', desc: 'Bingo musical : marque une case dont tu n’es pas sûr ; si le titre sort plus tard, elle se tamponne toute seule.', price: 40, icon: '📌' },
+  { id: 'echelle_hint', name: 'Indice du capitaine', desc: 'Échelle Piza : révèle la zone d’intensité d’un joueur choisi.', price: 40, icon: '🧭' },
+  { id: 'echelle_swap', name: 'Échange du capitaine', desc: 'Échelle Piza : échange les intensités attribuées à deux joueurs.', price: 50, icon: '🔀' },
+  { id: 'echelle_second', name: 'Seconde chance du capitaine', desc: 'Échelle Piza : si ton attribution n’est pas parfaite, tu peux la retoucher une fois.', price: 70, icon: '🪜' },
   { id: 'swap', name: 'Échange', desc: 'Bingo musical : échange une case non tamponnée contre un titre du réservoir, avant la moitié de la partie.', price: 80, icon: '🔀' },
 ];
 
@@ -162,11 +165,11 @@ export interface JokerState {
 }
 
 export const COSMETIC_KINDS: CosmeticKind[] = ['frame', 'title', 'stamp', 'victory'];
-export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double', 'catchup', 'regrid', 'souvenir', 'swap'];
+export const JOKER_IDS: JokerId[] = ['hint', 'time', 'second', 'shield', 'double', 'catchup', 'regrid', 'souvenir', 'swap', 'echelle_hint', 'echelle_swap', 'echelle_second'];
 
 // Jokers qui demandent de choisir une case de la grille après le tap
 // sur la pastille (le serveur valide la case choisie).
-export const SELECTION_JOKERS: JokerId[] = ['catchup', 'souvenir', 'swap'];
+export const SELECTION_JOKERS: JokerId[] = ['catchup', 'souvenir', 'swap', 'echelle_hint', 'echelle_swap'];
 export const MAX_JOKERS_PER_GAME = 3;
 
 // Jokers réellement utilisables selon le mode (demande Xavier,
@@ -180,6 +183,7 @@ export function applicableJokersForGame(gameType?: string): JokerId[] {
   if (gameType === 'bingo_classique' || gameType === 'bingo_express' || gameType === 'bingo_defi') {
     return ['time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double'];
   }
+  if (gameType === 'echelle_piza') return ['echelle_hint', 'echelle_swap', 'echelle_second', 'double'];
   if (gameType === 'bingo_original' || gameType === 'loto_traditionnel') return ['double'];
   return [];
 }
@@ -268,7 +272,7 @@ export function jokerById(id: unknown): ShopJoker | undefined {
 }
 
 export function defaultJokerInventory(): JokerInventory {
-  return { hint: 0, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0 };
+  return { hint: 0, time: 0, second: 0, shield: 0, double: 0, catchup: 0, regrid: 0, souvenir: 0, swap: 0, echelle_hint: 0, echelle_swap: 0, echelle_second: 0 };
 }
 
 function cleanCount(value: unknown, max = 9999): number {

@@ -20,6 +20,7 @@ interface HostLobbyScreenProps {
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
   onSetLotoCards?: (count: number) => Promise<void>;
+  onSetEchelleRounds?: (rounds:number)=>Promise<void>;
 }
 
 export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
@@ -32,6 +33,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onToggleHostPlays,
   onSetOriginalSpeed,
   onSetLotoCards,
+  onSetEchelleRounds,
 }) => {
   const [togglingJokers, setTogglingJokers] = useState(false);
   const [togglingHostPlays, setTogglingHostPlays] = useState(false);
@@ -49,7 +51,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
         <div className="text-[26px]">{g.emoji}</div>
         <div className="g-label">{room.title || g.name}</div>
         <div className="g-score">
-          <span className="g-score-num text-sm">{room.questions?.length || '—'}</span>
+          <span className="g-score-num text-sm">{room.gameType==='echelle_piza' ? (room.echelleRounds||5) : (room.questions?.length || '—')}</span>
           <span className="g-score-lbl">{isNumberGameType(room.gameType) ? 'numéros' : room.gameType.startsWith('bingo') ? 'titres' : 'manches'}</span>
         </div>
       </div>
@@ -193,6 +195,15 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
                 </div>
               </div>
             </div>
+          )}
+          {room.gameType==='echelle_piza' && (
+            <div className="jokers-setting host-setting-card loto-cards-setting"><div className="jokers-setting-text">
+              <div className="jokers-setting-title">🪜 Nombre de manches</div>
+              <div className="jokers-setting-sub">3 à 10 joueurs, capitaine tournant à chaque manche.</div>
+              <div className="loto-cards-choice" role="group" aria-label="Nombre de manches Échelle Piza">
+                {[3,5,8].map(r=><button key={r} type="button" className={`loto-cards-btn ${(room.echelleRounds||5)===r?'on':''}`} aria-pressed={(room.echelleRounds||5)===r} onClick={()=>onSetEchelleRounds?.(r)}>{r} manches</button>)}
+              </div>
+            </div></div>
           )}
           </div>
 

@@ -76,7 +76,7 @@ describe('kit Pâques', () => {
   });
 
   test('badge événement générique sans année, 3 parties complètes', () => {
-    expect(BADGE_DEFINITIONS).toHaveLength(48);
+    expect(BADGE_DEFINITIONS).toHaveLength(49);
     expect(BADGE_BY_ID.paques).toMatchObject({ name: 'Pâques', metric: 'paquesGames', target: 3 });
     expect(`${BADGE_BY_ID.paques.name} ${BADGE_BY_ID.paques.desc}`).not.toMatch(/20\d\d/);
     expect(read('src/server/routes.ts')).toContain("stats.paquesGames = (stats.paquesGames || 0) + 1");

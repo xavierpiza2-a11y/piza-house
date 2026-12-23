@@ -114,6 +114,7 @@ export function useMyJoker(opts: {
   // Joker en attente de choix de case (rattrapage / souvenir / échange) :
   // rien n'est consommé tant que la case n'est pas choisie.
   const [selecting, setSelecting] = useState<string | null>(null);
+  const [echelleHint, setEchelleHint] = useState<string>('');
   const [now, setNow] = useState(() => Date.now());
   const fetchSeq = useRef(0);
 
@@ -221,6 +222,8 @@ export function useMyJoker(opts: {
         return isMusicalBingo && room.currentQ * 2 < room.questions.length;
       case 'shield':
         return (isBlind || isMusicalBingo) && (inMusic || inReveal || room.phase === 'lobby');
+      case 'echelle_hint': case 'echelle_swap': case 'echelle_second':
+        return room.gameType==='echelle_piza' && room.echelle?.stage==='ranking' && room.echelle.captainId===player.id;
       case 'double':
         return room.phase === 'lobby' || inMusic || inReveal;
       default:
@@ -256,6 +259,7 @@ export function useMyJoker(opts: {
         return;
       }
       setSelecting(null);
+      if(res.echelleHint) setEchelleHint(res.echelleHint);
       setLocalUsed((prev) => cleanJokersUsed([...prev, ...((res.jokersUsed as string[]) || []), id]));
       const parsed = parsePrivateState(res);
       setPriv((prev) => ({
@@ -316,6 +320,7 @@ export function useMyJoker(opts: {
     regridConsumed: regridConsumedRound === room.currentQ || priv.regridConsumedRound === room.currentQ,
     markRegridConsumed: () => setRegridConsumedRound(room.currentQ),
     souvenirCellId,
+    echelleHint,
     selecting,
     cancelSelection: () => setSelecting(null),
     useOnCell: (cellId: string) => { if (selecting) void doUse(selecting, cellId); },
@@ -343,7 +348,7 @@ export const JokerBar: React.FC<{ joker: JokerController }> = ({ joker }) => {
   const usedNames = joker.jokersUsed.map((id) => joker.meta[id]?.name || id);
   const selectingName = joker.selecting ? joker.meta[joker.selecting]?.name || joker.selecting : null;
   const status = joker.selecting
-    ? `🃏 ${selectingName} : tape la case de ta grille${joker.selecting === 'catchup' ? ' que tu avais oubliée' : joker.selecting === 'souvenir' ? ' à marquer' : ' à échanger'}`
+    ? `🃏 ${selectingName} : ${joker.selecting==='echelle_hint'?'tape le joueur à éclairer':joker.selecting==='echelle_swap'?'tape les deux joueurs à échanger':`tape la case de ta grille${joker.selecting === 'catchup' ? ' que tu avais oubliée' : joker.selecting === 'souvenir' ? ' à marquer' : ' à échanger'}`}`
     : joker.error
     ? `⚠️ ${joker.error}`
     : !joker.jokersEnabled

@@ -66,6 +66,7 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
               🎱 {lotoCardsPerPlayer(room)} carton{lotoCardsPerPlayer(room) > 1 ? 's' : ''} par joueur
             </div>
           )}
+          {room.gameType==='echelle_piza' && <div className="jokers-state on" role="status">🪜 {room.echelleRounds||5} manches · 3 à 10 joueurs · capitaine tournant</div>}
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">
             {jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
           </div>

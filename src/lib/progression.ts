@@ -59,7 +59,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('victory_1','victoires','🏆','Premier Champion','Terminer premier d’une partie.','wins',1,'bronze','Commun'),
   B('wins_5','victoires','👑','Habitué du podium','Gagner 8 parties.','wins',8,'argent','Rare'),
   B('wins_10','victoires','💎','Champion de la maison','Gagner 15 parties.','wins',15,'or','Épique'),
-  B('wins_all_games','victoires','🌈','Touche-à-tout','Gagner dans chacun des 6 jeux.','winGameTypes',6,'diamant','Légendaire'),
+  B('wins_all_games','victoires','🌈','Touche-à-tout','Gagner dans chacun des 7 jeux.','winGameTypes',7,'diamant','Légendaire'),
 
   B('quine_1','bingo','🎱','Première quine','Compléter 3 lignes de bingo.','quines',3,'bronze','Commun'),
   B('double_1','bingo','🎯','Double quine','Compléter 2 doubles lignes.','doubles',2,'argent','Rare'),
@@ -69,6 +69,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('original_win','bingo','🔢','Roi du loto','Gagner 2 Bingo Original.','originalWins',2,'argent','Rare'),
   B('loto_win','bingo','🎱','Champion du village','Gagner 2 Loto traditionnel.','lotoWins',2,'argent','Rare'),
 
+  B('echelle_capitaine_parfait','soiree','🪜','Capitaine parfait','Classer parfaitement une manche d’Échelle Piza en capitaine.','echellePerfectCaptain',1,'or','Rare'),
   B('host_1','soiree','🎤','Maître de soirée','Héberger 3 parties terminées.','hostedGames',3,'bronze','Commun'),
   B('players_4','soiree','👨‍👩‍👧‍👦','Grande tablée','Jouer 3 parties à au moins 4 joueurs.','bigGames',3,'bronze','Commun'),
   B('tv_1','soiree','📺','Soirée télé','Jouer 3 parties affichées sur l’écran TV.','tvGames',3,'argent','Rare'),
@@ -289,7 +290,7 @@ export function profileMetrics(profile: {
     winGameTypes: Object.keys(stats.winsByType || {}).length,
     quines: stats.quines || 0, doubles: stats.doubles || 0, cartons: stats.cartons || 0,
     cartonGameTypes: Object.keys(stats.cartonByType || {}).length,
-    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0, lotoWins: stats.lotoWins || 0,
+    challengeWins: stats.challengeWins || 0, echellePerfectCaptain: stats.echellePerfectCaptain || 0, originalWins: stats.originalWins || 0, lotoWins: stats.lotoWins || 0,
     hostedGames: stats.hostedGames || 0, bigGames: stats.bigGames || 0,
     tvGames: stats.tvGames || 0, rematches: stats.rematches || 0,
     nightGames: Math.max(stats.nightGames || 0, badges.includes('night_owl') ? 1 : 0),

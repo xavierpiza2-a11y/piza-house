@@ -15,7 +15,7 @@ import { BadgeMedallion } from '../BadgeMedallion';
 import { LegalLinks } from '../LegalModal';
 import type { LegalPage } from '../../lib/legal';
 
-type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
+type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
 const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const eventSrc = gameImageForEvent(gameType, activeEvent);
@@ -23,7 +23,7 @@ const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent
   if (!src || failedSrc === src) {
     return gameType === 'blindtest'
       ? <img src={gameBlindtestImg} alt={label} />
-      : <BingoTileArt mode={gameType} />;
+      : <BingoTileArt mode={gameType as any} />;
   }
   return <img className="game-tile-3d" src={src} alt={label} loading="eager" decoding="async" onError={() => setFailedSrc(src)} />;
 };
@@ -173,7 +173,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </button>
       )}
-      {/* Nos jeux : une seule grille, les six jeux une seule fois */}
+      {/* Nos jeux : une seule grille, les sept jeux une seule fois */}
       <div className="sect-title">Nos jeux</div>
       <div className="game-buttons-grid">
         <button
@@ -240,6 +240,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <GameTileArt gameType="loto_traditionnel" label="Loto traditionnel" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">🎱 Loto traditionnel · 1-90</div>
+        </button>
+        <button type="button" className="game-btn" onClick={() => onOpenGame('echelle_piza')}>
+          <div className="game-btn-img-box"><GameTileArt gameType="echelle_piza" label="Échelle Piza" activeEvent={activeEvent} /></div>
+          <div className="game-btn-label">🪜 Échelle Piza · coopératif</div>
         </button>
       </div>
 

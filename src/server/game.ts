@@ -36,6 +36,7 @@ export const GAME_TIMERS: Record<GameType, number> = {
   bingo_defi: 30,
   bingo_original: 10,
   loto_traditionnel: 10,
+  echelle_piza: 90,
   frenzy: 30,
   quiz: 20,
   catch: 30,
@@ -205,6 +206,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
     bingoInternal: _b,
     usedCommentKeys: _u,
     shopInternal: _s,
+    echelleInternal: _e,
     rewardsApplied: _r,
     ...rest
   } = room as unknown as Record<string, unknown>;
@@ -295,7 +297,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
 // bouclier) vit dans shopInternal, jamais diffusé aux autres joueurs.
 
 export type JokerActivationResult =
-  | { ok: true; jokerId: JokerId; jokersUsed: JokerId[]; jokersRemaining: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string }
+  | { ok: true; jokerId: JokerId; jokersUsed: JokerId[]; jokersRemaining: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string; echelleHint?: string }
   | { error: string; status: number };
 
 function shopPlayer(room: Room, playerId: string) {
@@ -431,6 +433,7 @@ export function activateJoker(
   let hintEliminated: number | undefined;
   let timeBonusUntil: number | undefined;
   let jokerPoints: number | undefined;
+  let echelleHint: string | undefined;
 
   switch (jokerId) {
     case 'hint': {
@@ -614,6 +617,20 @@ export function activateJoker(
       }
       break;
     }
+    case 'echelle_hint': case 'echelle_swap': case 'echelle_second': {
+      if(room.gameType!=='echelle_piza'||!room.echelle) return {error:'Joker réservé à Échelle Piza.',status:400};
+      if(playerId!==room.echelle.captainId) return {error:'Seul le capitaine peut utiliser ce joker.',status:403};
+      if(room.echelle.stage!=='ranking') return {error:'Joker du capitaine pendant l’attribution.',status:409};
+      if(jokerId==='echelle_second') room.echelle.secondChanceArmed=true;
+      if(jokerId==='echelle_hint'){
+        const target=cellId||''; const v=room.echelleInternal?.intensities[target];
+        if(!v) return {error:'Choisis un joueur pour l’indice.',status:400};
+        echelleHint=v<=3?'1 à 3':v<=7?'4 à 7':'8 à 10';
+        if(room.echelleInternal)room.echelleInternal.hint={playerId:target,range:echelleHint,round:room.currentQ};
+      }
+      shopPlayer(room,playerId);
+      break;
+    }
     case 'shield': {
       if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
         return { error: "Le bouclier n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
@@ -651,6 +668,7 @@ export function activateJoker(
     timeBonusUntil,
     ...(jokerPoints !== undefined ? { points: jokerPoints } : {}),
     ...(cellId ? { cellId } : {}),
+    ...(echelleHint ? { echelleHint } : {}),
   };
 }
 

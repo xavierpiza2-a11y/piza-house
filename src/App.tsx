@@ -19,6 +19,7 @@ import {
   setOriginalVoiceEnabled,
   setOriginalDrawIntervalSec,
   setLotoCardsPerPlayer,
+  setEchelleRounds,
   rematchRoom,
   awardRoomRewards,
   setFavoriteBadges,
@@ -86,6 +87,7 @@ import { FinalScoresScreen } from './components/screens/FinalScoresScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { PersistentTv } from './components/PersistentTv';
 import { ArcadeGameScreen } from './components/screens/ArcadeGameScreen';
+import { EchelleGameScreen } from './components/screens/EchelleGameScreen';
 import { BingoGameScreen } from './components/screens/BingoGameScreen';
 import { isArcadeType } from './lib/arcade';
 import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
@@ -785,6 +787,9 @@ export const App: React.FC = () => {
   const handleStartGame = async () => {
     if (!room || !roomCode) return;
     const playersList = Object.values(room.players || {});
+    if(room.gameType==='echelle_piza'&&(playersList.length<3||playersList.length>10)){
+      alert('Échelle Piza se joue de 3 à 10 joueurs. Invite encore la famille avec le QR code !');return;
+    }
     if (!playersList.length) {
       alert("Attends qu'au moins un joueur rejoigne la salle !");
       return;
@@ -890,6 +895,7 @@ export const App: React.FC = () => {
     await setLotoCardsPerPlayer(roomCode, count);
   };
 
+  const handleSetEchelleRounds=async(rounds:number)=>{if(roomCode)await setEchelleRounds(roomCode,rounds);};
   const handleNextRound = async () => {
     if (!room || !roomCode) return;
     const nextQ = room.currentQ + 1;
@@ -899,6 +905,9 @@ export const App: React.FC = () => {
       return;
     }
 
+    if(room.gameType==='echelle_piza'){
+      const saved=await dbSet(`rooms/${roomCode}/phase`,'music'); if(saved)setRoom(saved); return;
+    }
     // Bingo Original : défilement continu sans révélation ni interlude.
     // « Tirer maintenant » et la relance après arrêt d'étape passent
     // directement au numéro suivant (ou aux scores après carton plein).
@@ -1109,6 +1118,7 @@ export const App: React.FC = () => {
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
               onSetLotoCards={handleSetLotoCards}
+              onSetEchelleRounds={handleSetEchelleRounds}
             />
           );
         }
@@ -1121,6 +1131,9 @@ export const App: React.FC = () => {
       }
 
       if (room.phase === 'music' || room.phase === 'reveal') {
+        if(room.gameType==='echelle_piza'){
+          return <EchelleGameScreen room={room} roomCode={roomCode!} player={player||playerFromIdentity()} isHost={isMJ} profile={profile} onJokersChange={handleJokersChange} onHostNext={handleNextRound} onHostEnd={handleHostEnd}/>;
+        }
         if (isBingoType(room.gameType)) {
           return (
             <BingoGameScreen
@@ -1353,7 +1366,7 @@ export const App: React.FC = () => {
   if (isGameLaunched && room) {
     const activeType = room.gameType || gameType;
     if (activeType === 'blindtest') currentBgKind = 'blindtest';
-    else if (activeType === 'quiz' || isBingoType(activeType)) currentBgKind = 'quiz';
+    else if (activeType === 'quiz' || activeType==='echelle_piza' || isBingoType(activeType)) currentBgKind = 'quiz';
     else currentBgKind = 'arcade';
   }
   const currentBgImage = backgroundImageForEvent(currentBgKind, activeEvent);

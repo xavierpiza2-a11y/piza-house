@@ -25,6 +25,16 @@ import jokerCatchup from '../assets/images/3d/joker-catchup.webp';
 import jokerRegrid from '../assets/images/3d/joker-regrid.webp';
 import jokerSouvenir from '../assets/images/3d/joker-souvenir.webp';
 import jokerSwap from '../assets/images/3d/joker-swap.webp';
+import jokerEchelleHint from '../assets/images/3d/joker-echelle-indice.webp';
+import jokerEchelleSwap from '../assets/images/3d/joker-echelle-echange.webp';
+import jokerEchelleSecond from '../assets/images/3d/joker-echelle-seconde-chance.webp';
+import gameEchelle from '../assets/images/3d/game-echelle-piza.webp';
+import gameEchelleNoel from '../assets/images/3d/game-echelle-piza-noel.webp';
+import gameEchelleValentin from '../assets/images/3d/game-echelle-piza-saint-valentin.webp';
+import gameEchellePaques from '../assets/images/3d/game-echelle-piza-paques.webp';
+import gameEchelleHalloween from '../assets/images/3d/game-echelle-piza-halloween.webp';
+import gameEchelleEte from '../assets/images/3d/game-echelle-piza-ete.webp';
+import gameEchelleAnniversaire from '../assets/images/3d/game-echelle-piza-anniversaire.webp';
 
 import frameNeon from '../assets/images/3d/frame-neon.webp';
 import frameGold from '../assets/images/3d/frame-gold.webp';
@@ -276,6 +286,7 @@ export const GAME_IMAGES: Record<string, string> = {
   bingo_defi: gameBingoDefi,
   bingo_original: gameBingoOriginal,
   loto_traditionnel: gameLotoTraditionnel,
+  echelle_piza: gameEchelle,
 };
 
 /** Fond salle des fêtes du village pour le Loto traditionnel (mobile et TV). */
@@ -289,18 +300,19 @@ export const GAME_IMAGES_NOEL: Record<string, string> = {
   bingo_defi: gameBingoDefiNoel,
   bingo_original: gameBingoOriginalNoel,
   loto_traditionnel: gameLotoNoel,
+  echelle_piza: gameEchelleNoel,
 };
 
-export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin, loto_traditionnel:gameLotoValentin };
+export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin, loto_traditionnel:gameLotoValentin, echelle_piza:gameEchelleValentin };
 export function eventThemeActive(event?: AppEvent|null): string|null { return event && event.toggles.theme ? event.theme : null; }
-export const GAME_IMAGES_PAQUES: Record<string,string> = { blindtest:gameBlindtestPaques, bingo_classique:gameClassiquePaques, bingo_express:gameExpressPaques, bingo_defi:gameDefiPaques, bingo_original:gameOriginalPaques, loto_traditionnel:gameLotoPaques };
+export const GAME_IMAGES_PAQUES: Record<string,string> = { blindtest:gameBlindtestPaques, bingo_classique:gameClassiquePaques, bingo_express:gameExpressPaques, bingo_defi:gameDefiPaques, bingo_original:gameOriginalPaques, loto_traditionnel:gameLotoPaques, echelle_piza:gameEchellePaques };
 export function isSaintValentinThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='saint-valentin'; }
 export function isPaquesThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='paques'; }
-export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween, loto_traditionnel:gameLotoHalloween };
+export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween, loto_traditionnel:gameLotoHalloween, echelle_piza:gameEchelleHalloween };
 export function isHalloweenThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='halloween'; }
-export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte, loto_traditionnel:gameLotoEte };
+export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte, loto_traditionnel:gameLotoEte, echelle_piza:gameEchelleEte };
 export function isEteThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='ete'; }
-export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire, loto_traditionnel:gameLotoAnniversaire };
+export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire, loto_traditionnel:gameLotoAnniversaire, echelle_piza:gameEchelleAnniversaire };
 export function isAnniversaireThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='anniversaire'; }
 export function isNoelThemeActive(event?: AppEvent | null): boolean {
   return !!event && event.theme === 'noel' && event.toggles.theme;
@@ -354,7 +366,7 @@ export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent |
 export function backgroundKindForTv(gameType?: string | null, phase?: string | null): BackgroundKind {
   if (!gameType || !phase || phase === 'lobby' || phase === 'waiting' || phase === 'pairing') return 'menu';
   if (gameType === 'blindtest') return 'blindtest';
-  if (gameType === 'quiz' || gameType.startsWith('bingo_')) return 'quiz';
+  if (gameType === 'quiz' || gameType.startsWith('bingo_') || gameType==='echelle_piza') return 'quiz';
   return 'arcade';
 }
 
@@ -390,6 +402,9 @@ export const JOKER_IMAGES: Record<string, string> = {
   regrid: jokerRegrid,
   souvenir: jokerSouvenir,
   swap: jokerSwap,
+  echelle_hint: jokerEchelleHint,
+  echelle_swap: jokerEchelleSwap,
+  echelle_second: jokerEchelleSecond,
 };
 
 export const FRAME_IMAGES: Record<string, string> = {

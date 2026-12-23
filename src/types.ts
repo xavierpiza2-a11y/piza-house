@@ -12,6 +12,7 @@ export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerSta
 export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
 export type GameType =
   | 'blindtest'
+  | 'echelle_piza'
   | BingoGameType
   // Anciens modes : lisibles pour les salles/parties enregistrées héritées,
   // mais retirés de l'accueil et de la création (remplacés par les bingos,
@@ -54,7 +55,7 @@ export const isPlaylistGameType = (t?: string): t is PlaylistGameType =>
 export const LEGACY_GAME_TYPES = ['speed', 'survie', 'intrus', 'blitz'];
 export function normalizeGameType(t?: string): GameType {
   if (
-    t === 'blindtest' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||
+    t === 'blindtest' || t === 'echelle_piza' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||
     t === 'memory' || t === 'reflex' || isBingoType(t)
   ) return t as GameType;
   return 'quiz';
@@ -178,6 +179,16 @@ export interface BingoState {
   revealAt?: number | null;
 }
 
+export type EchelleMode = 'phrase'|'mime'|'bruit'|'chant'|'geste';
+export interface EchelleTheme { id:string; text:string; low:string; high:string; event?:string }
+export interface EchelleResponse { text:string; submitted:boolean; spoken?:boolean; intensity?:number; guessedIntensity?:number; attributionPoints?:number; playerPoints?:number }
+export interface EchelleHistory { round:number; theme:EchelleTheme; captainId:string; mode?:EchelleMode; ranking:string[]; responses:Record<string,EchelleResponse>; points:number; captainPoints?:number; playerPoints?:Record<string,number>; perfect:boolean }
+export interface EchelleState {
+  rounds:number; stage:'briefing'|'speaking'|'ranking'|'reveal'; captainId:string; theme:EchelleTheme;
+  mode?:EchelleMode; recommendedModes?:EchelleMode[]; turnOrder:string[]; currentSpeakerId?:string|null;
+  responses:Record<string,EchelleResponse>; ranking:string[]; roundPoints?:number; captainRoundPoints?:number; roundPlayerPoints?:Record<string,number>; perfect?:boolean;
+  exactCount?:number; secondChanceArmed?:boolean; secondChanceUsed?:boolean; history:EchelleHistory[];
+}
 export interface RoomFinish {
   reason: 'natural' | 'host_stopped';
   completed: boolean;
@@ -232,6 +243,9 @@ export interface Room {
   packRecorded?: boolean;
   // Bingo musical : état public (grilles, tampons, annonces)
   bingo?: BingoState;
+  echelle?: EchelleState;
+  echelleRounds?: number;
+  echelleInternal?: { intensities:Record<string,number>; themeIds:string[]; captainOrder:string[]; currentTheme?:EchelleTheme; hint?:{playerId:string;range:string;round:number} };
   // Interne serveur uniquement : jamais renvoyé aux clients
   // (correspondance case -> index du pool / prédicat catégorie, justesse des tentatives)
   bingoInternal?: {
@@ -309,7 +323,7 @@ export interface UserStats {
   wins?: number; podiums?: number; perfectGames?: number;
   bestStreak?: number; fastAnswers?: number; fastUnder2?: number; bestFastInGame?: number;
   quines?: number; doubles?: number; cartons?: number; firstBonuses?: number;
-  challengeWins?: number; originalWins?: number; lotoWins?: number;
+  challengeWins?: number; originalWins?: number; lotoWins?: number; echellePerfectCaptain?: number;
   hostedGames?: number; tvGames?: number; rematches?: number; bigGames?: number;
   nightGames?: number; earlyGames?: number;
   eventGames?: number; eventWins?: number; noel2026Games?: number; saintValentinGames?: number; paquesGames?: number; halloweenGames?: number; eteGames?: number; anniversaireGames?: number;

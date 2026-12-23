@@ -9,19 +9,19 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('242 images optimisées présentes (dont tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
+  test('252 images optimisées présentes (dont tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(242);
+    expect(files).toHaveLength(252);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
     // Budget relevé de 12,5 à 12,8 Mo pour les 4 pastilles des nouveaux jokers musicaux (384 px, ~18 Ko chacune).
-    expect(total).toBeLessThan(12_800_000);
+    expect(total).toBeLessThan(13_300_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
     const byPrefix = (prefix: string) => files.filter((f) => f.startsWith(prefix)).length;
     expect(byPrefix('stamp-')).toBe(32);
-    expect(byPrefix('joker-')).toBe(9);
+    expect(byPrefix('joker-')).toBe(12);
     expect(byPrefix('frame-')).toBe(17);
     expect(byPrefix('avatar-')).toBe(42);
     expect(byPrefix('category-')).toBe(19);
@@ -36,7 +36,7 @@ describe('images 3D Piza-House', () => {
     ]) {
       expect(files).toContain(file);
     }
-    expect(byPrefix('game-')).toBe(42);
+    expect(byPrefix('game-')).toBe(49);
     expect(byPrefix('logo-')).toBe(14);
     expect(byPrefix('icon-')).toBe(20);
     expect(byPrefix('bg-')).toBe(25);
@@ -157,9 +157,9 @@ describe('images 3D Piza-House', () => {
 
 
 describe('tuiles de jeux 3D accueil', () => {
-  test('six jeux, images 3D et repli SVG ou ancien visuel', () => {
+  test('sept jeux, images 3D et repli SVG ou ancien visuel', () => {
     expect(Object.keys(GAME_IMAGES).sort()).toEqual([
-      'bingo_classique', 'bingo_defi', 'bingo_express', 'bingo_original', 'blindtest', 'loto_traditionnel',
+      'bingo_classique', 'bingo_defi', 'bingo_express', 'bingo_original', 'blindtest', 'echelle_piza', 'loto_traditionnel',
     ]);
     const home = read('src/components/screens/HomeScreen.tsx');
     for (const game of Object.keys(GAME_IMAGES)) {
@@ -167,7 +167,7 @@ describe('tuiles de jeux 3D accueil', () => {
     }
     expect(home).toContain('game-tile-3d');
     expect(home).toContain('onError={() => setFailedSrc(src)}');
-    expect(home).toContain('<BingoTileArt mode={gameType} />');
+    expect(home).toContain('<BingoTileArt mode={gameType as any} />');
     expect(home).not.toContain('game-btn-original'); // 6 tuiles égales
     expect(home).not.toContain('game-btn-wide');
     const css = read('src/index.css');

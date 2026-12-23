@@ -1090,6 +1090,7 @@ export interface UseJokerResponse {
   timeBonusUntil?: number;
   points?: number;
   cellId?: string;
+  echelleHint?: string;
   profile?: UserProfile;
   jokers?: JokerInventory;
   room?: Room;
@@ -1813,4 +1814,20 @@ export async function setLotoCardsPerPlayer(code: string, count: number): Promis
   } catch {
     return false;
   }
+}
+
+export async function setEchelleRounds(code:string,rounds:number):Promise<boolean>{
+ try{const hostToken=lsGet<string>(`piza_host_token_${code.toUpperCase()}`);const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`,{method:'PUT',headers:{'Content-Type':'application/json',...(hostToken?{'x-host-token':hostToken}:{})},body:JSON.stringify({echelleRounds:rounds})});return res.ok;}catch{return false;}
+}
+export async function getEchellePrivate(code:string,playerId:string):Promise<{intensity:number|null;captain:boolean;theme:any;recommendedModes:string[]}|null>{
+ try{const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/my-intensity?playerId=${encodeURIComponent(playerId)}`);if(!res.ok)return null;return await res.json();}catch{return null;}
+}
+export async function launchEchelleRound(code:string,playerId:string,mode:string){
+ const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/launch`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,mode})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Lancement refusé.');return d;
+}
+export async function advanceEchelleTurn(code:string,playerId:string){
+ const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/next-turn`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Tour suivant refusé.');return d;
+}
+export async function submitEchelleRanking(code:string,playerId:string,assignments:Record<string,number>){
+ const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/rank`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,assignments})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Attribution refusée.');return d;
 }

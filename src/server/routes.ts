@@ -117,6 +117,7 @@ import {
 } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import { buildContactEmail, buildPasswordResetEmail, buildVerificationEmail, sendMail } from './mail';
+import { advanceEchelleTurn, initEchelleRoom, launchEchelleRound, nextEchelleRound, normalizeEchelleRounds, recommendedEchelleModes, submitEchelleRanking } from '../lib/echelle';
 import { LEGAL_VERSION } from '../lib/legal';
 import {
   buildCommentPrompt,
@@ -258,12 +259,12 @@ function cleanUnlockedAvatars(value: unknown): string[] {
 
 const STAT_COUNT_KEYS = [
   'wins','podiums','perfectGames','bestStreak','fastAnswers','fastUnder2','bestFastInGame',
-  'quines','doubles','cartons','firstBonuses','challengeWins','originalWins','lotoWins',
+  'quines','doubles','cartons','firstBonuses','challengeWins','originalWins','lotoWins','echellePerfectCaptain',
   'hostedGames','tvGames','rematches','bigGames','nightGames','earlyGames',
   'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','halloweenGames','eteGames','anniversaireGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
 ] as const;
-const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel'];
+const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel','echelle_piza'];
 function cleanStatMap(value: unknown): Record<string, number> {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const out: Record<string, number> = {};
@@ -303,7 +304,7 @@ function progressionMetrics(user: StoredUser): MetricBag {
     winGameTypes: Object.keys(stats.winsByType || {}).length,
     quines: stats.quines || 0, doubles: stats.doubles || 0, cartons: stats.cartons || 0,
     cartonGameTypes: Object.keys(stats.cartonByType || {}).length,
-    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0, lotoWins: stats.lotoWins || 0,
+    challengeWins: stats.challengeWins || 0, originalWins: stats.originalWins || 0, lotoWins: stats.lotoWins || 0, echellePerfectCaptain: stats.echellePerfectCaptain || 0,
     hostedGames: stats.hostedGames || 0, bigGames: stats.bigGames || 0,
     tvGames: stats.tvGames || 0, rematches: stats.rematches || 0,
     nightGames: Math.max(stats.nightGames || 0, (user.badges || []).includes('night_owl') ? 1 : 0),
@@ -1679,6 +1680,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // dans le salon (jamais accepté tel quel du client).
     if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
     else delete room.lotoCardsPerPlayer;
+    if(room.gameType==='echelle_piza'){room.echelleRounds=5;delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelle;delete room.echelleInternal;}
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
@@ -1759,6 +1761,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
         error: 'Ce mode n\'existe plus. Choisis le Blind Test ou un Bingo (Classique, Express, Défi ou Original).',
       });
     }
+    if(room.gameType==='echelle_piza'){questions=Array.from({length:5},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
     let bingoCompleted = 0;
     if (isNumberGameType(room.gameType)) {
       // Jeux à numéros : aucun titre, aucun pack. Manches factices = tirages,
@@ -1835,6 +1838,8 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
       room.bingo = undefined;
       initBingoState(room);
       if (room.bingo && bingoCompleted > 0) room.bingo.poolCompletedFromLibrary = bingoCompleted;
+    } else if(room.gameType==='echelle_piza'){
+      delete room.bingo; delete room.bingoInternal;
     } else {
       delete room.bingo;
       delete room.bingoInternal;
@@ -1983,11 +1988,16 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
         delete body.currentQ;
       }
     }
+    if('echelleRounds' in body && body.echelleRounds!==existing.echelleRounds){
+      if(existing.gameType!=='echelle_piza'||existing.phase!=='lobby'||![3,5,8].includes(Number(body.echelleRounds))) return res.status(400).json({error:'Manches Échelle Piza : 3, 5 ou 8, dans le salon.'});
+    }
+    const echelleEventTheme = existing.gameType==='echelle_piza' ? (await activeEvent())?.theme : null;
     const updated = await updateRoom(code, (room) => {
       const prevPhase = room.phase;
       const prevQ = room.currentQ;
       const prevInterludeRound = room.interludeRound;
       if (typeof body.title === 'string') room.title = body.title.slice(0, 80);
+      if('echelleRounds' in body && room.gameType==='echelle_piza' && room.phase==='lobby') room.echelleRounds=normalizeEchelleRounds(body.echelleRounds);
       // hostPlays passe uniquement par /host-plays (salon + joueurs synchronisés).
       // Bingo Original : pause / reprise manuelle du défilement automatique
       if (typeof body.originalAutoPaused === 'boolean') {
@@ -2052,6 +2062,13 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // Original : tamponnage immédiat au clic, rien à appliquer ici.
       if (isBingoType(room.gameType) && !isNumberGameType(room.gameType) && prevPhase === 'music' && (room.phase !== 'music' || room.currentQ !== prevQ)) {
         applyBingoReveal(room, prevQ);
+      }
+      if(room.gameType==='echelle_piza' && prevPhase==='lobby' && room.phase==='music'){
+        const count=Object.keys(room.players||{}).length;
+        if(count<3||count>10){room.phase='lobby';}
+        else {room.answers={};room.scores={};initEchelleRoom(room,echelleEventTheme);}
+      } else if(room.gameType==='echelle_piza' && prevPhase==='reveal' && room.phase==='music'){
+        nextEchelleRound(room);
       }
       if (room.phase === 'music' && (prevPhase !== 'music' || room.currentQ !== prevQ)) {
         // Nouvelle manche : l'horloge démarre côté serveur, mais le
@@ -2633,11 +2650,15 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       }
     }
     const rank = sorted.findIndex((p) => p.id === myId);
+    // Échelle Piza : base coopérative pour tout le monde, plus une part
+    // des points individuels cumulés ; le rang ajoute ensuite son bonus.
+    if (room.gameType === 'echelle_piza' && completed) earned += 20 + Math.min(40, Math.floor((room.scores?.[myId] || 0) / 50));
     if (countedRanking && rank === 0) earned += 50;
     else if (countedRanking && rank === 1) earned += 30;
     else if (countedRanking && rank === 2) earned += 20;
 
     let baseStars = fastCount * 3;
+    if(room.gameType==='echelle_piza'&&completed) baseStars += 20 + Math.min(30,Math.floor((room.scores?.[myId]||0)/100));
     if (maxStreak >= 10) baseStars += 40;
     else if (maxStreak >= 5) baseStars += 20;
     else if (maxStreak >= 3) baseStars += 8;
@@ -2709,6 +2730,7 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
       if (Object.values(room.bingo?.challenges || {}).some((c) => c.playerId === myId)) {
         stats.challengeWins = (stats.challengeWins || 0) + 1;
       }
+      if(completed&&room.gameType==='echelle_piza') stats.echellePerfectCaptain=(stats.echellePerfectCaptain||0)+(room.echelle?.history||[]).filter(h=>h.captainId===myId&&h.perfect).length;
       if (completed && room.hostId === myId) stats.hostedGames = (stats.hostedGames || 0) + 1;
       if (completed && room.tvUsed) stats.tvGames = (stats.tvGames || 0) + 1;
       if (completed && (room.rematchCount || 0) > 0) stats.rematches = (stats.rematches || 0) + 1;
@@ -2865,6 +2887,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       });
       // Bingo : nouvel ordre de pool, grilles régénérées au démarrage
       if (isBingoType(room.gameType)) initBingoState(room);
+      if(room.gameType==='echelle_piza'){delete room.echelle;delete room.echelleInternal;room.questions=Array.from({length:normalizeEchelleRounds(room.echelleRounds)},(_,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));}
       room.phase = 'lobby';
       room.currentQ = 0;
       room.answers = {};
@@ -3123,6 +3146,7 @@ apiRouter.post('/rooms/:code/join', async (req: AuthedRequest, res: Response) =>
         clean.jokerState = existing.jokerState;
         if (!clean.uid && existing.uid) clean.uid = existing.uid;
       }
+      if(r.gameType==='echelle_piza'&&!existing&&Object.keys(r.players).length>=10){failure={status:409,error:'Échelle Piza se joue à 10 joueurs maximum.'};return null;}
       r.players[clean.id] = clean;
       // Bingo : grille unique générée côté serveur, même en retard
       if (isBingoType(r.gameType)) {
@@ -3336,6 +3360,40 @@ apiRouter.post('/rooms/:code/bingo-challenge', async (req: AuthedRequest, res: R
   }
 });
 
+// ── Échelle Piza : briefing capitaine, tour oral, attribution ──
+apiRouter.get('/rooms/:code/echelle/my-intensity', async(req:Request,res:Response)=>{
+  const code=getParam(req.params.code).toUpperCase(); const playerId=String(req.query.playerId||'');
+  const room=await getRoom(code); if(!room)return res.status(404).json({error:'Room not found'});
+  if(room.gameType!=='echelle_piza'||!room.players?.[playerId])return res.status(403).json({error:'Joueur inconnu.'});
+  const captain=room.echelle?.captainId===playerId;
+  const briefing=captain&&room.echelle?.stage==='briefing';
+  res.json({
+    // Le numéro n'est remis qu'après la lecture du thème par le capitaine.
+    intensity:room.echelle?.stage==='briefing'?null:(room.echelleInternal?.intensities[playerId]??null),
+    captain,round:room.currentQ,
+    theme:briefing?room.echelleInternal?.currentTheme||null:null,
+    recommendedModes:briefing&&room.echelleInternal?.currentTheme?recommendedEchelleModes(room.echelleInternal.currentTheme):[],
+  });
+});
+apiRouter.post('/rooms/:code/echelle/launch', async(req:Request,res:Response)=>{
+  const code=getParam(req.params.code).toUpperCase(); const {playerId,mode}=req.body||{};
+  let failure:any=null; const room=await updateRoom(code,(r)=>{const out=launchEchelleRound(r,String(playerId||''),String(mode||'')); if('error' in out){failure=out;return null;} return r;});
+  if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
+  broadcastToRoom(code,'room:update',room); res.json({ok:true,room:sanitizeRoom(room)});
+});
+apiRouter.post('/rooms/:code/echelle/next-turn', async(req:Request,res:Response)=>{
+  const code=getParam(req.params.code).toUpperCase(); const {playerId}=req.body||{};
+  let failure:any=null; const room=await updateRoom(code,(r)=>{const out=advanceEchelleTurn(r,String(playerId||'')); if('error' in out){failure=out;return null;} return r;});
+  if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
+  broadcastToRoom(code,'room:update',room); res.json({ok:true,room:sanitizeRoom(room)});
+});
+apiRouter.post('/rooms/:code/echelle/rank', async(req:Request,res:Response)=>{
+  const code=getParam(req.params.code).toUpperCase(); const {playerId,assignments}=req.body||{};
+  let failure:any=null; let result:any=null; const room=await updateRoom(code,(r)=>{const out=submitEchelleRanking(r,String(playerId||''),assignments||{}); if('error' in out){failure=out;return null;} result=out; return r;});
+  if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
+  broadcastToRoom(code,'room:update',room); res.json({ok:true,...result,room:sanitizeRoom(room)});
+});
+
 // ── Jokers en partie ──
 // Compte requis, joueur lié à ce compte, inventaire vérifié et consommé
 // côté serveur (sauf double : armé sans consommer, consommé à
@@ -3420,7 +3478,7 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
 
     const claimId = crypto.randomBytes(8).toString('hex');
     let failure: { status: number; error: string } | null = null;
-    let activation: { jokersUsed?: string[]; jokersRemaining?: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string } = {};
+    let activation: { jokersUsed?: string[]; jokersRemaining?: number; hintEliminated?: number; timeBonusUntil?: number; points?: number; cellId?: string; echelleHint?: string } = {};
     const room = await updateRoom(code, (r) => {
       const player = r.players?.[playerId];
       if (!player) {
@@ -3467,6 +3525,7 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
         : {}),
       ...(activation.points !== undefined ? { points: activation.points } : {}),
       ...(activation.cellId ? { cellId: activation.cellId } : {}),
+      ...(activation.echelleHint ? { echelleHint: activation.echelleHint } : {}),
       jokers: profile.jokers,
       profile,
       room: sanitizeRoom(room),
@@ -4863,7 +4922,7 @@ apiRouter.put('/config', requireAdmin, async (req: AuthedRequest, res: Response)
     if (incoming.commentMode === 'ai' || incoming.commentMode === 'bank') config.commentMode = incoming.commentMode;
     const prompts: Record<string, any> = {};
     if (body.prompts && typeof body.prompts === 'object') {
-      for (const key of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel', 'interlude', 'final']) {
+      for (const key of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel', 'echelle_piza', 'interlude', 'final']) {
         if (key in body.prompts) prompts[key] = body.prompts[key];
       }
     }

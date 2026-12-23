@@ -58,6 +58,7 @@ const emptyMap = (): ConfigMap => ({
   bingo_defi: defaultStudioConfig('bingo_defi'),
   bingo_original: defaultStudioConfig('bingo_original'),
   loto_traditionnel: defaultStudioConfig('loto_traditionnel'),
+  echelle_piza: defaultStudioConfig('echelle_piza'),
 });
 
 const Badge: React.FC<{ custom: boolean }> = ({ custom }) => (

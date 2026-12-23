@@ -11,7 +11,7 @@ import { QrScanner, type QrScanResult } from '../QrScanner';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 
-export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
+export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
 
 const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -20,7 +20,7 @@ const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string; activeEve
   if (!src || failedSrc === src) {
     return gameType === 'blindtest'
       ? <img src={gameBlindtestImg} alt={label} />
-      : <BingoTileArt mode={gameType} />;
+      : <BingoTileArt mode={gameType as any} />;
   }
   return <img src={src} alt={label} loading="eager" decoding="async" onError={() => setFailedSrc(src)} />;
 };
@@ -175,7 +175,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
             <button type="button" className="game-entry-pill create" onClick={onCreate}>
               <Icon3D name="create" size={34} />
               <span className="game-entry-pill-title">Créer une salle</span>
-              <span className="game-entry-pill-sub">{entryGame === 'bingo_original' || entryGame === 'loto_traditionnel' ? 'Ouvre la salle et invite la famille avec le QR code.' : 'Choisis la catégorie et invite la famille avec le QR code.'}</span>
+              <span className="game-entry-pill-sub">{entryGame === 'bingo_original' || entryGame === 'loto_traditionnel' || entryGame === 'echelle_piza' ? 'Ouvre la salle et invite la famille avec le QR code.' : 'Choisis la catégorie et invite la famille avec le QR code.'}</span>
             </button>
             <button type="button" className="game-entry-pill join" onClick={() => setMode('join')}>
               <Icon3D name="join" size={34} />

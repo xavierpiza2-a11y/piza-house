@@ -105,6 +105,9 @@ export const JOKER_FALLBACK: Record<
     price: 40,
     desc: 'Bingo musical : marque une case dont tu n’es pas sûr ; si le titre sort plus tard, elle se tamponne toute seule.',
   },
+  echelle_hint:{name:'Indice du capitaine',emoji:'🧭',price:40,desc:'Échelle Piza : révèle la zone d’intensité d’une réponse choisie.'},
+  echelle_swap:{name:'Échange du capitaine',emoji:'🔀',price:50,desc:'Échelle Piza : échange deux réponses de ton classement.'},
+  echelle_second:{name:'Seconde chance du capitaine',emoji:'🪜',price:70,desc:'Échelle Piza : retouche ton classement une fois s’il n’est pas parfait.'},
   swap: {
     name: 'Échange',
     emoji: '🔀',
@@ -113,7 +116,7 @@ export const JOKER_FALLBACK: Record<
   },
 };
 
-export const JOKER_ORDER = ['hint', 'time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double'];
+export const JOKER_ORDER = ['hint', 'time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'echelle_hint', 'echelle_swap', 'echelle_second', 'shield', 'double'];
 
 /** Normalise un catalogue backend (tableau / record par id / record par catégorie). */
 export function normalizeCatalog(raw: unknown): any[] {
