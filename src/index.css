@@ -5571,8 +5571,9 @@ textarea.inp {
 }
 
 /* Échelle Piza : mêmes cartes/boutons/couleurs que les autres jeux. */
-.echelle-stage{overflow-y:auto;align-items:flex-start}
-.echelle-content{display:flex;flex-direction:column;gap:12px;padding-bottom:18px}
+.g-stage.bingo-stage.echelle-stage{overflow-y:auto;overflow-x:hidden;align-items:flex-start;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-gutter:stable}
+.echelle-content{flex:0 0 auto;width:100%;min-height:min-content;display:flex;flex-direction:column;gap:10px;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+.echelle-content>*{flex-shrink:0}
 .echelle-theme h2{font-size:21px;line-height:1.25;font-weight:900;margin:6px 0 12px}
 .echelle-kicker{font-size:12px;font-weight:900;text-transform:uppercase;letter-spacing:.06em;color:#ffd700}
 .echelle-scale{display:flex;justify-content:space-between;gap:12px;font-size:12px;font-weight:900;color:rgba(255,255,255,.78)}
@@ -5598,11 +5599,15 @@ textarea.inp {
 .tvs-echelle-row{display:flex;gap:14px;align-items:center;padding:10px 16px;border-radius:16px;background:rgba(10,10,32,.68);border:1px solid rgba(255,255,255,.18);font-size:clamp(17px,2vw,26px);font-weight:800;text-align:left}
 .tvs-echelle-row b{color:#ffd700;min-width:38px;text-align:center}
 
-.echelle-modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.echelle-mode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 8px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-weight:900;text-align:center}
+.echelle-modes{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.echelle-mode:last-child{grid-column:1/-1}
+.echelle-mode{min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:8px 7px;border-radius:16px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-weight:900;text-align:center}
 .echelle-mode small{color:rgba(255,255,255,.72);font-weight:700}
 .echelle-mode em{font-style:normal;font-size:11px;color:#ffd700;text-transform:uppercase;letter-spacing:.04em}
 .echelle-mode.on{background:linear-gradient(135deg,rgba(99,102,241,.75),rgba(236,72,153,.65));border-color:#ffd700;box-shadow:0 0 18px rgba(236,72,153,.35)}
+.echelle-mode:disabled{opacity:.72;cursor:wait}
+.echelle-mode.launching{opacity:1;border-color:#fff;box-shadow:0 0 24px rgba(255,215,0,.55)}
+.echelle-launch-error{margin-top:12px;text-align:center}
 .echelle-row.current{border-color:#ffd700;box-shadow:0 0 0 2px rgba(255,215,0,.35),0 10px 24px rgba(0,0,0,.22)}
 .echelle-assigned{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(135deg,#6366f1,#ec4899);font-size:19px;font-weight:900}
 .echelle-assign-card{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:18px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12)}
@@ -5648,4 +5653,24 @@ textarea.inp {
   .announcement-banner-line{gap:5px;font-size:12px}
   .announcement-banner-name{font-size:14px}
   .announcement-banner-more{min-width:38px;padding:6px 7px}
+}
+
+/* Briefing capitaine sur téléphone : les 5 types de réponse restent
+   accessibles, la dernière tuile n'est jamais coupée par le bas. */
+@media (max-width:480px){
+  .echelle-content{gap:8px}
+  .echelle-theme h2{font-size:18px;margin:4px 0 8px}
+  .echelle-steps{gap:3px;margin-top:7px}
+  .echelle-steps span{padding:4px 0;font-size:13px}
+  .echelle-modes{gap:6px;margin-top:8px}
+  .echelle-mode{min-height:68px;padding:6px 5px;border-radius:14px}
+  .echelle-mode>span{font-size:20px!important;line-height:1.05}
+  .echelle-mode strong{font-size:14px;line-height:1.15}
+  .echelle-mode small{font-size:11px;line-height:1.15}
+  .echelle-mode em{font-size:10px}
+}
+@media (max-height:720px){
+  .echelle-theme h2{font-size:17px}
+  .echelle-mode{min-height:60px}
+  .echelle-mode small{display:none}
 }

@@ -1129,7 +1129,7 @@ export const App: React.FC = () => {
 
       if (room.phase === 'music' || room.phase === 'reveal') {
         if(room.gameType==='echelle_piza'){
-          return <EchelleGameScreen room={room} roomCode={roomCode!} player={player||playerFromIdentity()} isHost={isMJ} profile={profile} onJokersChange={handleJokersChange} onHostNext={handleNextRound} onHostEnd={handleHostEnd}/>;
+          return <EchelleGameScreen room={room} roomCode={roomCode!} player={player||playerFromIdentity()} isHost={isMJ} profile={profile} onJokersChange={handleJokersChange} onRoomUpdate={setRoom} onHostNext={handleNextRound} onHostEnd={handleHostEnd}/>;
         }
         if (isBingoType(room.gameType)) {
           return (

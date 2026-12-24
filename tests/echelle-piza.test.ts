@@ -54,6 +54,20 @@ describe('Échelle Piza',()=>{
   }
   expect(read('src/components/screens/EchelleGameScreen.tsx')).toContain('assignmentPanel');
   expect(read('src/components/screens/EchelleGameScreen.tsx')).toContain('Valider mon choix et voir les résultats');
+  const screen=read('src/components/screens/EchelleGameScreen.tsx');
+  // Régression 24 décembre : toucher un type de réponse doit lancer
+  // immédiatement la distribution, pas seulement sélectionner le mode.
+  expect(screen).toContain('onClick={()=>chooseMode(m.id)}');
+  expect(screen).toContain('launchEchelleRound(roomCode,player.id,nextMode)');
+  expect(screen).toContain('Distribution des numéros…');
+  expect(screen).toContain('role="alert"');
+  expect(screen).not.toContain('Thème lu, lancer le tour');
+  expect(read('src/App.tsx')).toContain('onRoomUpdate={setRoom}');
+  const css=read('src/index.css');
+  expect(css).toContain('.g-stage.bingo-stage.echelle-stage{overflow-y:auto');
+  expect(css).toContain('.echelle-mode:last-child{grid-column:1/-1}');
+  expect(css).toContain('@media (max-width:480px)');
+  expect(css).toContain('.echelle-mode{min-height:68px');
   expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('à 6 joueurs, de 1 à 5');
   expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('changer autant de fois');
  });

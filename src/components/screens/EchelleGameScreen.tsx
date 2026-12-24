@@ -6,13 +6,13 @@ import {advanceEchelleTurn,getEchellePrivate,launchEchelleRound,submitEchelleRan
 import {ECHELLE_MODES} from '../../lib/echelle';
 import {Icon3D} from '../Icon3D';
 
-export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player;isHost:boolean;profile:UserProfile|null;onJokersChange?:(j:any)=>void;onHostNext:()=>void;onHostEnd:()=>void}>=({room,roomCode,player,isHost,profile,onJokersChange,onHostNext,onHostEnd})=>{
+export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player;isHost:boolean;profile:UserProfile|null;onJokersChange?:(j:any)=>void;onRoomUpdate?:(room:Room)=>void;onHostNext:()=>void;onHostEnd:()=>void}>=({room,roomCode,player,isHost,profile,onJokersChange,onRoomUpdate,onHostNext,onHostEnd})=>{
  const e=room.echelle;
  const [intensity,setIntensity]=useState<number|null>(null);
  const [privateTheme,setPrivateTheme]=useState<any>(null);
  const [mode,setMode]=useState<EchelleMode>('phrase');
  const [assignments,setAssignments]=useState<Record<string,number>>({});
- const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [swapFirst,setSwapFirst]=useState<string|null>(null);
+ const [busy,setBusy]=useState(false); const [launchingMode,setLaunchingMode]=useState<EchelleMode|null>(null); const [error,setError]=useState(''); const [swapFirst,setSwapFirst]=useState<string|null>(null);
  const joker=useMyJoker({room,roomCode,player,profile,onJokersChange});
  useEffect(()=>{
    let alive=true;
@@ -25,7 +25,25 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
  const theme=e.stage==='briefing'?(isCaptain?privateTheme:null):e.theme;
  const modeInfo=ECHELLE_MODES.find(m=>m.id===e.mode);
  const spoken=e.turnOrder.filter(id=>e.responses[id]?.spoken).length; const maxIntensity=e.maxIntensity||e.turnOrder.length;
- const act=async(fn:()=>Promise<any>)=>{setBusy(true);setError('');try{return await fn();}catch(err:any){setError(err.message);}finally{setBusy(false);}};
+ const act=async(fn:()=>Promise<any>)=>{setBusy(true);setError('');try{const result=await fn();if(result?.room)onRoomUpdate?.(result.room);return result;}catch(err:any){setError(err?.message||'Action impossible, réessaie.');}finally{setBusy(false);}};
+ const chooseMode=async(nextMode:EchelleMode)=>{
+   if(busy||launchingMode)return;
+   setMode(nextMode);setLaunchingMode(nextMode);setError('');
+   try{
+     // Si le thème privé n'a pas encore été récupéré (réseau lent),
+     // on le relit avant de lancer : jamais de clic sans effet ni de
+     // lancement avant que le capitaine ait pu lire le thème.
+     if(!privateTheme){
+       const fresh=await getEchellePrivate(roomCode,player.id);
+       if(!fresh?.theme)throw new Error('Le thème n’est pas encore chargé. Vérifie la connexion puis touche à nouveau le type de réponse.');
+       setPrivateTheme(fresh.theme);
+     }
+     const result=await launchEchelleRound(roomCode,player.id,nextMode);
+     if(result?.room)onRoomUpdate?.(result.room);
+   }catch(err:any){
+     setError(err?.message||'Impossible de lancer le tour. Touche à nouveau le type de réponse.');
+   }finally{setLaunchingMode(null);}
+ };
  const assign=(id:string,value:number)=>{
    const next={...assignments};
    const other=Object.keys(next).find(k=>k!==id&&next[k]===value);
@@ -79,11 +97,11 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
 
    {e.stage==='briefing'&&(isCaptain
      ?<div className="card dark">
-        <p className="font-black text-center">📣 Lis le thème à voix haute à tout le monde, puis choisis comment chacun répondra.</p>
-        <div className="echelle-modes">{ECHELLE_MODES.map(m=>{const reco=(e.recommendedModes||[]).includes(m.id);return <button key={m.id} type="button" className={`echelle-mode ${mode===m.id?'on':''}`} onClick={()=>setMode(m.id)}>
-          <span className="text-2xl">{m.icon}</span><strong>{m.label}</strong><small>{m.help}</small>{reco&&<em>Adapté au thème</em>}
+        <p className="font-black text-center">📣 Lis le thème à voix haute, puis touche le type de réponse : les numéros secrets seront distribués tout de suite.</p>
+        <div className="echelle-modes">{ECHELLE_MODES.map(m=>{const reco=(e.recommendedModes||[]).includes(m.id);const launching=launchingMode===m.id;return <button key={m.id} type="button" disabled={busy||!!launchingMode} aria-busy={launching} className={`echelle-mode ${mode===m.id?'on':''} ${launching?'launching':''}`} onClick={()=>chooseMode(m.id)}>
+          <span className="text-2xl">{launching?'⏳':m.icon}</span><strong>{launching?'Distribution des numéros…':m.label}</strong><small>{launching?'Le tour démarre':m.help}</small>{reco&&!launching&&<em>Adapté au thème</em>}
         </button>;})}</div>
-        <button className="btn btn-primary mt-3" disabled={busy||!privateTheme} onClick={()=>act(()=>launchEchelleRound(roomCode,player.id,mode))}><Icon3D name="play" size={22}/> Thème lu, lancer le tour</button>
+        {error&&<p className="err show echelle-launch-error" role="alert">{error}</p>}
       </div>
      :<div className="card dark text-center"><div className="text-4xl mb-2">👂</div><p className="font-black">{captain?.name} lit le thème à voix haute…</p><p className="text-white/70 font-bold mt-2">Rien à écrire : tout se fera à l’oral, chacun son tour.</p></div>)}
 
@@ -114,7 +132,7 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
      <div className="card dark"><p className="font-black text-center mb-2">🏆 Classement</p><div className="echelle-ranking">{standings.map((p,i)=><div key={p.id} className="echelle-row"><span className="echelle-rank">{i+1}</span><AvatarDisplay player={p} size={34}/><span className="echelle-answer"><strong>{p.name}{p.id===player.id?' · toi':''}</strong></span><span className="echelle-placed">{room.scores?.[p.id]||0} pts</span></div>)}</div></div>
      {isHost&&<button className="btn btn-primary" onClick={onHostNext}><Icon3D name="play" size={22}/> {room.currentQ+1>=e.rounds?'Scores finaux':'Manche suivante'}</button>}
    </>}
-   {error&&<p className="err show">{error}</p>}
+   {error&&e.stage!=='briefing'&&<p className="err show" role="alert">{error}</p>}
    <JokerBar joker={joker}/>
    {isHost&&e.stage!=='reveal'&&<button className="btn btn-danger btn-sm w-full" onClick={onHostEnd}>Arrêter la partie</button>}
   </div></div>
