@@ -184,7 +184,7 @@ export interface EchelleTheme { id:string; text:string; low:string; high:string;
 export interface EchelleResponse { text:string; submitted:boolean; spoken?:boolean; intensity?:number; guessedIntensity?:number; attributionPoints?:number; playerPoints?:number }
 export interface EchelleHistory { round:number; theme:EchelleTheme; captainId:string; mode?:EchelleMode; ranking:string[]; responses:Record<string,EchelleResponse>; points:number; captainPoints?:number; playerPoints?:Record<string,number>; perfect:boolean }
 export interface EchelleState {
-  rounds:number; stage:'briefing'|'speaking'|'ranking'|'reveal'; captainId:string; theme:EchelleTheme;
+  rounds:number; maxIntensity:number; stage:'briefing'|'speaking'|'ranking'|'reveal'; captainId:string; theme:EchelleTheme;
   mode?:EchelleMode; recommendedModes?:EchelleMode[]; turnOrder:string[]; currentSpeakerId?:string|null;
   responses:Record<string,EchelleResponse>; ranking:string[]; roundPoints?:number; captainRoundPoints?:number; roundPlayerPoints?:Record<string,number>; perfect?:boolean;
   exactCount?:number; secondChanceArmed?:boolean; secondChanceUsed?:boolean; history:EchelleHistory[];
@@ -245,7 +245,7 @@ export interface Room {
   bingo?: BingoState;
   echelle?: EchelleState;
   echelleRounds?: number;
-  echelleInternal?: { intensities:Record<string,number>; themeIds:string[]; captainOrder:string[]; currentTheme?:EchelleTheme; hint?:{playerId:string;range:string;round:number} };
+  echelleInternal?: { intensities:Record<string,number>; assignments?:Record<string,number>; themeIds:string[]; captainOrder:string[]; currentTheme?:EchelleTheme; hint?:{playerId:string;range:string;round:number} };
   // Interne serveur uniquement : jamais renvoyé aux clients
   // (correspondance case -> index du pool / prédicat catégorie, justesse des tentatives)
   bingoInternal?: {

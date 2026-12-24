@@ -1,7 +1,7 @@
 // Thèmes originaux du jeu familial « Échelle Piza ».
 //
-// Chaque joueur reçoit secrètement un niveau de 1 à 10, puis répond au
-// thème avec l'intensité correspondante : `low` décrit l'extrémité 1
+// Chaque joueur hors capitaine reçoit secrètement un numéro de 1 au nombre de joueurs moins un, puis répond au
+// thème avec l'intensité correspondante : `low` décrit l'extrémité basse
 // (tout doux, tout petit, à peine...) et `high` l'extrémité 10
 // (énorme, spectaculaire, complètement démesuré). Les autres joueurs
 // doivent ensuite remettre les réponses dans l'ordre.

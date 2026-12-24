@@ -64,10 +64,11 @@ export function startEchelleRound(room:Room, round:number, themes?:EchelleTheme[
   const captainId=order[round] || order[order.length-1];
   const theme=(themes||pickEchelleThemes(lockedEchelleRounds(room)))[round] || (ECHELLE_THEMES as EchelleTheme[])[round%(ECHELLE_THEMES as any).length];
   const others=players.filter(id=>id!==captainId);
-  const values=shuffle([1,2,3,4,5,6,7,8,9,10]).slice(0,others.length);
-  room.echelleInternal={intensities:Object.fromEntries(others.map((id,i)=>[id,values[i]])),themeIds:room.echelleInternal?.themeIds||[],captainOrder:order,currentTheme:theme};
+  // Aucun numéro n'existe avant que le capitaine ait lu le thème et
+  // appuyé sur le type de réponse attendu.
+  room.echelleInternal={intensities:{},assignments:{},themeIds:room.echelleInternal?.themeIds||[],captainOrder:order,currentTheme:theme};
   room.echelle={
-    rounds:lockedEchelleRounds(room),stage:'briefing',captainId,
+    rounds:lockedEchelleRounds(room),maxIntensity:others.length,stage:'briefing',captainId,
     // Thème masqué publiquement jusqu'à ce que le capitaine l'ait lu.
     theme:{id:'hidden',text:'',low:'',high:''},
     recommendedModes:recommendedEchelleModes(theme),
@@ -82,10 +83,32 @@ export function launchEchelleRound(room:Room,playerId:string,mode:string){
   if(playerId!==e.captainId) return {error:'Seul le capitaine de cette manche peut lancer le tour.',status:403};
   if(!ECHELLE_MODES.some(m=>m.id===mode)) return {error:'Choisis un mode de réponse.',status:400};
   const theme=room.echelleInternal?.currentTheme; if(!theme) return {error:'Thème introuvable.',status:409};
+  // À cet instant seulement : numéros secrets uniques de 1 à
+  // joueurs-1 (6 joueurs -> 1 à 5, 9 joueurs -> 1 à 8).
+  const others=e.turnOrder;
+  const values=shuffle(Array.from({length:others.length},(_,i)=>i+1));
+  room.echelleInternal!.intensities=Object.fromEntries(others.map((id,i)=>[id,values[i]]));
+  room.echelleInternal!.assignments={};
+  e.maxIntensity=others.length;
   e.theme=theme; e.mode=mode as EchelleMode; e.stage='speaking';
   e.currentSpeakerId=e.turnOrder.find(id=>!e.responses[id]?.spoken)||null;
   if(!e.currentSpeakerId){e.stage='ranking';e.ranking=[...e.turnOrder];}
   return {ok:true};
+}
+export function updateEchelleAssignments(room:Room,playerId:string,assignments:Record<string,number>){
+  const e=room.echelle; if(room.gameType!=='echelle_piza'||!e||!['speaking','ranking'].includes(e.stage)) return {error:'L’attribution commence après le choix du type de réponse.',status:409};
+  if(playerId!==e.captainId) return {error:'Seul le capitaine attribue les numéros.',status:403};
+  const ids=Object.keys(e.responses); const max=e.maxIntensity||ids.length;
+  const entries=Object.entries(assignments||{});
+  if(entries.some(([id,v])=>!ids.includes(id)||!Number.isInteger(Number(v))||Number(v)<1||Number(v)>max))
+    return {error:`Attribue des numéros de 1 à ${max}.`,status:400};
+  const clean=Object.fromEntries(entries.map(([id,v])=>[id,Number(v)]));
+  if(new Set(Object.values(clean)).size!==Object.keys(clean).length)
+    return {error:'Chaque numéro ne peut être attribué qu’à un seul joueur.',status:400};
+  // Brouillon privé du capitaine, modifiable librement pendant les
+  // réponses et après, jusqu'à sa validation.
+  room.echelleInternal!.assignments=clean;
+  return {ok:true,assignments:clean};
 }
 export function advanceEchelleTurn(room:Room,playerId:string){
   const e=room.echelle; if(room.gameType!=='echelle_piza'||!e||e.stage!=='speaking') return {error:'Ce n’est pas le tour de parole.',status:409};
@@ -122,11 +145,12 @@ export function scoreEchelleAssignments(room:Room,assignments:Record<string,numb
 export function submitEchelleRanking(room:Room,playerId:string,assignments:Record<string,number>){
   const e=room.echelle; if(room.gameType!=='echelle_piza'||!e||e.stage!=='ranking') return {error:'Ce n’est pas le moment d’attribuer les intensités.',status:409};
   if(playerId!==e.captainId) return {error:'Seul le capitaine attribue les intensités.',status:403};
-  const ids=Object.keys(e.responses);
-  const values=ids.map(id=>Number(assignments?.[id]));
-  if(!assignments||values.some(v=>!Number.isInteger(v)||v<1||v>10)||new Set(values).size!==ids.length)
-    return {error:'Attribue une intensité différente de 1 à 10 à chaque joueur.',status:400};
-  const clean=Object.fromEntries(ids.map(id=>[id,Number(assignments[id])]));
+  const ids=Object.keys(e.responses); const max=e.maxIntensity||ids.length;
+  const source=assignments&&Object.keys(assignments).length?assignments:(room.echelleInternal?.assignments||{});
+  const values=ids.map(id=>Number(source?.[id]));
+  if(values.some(v=>!Number.isInteger(v)||v<1||v>max)||new Set(values).size!==ids.length)
+    return {error:`Attribue un numéro différent de 1 à ${max} à chaque joueur.`,status:400};
+  const clean=Object.fromEntries(ids.map(id=>[id,Number(source[id])]));
   const scored=scoreEchelleAssignments(room,clean);
   e.ranking=[...ids].sort((a,b)=>clean[a]-clean[b]); e.exactCount=scored.exact;
   if(e.secondChanceArmed&&!e.secondChanceUsed&&!scored.perfect){

@@ -40,7 +40,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ gameType, onBack, onLa
           <div className="text-5xl mb-2">{g.emoji}</div>
           <p className="font-bold text-sm">{preset?.desc}</p>
           <button type="button" className="btn btn-primary mb-0 mt-4" onClick={() => onLaunchGame(`${g.name} Piza-House`, [], undefined, true)}><Icon3D name="create" size={24} /> Ouvrir la salle !</button>
-          <p className="text-[11px] text-white/70 font-bold mt-3">{gameType==='echelle_piza' ? '3 à 10 joueurs, autant de manches que de joueurs, chacun capitaine exactement une fois, intensités secrètes de 1 à 10. Invite la famille avec le QR code dans le lobby.' : gameType === 'loto_traditionnel' ? 'Chaque joueur reçoit son carton de 15 numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.' : 'Chaque joueur reçoit sa grille de numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.'}</p>
+          <p className="text-[11px] text-white/70 font-bold mt-3">{gameType==='echelle_piza' ? '3 à 10 joueurs, autant de manches que de joueurs, chacun capitaine exactement une fois, numéros secrets de 1 au nombre de joueurs moins le capitaine. Invite la famille avec le QR code dans le lobby.' : gameType === 'loto_traditionnel' ? 'Chaque joueur reçoit son carton de 15 numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.' : 'Chaque joueur reçoit sa grille de numéros, les numéros défilent tout seuls. Invite la famille avec le QR code dans le lobby.'}</p>
         </div>
       </div>
     );

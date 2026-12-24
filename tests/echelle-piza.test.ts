@@ -1,7 +1,7 @@
 import {describe,expect,test} from 'bun:test';
 import fs from 'fs';import path from 'path';
 import {ECHELLE_THEMES} from '../src/lib/echelleThemes';
-import {advanceEchelleTurn,echelleLobbyRounds,initEchelleRoom,launchEchelleRound,nextEchelleRound,recommendedEchelleModes,scoreEchelleAssignments,submitEchelleRanking,submitEchelleResponse,syncEchelleLobbyRounds} from '../src/lib/echelle';
+import {advanceEchelleTurn,echelleLobbyRounds,initEchelleRoom,launchEchelleRound,nextEchelleRound,recommendedEchelleModes,scoreEchelleAssignments,submitEchelleRanking,submitEchelleResponse,syncEchelleLobbyRounds,updateEchelleAssignments} from '../src/lib/echelle';
 import {sanitizeRoomForClient,activateJoker} from '../src/server/game';
 import {applicableJokersForGame,SHOP_JOKERS} from '../src/lib/shop';
 import {gameImageForEvent,GAME_IMAGES} from '../src/lib/assets3d';
@@ -16,12 +16,18 @@ describe('Échelle Piza',()=>{
  });
  test('capitaine tournant oral, thème privé, tour de parole, attribution exacte',()=>{
   const r=room();initEchelleRoom(r,'noel');expect(r.echelleRounds).toBe(4);expect(r.echelle.rounds).toBe(4);expect(r.questions).toHaveLength(4);expect(r.echelle.captainId).toBe('p1');
-  expect(r.echelle.stage).toBe('briefing');expect(r.echelle.theme.text).toBe('');
+  expect(r.echelle.stage).toBe('briefing');expect(r.echelle.theme.text).toBe('');expect(r.echelle.maxIntensity).toBe(3);expect(r.echelleInternal.intensities).toEqual({});expect(updateEchelleAssignments(r,'p1',{p2:1})).toHaveProperty('error');
   const safe:any=sanitizeRoomForClient(r);expect(safe.echelleInternal).toBeUndefined();expect(JSON.stringify(safe)).not.toContain(r.echelleInternal.currentTheme.text);
   expect(launchEchelleRound(r,'p2','mime')).toHaveProperty('error');
   expect(launchEchelleRound(r,'p1','mime')).toEqual({ok:true});expect(r.echelle.stage).toBe('speaking');expect(r.echelle.mode).toBe('mime');
   expect(submitEchelleResponse(r,'p2','écrit')).toHaveProperty('error');
-  expect(new Set(Object.values(r.echelleInternal.intensities)).size).toBe(3);
+  expect(Object.values(r.echelleInternal.intensities).sort()).toEqual([1,2,3]);
+  // Attribution libre pendant les réponses, modifiable, privée.
+  expect(updateEchelleAssignments(r,'p2',{p2:1})).toHaveProperty('error');
+  expect(updateEchelleAssignments(r,'p1',{p2:1,p3:2,p4:3})).toHaveProperty('ok');
+  expect(updateEchelleAssignments(r,'p1',{p2:3,p3:2,p4:1})).toHaveProperty('ok');
+  expect(updateEchelleAssignments(r,'p1',{p2:4})).toHaveProperty('error');
+  expect(sanitizeRoomForClient(r).echelleInternal).toBeUndefined();
   const order=[...r.echelle.turnOrder];expect(order.sort()).toEqual(['p2','p3','p4']);
   for(const id of r.echelle.turnOrder){expect(r.echelle.currentSpeakerId).toBe(id);expect(advanceEchelleTurn(r,id)).toHaveProperty('ok');}
   expect(r.echelle.stage).toBe('ranking');
@@ -40,6 +46,17 @@ describe('Échelle Piza',()=>{
   expect(recommendedEchelleModes({id:'x',text:'Imite le bruit d’un animal en chantant',low:'doux',high:'fort'})).toEqual(expect.arrayContaining(['phrase','mime','bruit','chant','geste']));
  });
 
+ test('numéros 1 à joueurs-1 : 6 joueurs 1 à 5, 9 joueurs 1 à 8, seulement après choix du mode',()=>{
+  for(const [n,max] of [[6,5],[9,8]]){
+   const r=room(n);initEchelleRoom(r);expect(r.echelle.maxIntensity).toBe(max);expect(r.echelleInternal.intensities).toEqual({});
+   launchEchelleRound(r,r.echelle.captainId,'mime');
+   expect(Object.values(r.echelleInternal.intensities).sort((a:any,b:any)=>a-b)).toEqual(Array.from({length:max},(_,i)=>i+1));
+  }
+  expect(read('src/components/screens/EchelleGameScreen.tsx')).toContain('assignmentPanel');
+  expect(read('src/components/screens/EchelleGameScreen.tsx')).toContain('Valider mon choix et voir les résultats');
+  expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('à 6 joueurs, de 1 à 5');
+  expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('changer autant de fois');
+ });
  test('manches = joueurs, recalcul salon, verrouillage et capitaine exactement une fois',()=>{
   for(const n of [3,4,7,10]){
    const r=room(n);r.echelleRounds=8;
@@ -80,7 +97,7 @@ describe('Échelle Piza',()=>{
   expect(applicableJokersForGame('echelle_piza')).toEqual(['echelle_hint','echelle_swap','echelle_second','double']);
   const prices=Object.fromEntries(SHOP_JOKERS.map(j=>[j.id,j.price]));expect(prices.echelle_hint).toBe(40);expect(prices.echelle_swap).toBe(50);expect(prices.echelle_second).toBe(70);
   const r=room();initEchelleRoom(r);launchEchelleRound(r,'p1','phrase');for(const id of [...r.echelle.turnOrder])advanceEchelleTurn(r,id);
-  const hint:any=activateJoker(r,'p1','echelle_hint',Date.now(),'c','p2');expect(hint.echelleHint).toMatch(/1 à 3|4 à 7|8 à 10/);
+  const hint:any=activateJoker(r,'p1','echelle_hint',Date.now(),'c','p2');expect(hint.echelleHint).toMatch(/1 à 1|2 à 2|3 à 3/);
   expect(activateJoker(r,'p2','echelle_swap',Date.now())).toHaveProperty('error');
  });
  test('tuiles classique et événements, accueil septième jeu, règles badge',()=>{

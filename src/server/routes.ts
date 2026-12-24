@@ -117,7 +117,7 @@ import {
 } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import { buildContactEmail, buildPasswordResetEmail, buildVerificationEmail, sendMail } from './mail';
-import { advanceEchelleTurn, echelleLobbyRounds, initEchelleRoom, launchEchelleRound, nextEchelleRound, recommendedEchelleModes, submitEchelleRanking, syncEchelleLobbyRounds } from '../lib/echelle';
+import { advanceEchelleTurn, echelleLobbyRounds, initEchelleRoom, launchEchelleRound, nextEchelleRound, recommendedEchelleModes, submitEchelleRanking, syncEchelleLobbyRounds, updateEchelleAssignments } from '../lib/echelle';
 import { LEGAL_VERSION } from '../lib/legal';
 import {
   buildCommentPrompt,
@@ -3377,6 +3377,8 @@ apiRouter.get('/rooms/:code/echelle/my-intensity', async(req:Request,res:Respons
     captain,round:room.currentQ,
     theme:briefing?room.echelleInternal?.currentTheme||null:null,
     recommendedModes:briefing&&room.echelleInternal?.currentTheme?recommendedEchelleModes(room.echelleInternal.currentTheme):[],
+    maxIntensity:room.echelle?.maxIntensity||Math.max(0,Object.keys(room.players||{}).length-1),
+    assignments:captain?(room.echelleInternal?.assignments||{}):{},
   });
 });
 apiRouter.post('/rooms/:code/echelle/launch', async(req:Request,res:Response)=>{
@@ -3384,6 +3386,12 @@ apiRouter.post('/rooms/:code/echelle/launch', async(req:Request,res:Response)=>{
   let failure:any=null; const room=await updateRoom(code,(r)=>{const out=launchEchelleRound(r,String(playerId||''),String(mode||'')); if('error' in out){failure=out;return null;} return r;});
   if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
   broadcastToRoom(code,'room:update',room); res.json({ok:true,room:sanitizeRoom(room)});
+});
+apiRouter.post('/rooms/:code/echelle/assign', async(req:Request,res:Response)=>{
+  const code=getParam(req.params.code).toUpperCase(); const {playerId,assignments}=req.body||{};
+  let failure:any=null; let result:any=null; const room=await updateRoom(code,(r)=>{const out=updateEchelleAssignments(r,String(playerId||''),assignments||{}); if('error' in out){failure=out;return null;} result=out; return r;});
+  if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
+  res.json({ok:true,...result});
 });
 apiRouter.post('/rooms/:code/echelle/next-turn', async(req:Request,res:Response)=>{
   const code=getParam(req.params.code).toUpperCase(); const {playerId}=req.body||{};

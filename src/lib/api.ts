@@ -1816,11 +1816,14 @@ export async function setLotoCardsPerPlayer(code: string, count: number): Promis
   }
 }
 
-export async function getEchellePrivate(code:string,playerId:string):Promise<{intensity:number|null;captain:boolean;theme:any;recommendedModes:string[]}|null>{
+export async function getEchellePrivate(code:string,playerId:string):Promise<{intensity:number|null;captain:boolean;theme:any;recommendedModes:string[];maxIntensity:number;assignments:Record<string,number>}|null>{
  try{const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/my-intensity?playerId=${encodeURIComponent(playerId)}`);if(!res.ok)return null;return await res.json();}catch{return null;}
 }
 export async function launchEchelleRound(code:string,playerId:string,mode:string){
  const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/launch`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,mode})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Lancement refusé.');return d;
+}
+export async function updateEchelleAssignments(code:string,playerId:string,assignments:Record<string,number>){
+ const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/assign`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,assignments})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Attribution refusée.');return d;
 }
 export async function advanceEchelleTurn(code:string,playerId:string){
  const res=await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/echelle/next-turn`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId})});const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||'Tour suivant refusé.');return d;

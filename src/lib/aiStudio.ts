@@ -535,7 +535,7 @@ ${specific[game] || specific.blindtest}`;
       loto_traditionnel:
         'Tirage {round} du Loto traditionnel terminé. Numéro tiré : "{answer}". ' +
         'Vocabulaire du jeu : numéros 1 à 90, boules, carton 3×9, quine, double quine, carton plein, ambiance salle des fêtes du village. Aucune musique.',
-      echelle_piza: 'Manche {round} d’Échelle Piza terminée. Thème : "{answer}". Vocabulaire : capitaine, intensité secrète de 1 à 10, attribution coopérative des intensités.',
+      echelle_piza: 'Manche {round} d’Échelle Piza terminée. Thème : "{answer}". Vocabulaire : capitaine, numéro secret de 1 au nombre de joueurs moins le capitaine, attribution coopérative des intensités.',
     };
     const bingoEvents = game === 'blindtest'
       ? ''
@@ -600,7 +600,7 @@ export function lockedRules(game: StudioGameType, block: StudioBlock, count?: nu
     bingo_defi: 'Vocabulaire : bingo musical défi, cases catégories, défis flash, quine, double ligne, carton plein.',
     bingo_original: 'Vocabulaire : bingo à numéros, boules tirées, grille 5×5, quine, double ligne, carton plein. Aucune musique.',
     loto_traditionnel: 'Vocabulaire : loto traditionnel, boules tirées 1 à 90, carton 3×9, quine, double quine, carton plein, salle des fêtes du village. Aucune musique.',
-    echelle_piza: 'Vocabulaire : Échelle Piza, capitaine tournant, intensité secrète 1 à 10, réponses orales calibrées, attribution coopérative des intensités.',
+    echelle_piza: 'Vocabulaire : Échelle Piza, capitaine tournant, numéro secret de 1 au nombre de joueurs moins le capitaine, réponses orales calibrées, attribution coopérative des intensités.',
   };
   const format = block === 'interlude'
     ? '- Réponds UNIQUEMENT avec ce JSON : {"comment":"ta phrase","emoji":"1 emoji"}'

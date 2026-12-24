@@ -620,12 +620,12 @@ export function activateJoker(
     case 'echelle_hint': case 'echelle_swap': case 'echelle_second': {
       if(room.gameType!=='echelle_piza'||!room.echelle) return {error:'Joker réservé à Échelle Piza.',status:400};
       if(playerId!==room.echelle.captainId) return {error:'Seul le capitaine peut utiliser ce joker.',status:403};
-      if(room.echelle.stage!=='ranking') return {error:'Joker du capitaine pendant l’attribution.',status:409};
+      if(!['speaking','ranking'].includes(room.echelle.stage)) return {error:'Joker du capitaine pendant l’attribution.',status:409};
       if(jokerId==='echelle_second') room.echelle.secondChanceArmed=true;
       if(jokerId==='echelle_hint'){
         const target=cellId||''; const v=room.echelleInternal?.intensities[target];
         if(!v) return {error:'Choisis un joueur pour l’indice.',status:400};
-        echelleHint=v<=3?'1 à 3':v<=7?'4 à 7':'8 à 10';
+        const max=room.echelle.maxIntensity||Object.keys(room.echelle.responses).length; const lowEnd=Math.max(1,Math.floor(max/3)); const midEnd=Math.max(lowEnd+1,Math.floor((2*max)/3)); echelleHint=v<=lowEnd?`1 à ${lowEnd}`:v<=midEnd?`${lowEnd+1} à ${midEnd}`:`${midEnd+1} à ${max}`;
         if(room.echelleInternal)room.echelleInternal.hint={playerId:target,range:echelleHint,round:room.currentQ};
       }
       shopPlayer(room,playerId);
