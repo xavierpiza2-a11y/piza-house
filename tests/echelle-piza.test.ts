@@ -103,9 +103,18 @@ describe('Échelle Piza',()=>{
   expect(r.echelleInternal.themeIds.every((id:string)=>id.startsWith('ech-noel-'))).toBe(true);
   expect(setEchelleThemePack(r,'famille','noel')).toBe(false); // verrouillé après départ
   const host=read('src/components/screens/HostLobbyScreen.tsx');
-  expect(host).toContain('Style des thèmes');expect(host).toContain('category-tile echelle-pack-tile');
-  expect(host).toContain('Aucun événement actif');
-  expect(read('src/server/routes.ts')).toContain("room.echelleThemePack='famille'");
+  expect(host).toContain('Style des thèmes');expect(host).toContain('host-echelle-pack-reminder');expect(host).toContain('Changer');expect(host).toContain('Retour au salon');
+  expect(read('src/components/EchellePackTiles.tsx')).toContain('Aucun événement actif');
+  // Régression 25 décembre : packs coupés sous Démarrer, salon non défilant.
+  expect(host).toContain('host-lobby-echelle');expect(host).toContain('choisi avant le salon, modifiable ici');
+  const lobbyCss=read('src/index.css');
+  expect(lobbyCss).toContain('.g-stage.bingo-stage.host-lobby-stage{overflow-y:auto');
+  expect(lobbyCss).toContain('.echelle-pack-sheet{width:min(460px,100%);max-height:88dvh;overflow-y:auto');
+  expect(lobbyCss).toContain('.echelle-setup-wrap .echelle-pack-tile{min-height:150px}');
+  expect(read('src/components/screens/SetupScreen.tsx')).toContain('Choisis le style des thèmes, comme une catégorie');
+  expect(read('src/components/EchellePackTiles.tsx')).toContain('category-tile echelle-pack-tile');
+  expect(read('src/App.tsx')).toContain('echelleThemePack: (echelleThemePack');
+  expect(read('src/server/routes.ts')).toContain('requestedPack');expect(read('src/server/routes.ts')).toContain('Pack choisi dans la fenêtre avant le salon');
   expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('Famille général par défaut');
  });
  test('manches = joueurs, recalcul salon, verrouillage et capitaine exactement une fois',()=>{

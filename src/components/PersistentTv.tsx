@@ -7,6 +7,7 @@ import {
   getTvState,
   startTvPairing,
   tvPairingStatus,
+  type SoundboardTrigger,
 } from '../lib/api';
 import { TvScreen } from './screens/TvScreen';
 import { HostAudioPlayer } from './HostAudioPlayer';
@@ -14,6 +15,7 @@ import { OriginalNumberVoice } from './OriginalNumberVoice';
 import { TvListenPill } from './TvListenPill';
 import type { AppEvent } from '../lib/events';
 import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../lib/assets3d';
+import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from '../lib/audio';
 
 const TOKEN_KEY = 'piza_tv_token';
 const AUTO_DISABLED_KEY = 'piza_tv_auto_pair_disabled';
@@ -46,6 +48,8 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   const [tvAudioState, setTvAudioState] = useState<'unknown' | 'blocked' | 'unavailable' | 'ready'>('unknown');
   const [pairQrUrl, setPairQrUrl] = useState('');
   const initStartedRef = useRef(false);
+  const listenEnabledRef = useRef(false);
+  useEffect(() => { listenEnabledRef.current = listenEnabled; }, [listenEnabled]);
 
   const storeToken = useCallback((next: string | null) => {
     setToken(next);
@@ -139,12 +143,21 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [token, legacyRoomCode, beginPairing, storeToken]);
 
-  // Temps réel de la salle affichée.
+  // Temps réel de la salle affichée + soundboard diffusée à tous.
+  // La TV joue le même événement que les téléphones, une seule fois
+  // (déduplication par identifiant dans le lecteur), seulement si son
+  // écoute est activée.
   useEffect(() => {
     if (!roomCode) return;
+    preloadSoundboard();
+    const onSfx = (trigger: SoundboardTrigger) => {
+      if (trigger.protocol !== 3) return;
+      if (!listenEnabledRef.current) return;
+      playSoundboardTrigger(trigger);
+    };
     const unsub = dbOn(`rooms/${roomCode}`, (data) => {
       setRoom(data ? (data as Room) : null);
-    });
+    }, undefined, onSfx);
     return () => unsub.close();
   }, [roomCode]);
 
@@ -202,6 +215,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
         void ctx.resume().catch(() => undefined);
       }
     } catch { /* le bouton des lecteurs reste en secours */ }
+    void unlockSoundboard();
     setListenEnabled(true);
   };
 

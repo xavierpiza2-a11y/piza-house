@@ -208,6 +208,9 @@ export function sanitizeRoomForClient<T>(input: T): T {
     shopInternal: _s,
     echelleInternal: _e,
     rewardsApplied: _r,
+    // Ancien déclencheur soundboard persisté : jamais exposé, sinon
+    // chaque ancien client le rejoue sur son téléphone.
+    sfxTrigger: _sfx,
     ...rest
   } = room as unknown as Record<string, unknown>;
   if (!Array.isArray(room.questions)) {

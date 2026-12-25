@@ -9,3 +9,4 @@ backups
 .aistudio
 *.log
 npm-debug.log*
+BINGO_DEV.md

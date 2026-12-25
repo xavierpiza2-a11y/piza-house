@@ -309,6 +309,7 @@ export interface Room {
   }>;
   sfxTrigger?: {
     sound: string;
+    volume?: number;
     ts: number;
     id: string;
   };

@@ -60,7 +60,7 @@ import {
   randomColor,
   ts,
 } from './lib/constants';
-import { playAudioEffect } from './lib/audio';
+import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from './lib/audio';
 import { BottomNav, TabType } from './components/BottomNav';
 import { Confetti } from './components/Confetti';
 import { Soundboard } from './components/Soundboard';
@@ -170,7 +170,20 @@ export const App: React.FC = () => {
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
   const [progressionToast, setProgressionToast] = useState<null | { earned: number; earnedStars: number; newBadges: string[]; rewards: string[]; level: number; levelName: string; previousLevel: number }>(null);
-  const [lastSfxId, setLastSfxId] = useState<string>('');
+  // Premier toucher dans la salle : déverrouille le lecteur soundboard
+  // de ce téléphone, hôte comme joueur. Le son diffusé par le serveur
+  // est joué sur tous les téléphones en même temps (et sur la TV).
+  useEffect(() => {
+    if (!roomCode || tvMode) return;
+    preloadSoundboard();
+    const unlock = () => { void unlockSoundboard(); };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [roomCode, tvMode]);
   const [activeEvent, setActiveEvent] = useState<AppEvent | null>(null);
   const [eventPreview, setEventPreview] = useState(false);
 
@@ -415,12 +428,6 @@ export const App: React.FC = () => {
     const ref = dbOn<Room>(`rooms/${roomCode}`, async (fresh) => {
       if (!fresh) return;
 
-      // Realtime sound effect sync
-      if (fresh.sfxTrigger && fresh.sfxTrigger.id !== lastSfxId) {
-        setLastSfxId(fresh.sfxTrigger.id);
-        playAudioEffect(fresh.sfxTrigger.sound);
-      }
-
       setRoom(fresh);
 
       // Handle phase changes & interlude generation
@@ -505,12 +512,16 @@ export const App: React.FC = () => {
       if (!closedBySelf) {
         alert(notice.message || 'Cette salle a été fermée.');
       }
+    }, (trigger) => {
+      // Soundboard diffusée à tous : ce téléphone joue une seule fois,
+      // dédupliqué par identifiant dans le lecteur (voir lib/audio).
+      if (trigger.protocol === 3) playSoundboardTrigger(trigger);
     });
 
     return () => {
       dbOff(ref);
     };
-  }, [roomCode, isMJ, lastSfxId]);
+  }, [roomCode, isMJ]);
 
   // Award XP and badges on game end — calculés et attribués par le serveur,
   // le client ne fait qu'afficher le résultat.
@@ -579,7 +590,8 @@ export const App: React.FC = () => {
     packId?: string,
     jokersEnabled: boolean = true,
     category?: PlaylistCategoryWithCount,
-    hostPlaysChoice?: boolean
+    hostPlaysChoice?: boolean,
+    echelleThemePack?: string
   ) => {
     if (!ensureName()) return;
     const def = GAMES[gameType] || GAMES.blindtest;
@@ -607,6 +619,7 @@ export const App: React.FC = () => {
       categoryId: category?.id,
       categoryName: category?.name,
       jokersEnabled,
+      ...(gameType === 'echelle_piza' ? { echelleThemePack: (echelleThemePack || 'famille') as Room['echelleThemePack'] } : {}),
     };
 
     await dbSet(`rooms/${code}`, newRoom);
@@ -1267,6 +1280,7 @@ export const App: React.FC = () => {
           onBack={() => setScreen('game-entry')}
           onLaunchGame={handleLaunchGame}
           onLaunchCategory={handleLaunchCategory}
+          activeEvent={activeEvent}
         />
       );
     }

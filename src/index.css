@@ -1310,6 +1310,9 @@ textarea.inp {
 }
 
 /* ── SOUNDBOARD HÔTE ── */
+.soundboard-sections { max-height: min(58dvh, 560px); overflow-y: auto; padding-right: 2px; }
+.soundboard-heading { margin: 12px 0 2px; color: #ffd700; font-size: 13px; font-weight: 900; text-align: left; }
+.soundboard-heading:first-child { margin-top: 0; }
 .soundboard-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1345,6 +1348,11 @@ textarea.inp {
   line-height: 1;
   filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
 }
+.sfx-btn:disabled { opacity: .55; transform: none; cursor: wait; }
+.soundboard-status { margin-top:10px; color:#ffd700; font-size:13px; font-weight:800; text-align:center; }
+.soundboard-volume { display:flex; align-items:center; gap:10px; margin-top:12px; padding:10px 12px; border-radius:14px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16); color:#fff; font-size:13px; font-weight:800; }
+.soundboard-volume input { flex:1; accent-color:#ffd700; }
+.soundboard-volume strong { min-width:42px; text-align:right; color:#ffd700; }
 .sfx-btn span:last-child {
   font-size: 10.5px;
   font-weight: 800;
@@ -5685,3 +5693,41 @@ textarea.inp {
 .echelle-pack-tile.on{border-color:rgba(250,204,21,.95);box-shadow:0 0 0 2px rgba(250,204,21,.35),0 10px 24px rgba(0,0,0,.35)}
 .echelle-pack-selected{font-size:11px;font-weight:950;color:#fde68a;text-transform:uppercase;letter-spacing:.05em}
 @media (max-width:400px){.echelle-pack-grid{gap:8px}.echelle-pack-tile .category-img{width:64px;height:64px}}
+
+/* Salon hôte Échelle Piza : packs visibles et cliquables sur téléphone.
+   La règle bingo générique (.g-stage.bingo-stage, overflow:hidden) écrasait
+   le défilement du salon : les tuiles packs restaient coupées sous le
+   bouton Démarrer, sans moyen de les atteindre. Spécificité renforcée,
+   salon compacté et packs remontés avant les autres réglages. */
+.g-stage.bingo-stage.host-lobby-stage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scroll-padding-bottom:24px}
+.host-lobby-echelle .host-lobby-content{padding-bottom:8px}
+.host-lobby-echelle .invite-qr-card{padding:6px 10px;margin-bottom:6px}
+.host-lobby-echelle .invite-qr-img{width:min(132px,38vw,18dvh);height:min(132px,38vw,18dvh)}
+.host-lobby-echelle .host-players-card{max-height:48px;padding:6px 9px;margin-bottom:6px}
+.host-lobby-echelle .host-settings-grid{gap:6px}
+.host-lobby-echelle .host-echelle-pack-card{order:-1;padding:10px}
+.host-lobby-echelle .echelle-pack-grid{gap:8px;margin-top:8px}
+.host-lobby-echelle .echelle-pack-tile{min-height:108px;padding:8px 6px 9px;gap:3px;touch-action:manipulation}
+.host-lobby-echelle .echelle-pack-tile .category-img{width:52px;height:52px;border-radius:14px}
+.host-lobby-echelle .echelle-pack-tile .category-name{font-size:13.5px;line-height:1.15}
+.host-lobby-echelle .echelle-pack-tile .category-count{font-size:11px;line-height:1.2}
+.host-lobby-echelle .echelle-pack-selected{font-size:10px}
+.host-lobby-echelle .host-setting-card{min-height:0}
+@media (max-width:400px){
+  .host-lobby-echelle .invite-qr-img{width:min(118px,36vw,16dvh);height:min(118px,36vw,16dvh)}
+  .host-lobby-echelle .echelle-pack-tile{min-height:100px}
+  .host-lobby-echelle .echelle-pack-tile .category-img{width:46px;height:46px}
+}
+
+/* Échelle Piza : choix du style des thèmes avant le salon, comme les
+   catégories de playlists ; rappel compact modifiable dans le salon. */
+.echelle-setup-wrap{padding-bottom:28px}
+.echelle-setup-wrap .echelle-pack-grid{max-width:440px;margin:0 auto}
+.echelle-setup-wrap .echelle-pack-tile{min-height:150px}
+.host-echelle-pack-reminder{align-items:center}
+.host-echelle-pack-change{flex:0 0 auto;min-height:40px;white-space:nowrap}
+.echelle-pack-sheet-backdrop{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;background:rgba(4,4,18,.72);backdrop-filter:blur(6px)}
+.echelle-pack-sheet{width:min(460px,100%);max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 14px calc(18px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:rgba(16,16,42,.97);border-top:1px solid rgba(255,255,255,.16)}
+.echelle-pack-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:17px}
+.echelle-pack-sheet .echelle-pack-grid{margin-top:10px}
+.echelle-pack-sheet .echelle-pack-tile{min-height:132px}

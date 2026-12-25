@@ -21,7 +21,7 @@ describe('Bingo Original — « Tirer maintenant » affiche immédiatement le no
     const api = readFileSync('src/lib/api.ts', 'utf8');
     const rootUpdate = api.slice(
       api.indexOf('// Exact room root update: rooms/CODE'),
-      api.indexOf('// SFX trigger: rooms/CODE/sfxTrigger')
+      api.indexOf('// Answers update:')
     );
     expect(rootUpdate).toContain('const res = await apiFetch');
     expect(rootUpdate).toContain('return res.ok ? await res.json().catch(() => null) : null');

@@ -175,7 +175,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
             <button type="button" className="game-entry-pill create" onClick={onCreate}>
               <Icon3D name="create" size={34} />
               <span className="game-entry-pill-title">Créer une salle</span>
-              <span className="game-entry-pill-sub">{entryGame === 'bingo_original' || entryGame === 'loto_traditionnel' || entryGame === 'echelle_piza' ? 'Ouvre la salle et invite la famille avec le QR code.' : 'Choisis la catégorie et invite la famille avec le QR code.'}</span>
+              <span className="game-entry-pill-sub">{entryGame === 'echelle_piza' ? 'Choisis le style des thèmes, puis invite la famille avec le QR code.' : entryGame === 'bingo_original' || entryGame === 'loto_traditionnel' ? 'Ouvre la salle et invite la famille avec le QR code.' : 'Choisis la catégorie et invite la famille avec le QR code.'}</span>
             </button>
             <button type="button" className="game-entry-pill join" onClick={() => setMode('join')}>
               <Icon3D name="join" size={34} />

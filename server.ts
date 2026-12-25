@@ -58,10 +58,22 @@ async function startServer() {
     // Production static file serving
     const distPath = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distPath)) {
-      app.use(express.static(distPath));
+      app.use(express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          // Index et service worker toujours revalidés : un ancien
+          // onglet ne doit pas garder un vieux bundle soundboard.
+          // Les assets Vite sont hashés, donc immuables.
+          if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }));
       // Fallback SPA middleware (Express 5 compatible, avoiding invalid '*' route pattern)
       app.use((req, res, next) => {
         if (req.method === 'GET' && !req.path.startsWith('/api')) {
+          res.setHeader('Cache-Control', 'no-cache');
           return res.sendFile(path.join(distPath, 'index.html'));
         }
         next();

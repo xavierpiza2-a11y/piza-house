@@ -28,6 +28,7 @@ import {
   purgeExpiredTrash,
 } from './db';
 import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
+import { SOUNDBOARD_PROTOCOL, soundboardGate } from './soundboard';
 import {
   autoPairTvFromPresence,
   claimTvPairing,
@@ -1680,7 +1681,16 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // dans le salon (jamais accepté tel quel du client).
     if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
     else delete room.lotoCardsPerPlayer;
-    if(room.gameType==='echelle_piza'){room.echelleRounds=0;room.echelleThemePack='famille';delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelleThemePack;delete room.echelle;delete room.echelleInternal;}
+    if(room.gameType==='echelle_piza'){
+      room.echelleRounds=0;delete room.echelle;delete room.echelleInternal;
+      // Pack choisi dans la fenêtre avant le salon, validé serveur :
+      // événement saisonnier seulement si un événement est actif,
+      // sinon repli Famille général (jamais un événement imposé).
+      room.phase='lobby';
+      const requestedPack=room.echelleThemePack;
+      room.echelleThemePack='famille';
+      if(requestedPack&&requestedPack!=='famille')setEchelleThemePack(room,requestedPack,(await activeEvent())?.theme);
+    }else{delete room.echelleRounds;delete room.echelleThemePack;delete room.echelle;delete room.echelleInternal;}
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
@@ -3613,18 +3623,49 @@ apiRouter.post('/rooms/:code/jokers-enabled', async (req: AuthedRequest, res: Re
   }
 });
 
-apiRouter.post('/rooms/:code/sfx', async (req: Request, res: Response) => {
+const SOUNDBOARD_SOUNDS = new Set(['applause','laugh','buzz','airhorn','fanfare','drumroll','boom','dramatic','bell','victory','whistle','sad','phrase-bravo','phrase-suspense','phrase-gagne','phrase-oh-non','phrase-applaudit','phrase-derniere-manche','phrase-a-vous','phrase-qui-va-gagner']);
+apiRouter.post('/rooms/:code/sfx', async (req: AuthedRequest, res: Response) => {
   try {
     const code = getParam(req.params.code).toUpperCase();
-    const { sound } = req.body;
-    const sfxData = { sound, ts: Date.now(), id: Math.random().toString(36).substring(2, 7) };
-    const room = await updateRoom(code, (r) => {
-      r.sfxTrigger = sfxData;
-      return r;
-    });
-    broadcastToRoom(code, 'sfx:trigger', sfxData);
-    broadcastToRoom(code, 'room:update', room);
-    res.json({ success: true, sfx: sfxData });
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut utiliser la soundboard." });
+    }
+    // Protocole v3 obligatoire, sans diffusion si ancien client : un
+    // ancien client joue déjà localement au tap (et l'ancien état de
+    // salle rejouait par-dessus). Le rejeter garantit qu'aucune
+    // deuxième lecture ne part sur les autres appareils.
+    if (req.body?.protocol !== SOUNDBOARD_PROTOCOL) {
+      return res.status(426).json({
+        error: 'Recharge Piza-House pour utiliser la soundboard.',
+        code: 'SOUNDBOARD_PROTOCOL_OUTDATED',
+      });
+    }
+    const sound = String(req.body?.sound || '');
+    if (!SOUNDBOARD_SOUNDS.has(sound)) return res.status(400).json({ error: 'Son inconnu.' });
+    const rawVolume = Number(req.body?.volume);
+    const volume = Number.isFinite(rawVolume) ? Math.max(0, Math.min(1, rawVolume)) : 0.85;
+    const requestedId = String(req.body?.id || '');
+    const id = /^[A-Za-z0-9_-]{6,40}$/.test(requestedId) ? requestedId : Math.random().toString(36).substring(2, 10);
+
+    // Purge de l'ancien déclencheur persisté, sans diffusion d'état :
+    // la soundboard n'est plus un champ de salle que les clients
+    // rejouent, mais un événement dédié diffusé une seule fois.
+    if (existing.sfxTrigger) {
+      await updateRoom(code, (r) => { delete r.sfxTrigger; return r; });
+    }
+
+    const begun = soundboardGate.begin(code, { id, sound, volume });
+    if (begun.kind === 'spam') {
+      return res.status(429).json({ error: 'Soundboard en pause anti-spam.' });
+    }
+    if (begun.kind === 'broadcast') {
+      // Un seul événement pour toutes les connexions de la salle :
+      // hôte, joueurs et TV jouent en même temps, chacun une fois.
+      broadcastToRoom(code, 'sfx:trigger', begun.trigger);
+    }
+    res.json({ success: true, sfx: begun.trigger });
   } catch (err) {
     res.status(500).json({ error: 'Failed to trigger sound' });
   }
@@ -3804,6 +3845,16 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'État TV impossible pour le moment.' });
   }
 });
+
+async function resolveTvRequest(req: Request) {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+  if (!token) return null;
+  return mutateTv((state) => {
+    const touched = touchTvSession(state, token);
+    return { state: touched.state, result: resolveTvState(touched.state, token) };
+  });
+}
 
 apiRouter.post('/tv/host-status', async (req: Request, res: Response) => {
   try {

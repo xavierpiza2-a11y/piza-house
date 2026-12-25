@@ -386,16 +386,6 @@ export async function dbSet(path: string, value: any): Promise<any> {
         return null;
       }
 
-      // SFX trigger: rooms/CODE/sfxTrigger
-      if (parts[2] === 'sfxTrigger') {
-        await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/sfx`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(value),
-        });
-        return;
-      }
-
       // Answers update: rooms/CODE/answers/:round/:playerId
       // Seul le choix part au serveur : temps et points sont calculés là-bas.
       if (parts[2] === 'answers' && parts.length >= 5) {
@@ -578,10 +568,21 @@ export interface RoomDeletedNotice {
   message?: string;
 }
 
+export interface SoundboardTrigger {
+  id: string;
+  sound: string;
+  volume: number;
+  ts: number;
+  protocol: 3;
+  target: 'all';
+  delayMs: number;
+}
+
 export function dbOn<T = any>(
   path: string,
   cb: (data: T | null) => void,
   onDeleted?: (notice: RoomDeletedNotice) => void,
+  onSfx?: (trigger: SoundboardTrigger) => void,
 ): RealtimeSubscription {
   const clean = path.replace(/^\//, '');
 
@@ -607,6 +608,15 @@ export function dbOn<T = any>(
           console.warn('[SSE] Failed to parse room:update:', e);
         }
       });
+
+      // Événement soundboard dédié : diffusé à tous les appareils de
+      // la salle (hôte, joueurs, TV), chacun joue une seule fois.
+      if (onSfx) {
+        eventSource.addEventListener('sfx:trigger', (event: MessageEvent) => {
+          if (isClosed) return;
+          try { onSfx(JSON.parse(event.data) as SoundboardTrigger); } catch { /* événement illisible */ }
+        });
+      }
 
       eventSource.addEventListener('room:deleted', (event: MessageEvent) => {
         if (isClosed) return;
@@ -709,6 +719,31 @@ export async function roomComment(
   } catch {
     return null;
   }
+}
+
+export interface SoundboardResult {
+  success: true;
+  sfx: SoundboardTrigger;
+}
+
+// Protocole v3 : le serveur diffuse à tous les appareils, hôte inclus.
+// L'hôte ne joue pas localement au tap, il reçoit la même diffusion
+// que les joueurs : un seul chemin de lecture par téléphone.
+export async function triggerSoundboard(
+  code: string,
+  input: { id: string; sound: string; volume: number },
+): Promise<SoundboardResult | null> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/sfx`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(hostToken ? { 'x-host-token': hostToken } : {}),
+    },
+    body: JSON.stringify({ protocol: 3, ...input }),
+  });
+  if (!res.ok) return null;
+  return await res.json().catch(() => null);
 }
 
 export async function hostPing(code: string): Promise<void> {

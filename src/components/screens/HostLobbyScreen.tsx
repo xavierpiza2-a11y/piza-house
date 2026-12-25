@@ -9,8 +9,8 @@ import { PlayerTitle } from '../Cosmetics';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
-import { ECHELLE_THEME_PACKS, normalizeEchelleThemePack } from '../../lib/echelle';
-import { GAME_IMAGES, categoryImage, gameImageForEvent } from '../../lib/assets3d';
+import { echelleThemePackLabel } from '../../lib/echelle';
+import { EchellePackTiles } from '../EchellePackTiles';
 import type { AppEvent } from '../../lib/events';
 
 interface HostLobbyScreenProps {
@@ -45,13 +45,14 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   const [settingLotoCards, setSettingLotoCards] = useState(false);
   const [settingEchellePack, setSettingEchellePack] = useState<string | null>(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
+  const [echellePackOpen, setEchellePackOpen] = useState(false);
   const jokersEnabled = (room as any).jokersEnabled !== false;
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
   const n = players.length;
 
   return (
-    <div className="game-screen active host-lobby">
+    <div className={`game-screen active host-lobby ${room.gameType === 'echelle_piza' ? 'host-lobby-echelle' : ''}`}>
       {/* Topbar */}
       <div className="g-topbar">
         <div className="text-[26px]">{g.emoji}</div>
@@ -209,42 +210,12 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
             </div></div>
           )}
           {room.gameType==='echelle_piza' && (
-            <div className="card dark host-echelle-pack-card">
-              <div className="jokers-setting-title">🎨 Style des thèmes</div>
-              <div className="jokers-setting-sub">Choisis le pack avant de commencer, comme une catégorie de playlist. Par défaut, Famille général : aucun thème d’événement imposé.</div>
-              <div className="echelle-pack-grid" role="group" aria-label="Pack de thèmes Échelle Piza">
-                {ECHELLE_THEME_PACKS.map((pack) => {
-                  const selected = normalizeEchelleThemePack(room.echelleThemePack) === pack.id;
-                  const eventUnavailable = pack.id === 'evenement' && !activeEvent;
-                  const image = pack.id === 'evenement'
-                    ? (gameImageForEvent('echelle_piza', activeEvent) || categoryImage({ name: activeEvent?.theme || '' }) || GAME_IMAGES.echelle_piza)
-                    : pack.id === 'soiree' ? GAME_IMAGES.blindtest
-                    : pack.id === 'ecole_travail' ? GAME_IMAGES.bingo_defi
-                    : pack.id === 'vacances' ? GAME_IMAGES.loto_traditionnel
-                    : pack.id === 'maison_cuisine' ? GAME_IMAGES.bingo_original
-                    : pack.id === 'jeux_imagination' ? GAME_IMAGES.bingo_classique
-                    : GAME_IMAGES.echelle_piza;
-                  return (
-                    <button
-                      key={pack.id}
-                      type="button"
-                      className={`category-tile echelle-pack-tile ${selected ? 'on' : ''}`}
-                      aria-pressed={selected}
-                      disabled={!!settingEchellePack || !onSetEchelleThemePack || eventUnavailable}
-                      onClick={async () => {
-                        if (!onSetEchelleThemePack || settingEchellePack) return;
-                        setSettingEchellePack(pack.id);
-                        try { await onSetEchelleThemePack(pack.id); } finally { setSettingEchellePack(null); }
-                      }}
-                    >
-                      <img src={image} alt="" aria-hidden="true" draggable={false} className="category-img" />
-                      <span className="category-name">{pack.icon} {pack.label}</span>
-                      <span className="category-count">{eventUnavailable ? 'Aucun événement actif' : settingEchellePack === pack.id ? 'Choix…' : pack.help}</span>
-                      {selected && <span className="echelle-pack-selected">✅ Choisi</span>}
-                    </button>
-                  );
-                })}
+            <div className="jokers-setting host-setting-card host-echelle-pack-reminder">
+              <div className="jokers-setting-text">
+                <div className="jokers-setting-title">🎨 Style des thèmes</div>
+                <div className="jokers-setting-sub">{echelleThemePackLabel(room.echelleThemePack)} · choisi avant le salon, modifiable ici.</div>
               </div>
+              <button type="button" className="btn btn-secondary btn-sm host-echelle-pack-change" onClick={() => setEchellePackOpen(true)}>Changer</button>
             </div>
           )}
           </div>
@@ -270,6 +241,29 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           />
         </div>
       </div>
+
+      {echellePackOpen && room.gameType === 'echelle_piza' && (
+        <div className="echelle-pack-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Changer le style des thèmes">
+          <div className="echelle-pack-sheet">
+            <div className="echelle-pack-sheet-head">
+              <strong>🎨 Style des thèmes</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEchellePackOpen(false)}>Retour au salon</button>
+            </div>
+            <p className="jokers-setting-sub">Touche un style pour l’appliquer à cette salle.</p>
+            <EchellePackTiles
+              selected={room.echelleThemePack}
+              activeEvent={activeEvent}
+              busyPack={settingEchellePack}
+              onChoose={async (pack) => {
+                if (!onSetEchelleThemePack || settingEchellePack) return;
+                setSettingEchellePack(pack);
+                try { await onSetEchelleThemePack(pack); setEchellePackOpen(false); }
+                finally { setSettingEchellePack(null); }
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Actions */}
       <div className="host-lobby-actions shrink-0 max-w-[440px] w-full mx-auto">

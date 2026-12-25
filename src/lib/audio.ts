@@ -1,186 +1,154 @@
-let audioCtx: AudioContext | null = null;
+// Soundboard Piza-House : uniquement les fichiers audio générés dans
+// public/audio/soundboard. Aucun ancien effet synthétique, aucun repli :
+// si le navigateur bloque la lecture, on ne joue rien d'autre à la place.
+//
+// Diffusion (protocole v3) : le serveur envoie UN événement sfx:trigger
+// à tous les appareils de la salle (hôte, joueurs, TV). L'hôte ne joue
+// PAS localement au tap : il joue via la même diffusion que tout le
+// monde, donc un seul chemin de lecture par appareil. Trois verrous
+// empêchent tout doublon sur un même téléphone :
+//  1. un seul élément Audio réutilisé (le précédent son est coupé) ;
+//  2. déduplication par identifiant de déclenchement dans l'onglet ;
+//  3. revendication partagée entre onglets du même navigateur
+//     (localStorage) : PWA + onglet Chrome ouverts en même temps sur
+//     le même téléphone ne jouent qu'une fois à eux deux.
 
-function getAudioCtx(): AudioContext | null {
-  if (!audioCtx) {
-    const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioCtxClass) {
-      audioCtx = new AudioCtxClass();
-    }
+export const SOUNDBOARD_SOUNDS = [
+  'applause', 'laugh', 'buzz', 'airhorn', 'fanfare', 'drumroll',
+  'boom', 'dramatic', 'bell', 'victory', 'whistle', 'sad',
+  'phrase-bravo', 'phrase-suspense', 'phrase-gagne', 'phrase-oh-non',
+  'phrase-applaudit', 'phrase-derniere-manche', 'phrase-a-vous',
+  'phrase-qui-va-gagner',
+] as const;
+export type SoundboardSound = typeof SOUNDBOARD_SOUNDS[number];
+
+const SOUND_VERSION = 3;
+const ONCE_KEY = 'piza_sfx_once_v3';
+const ONCE_WINDOW_MS = 30000;
+// WAV silencieux de 0 échantillon : sert uniquement à déverrouiller le
+// lecteur pendant un geste. Avant, le déverrouillage jouait la cloche
+// volume 0 sur le même élément : en course avec le vrai son (volume
+// remonté avant le démarrage effectif), il pouvait s'entendre par-dessus.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+
+const recentSfxIds = new Set<string>();
+let player: HTMLAudioElement | null = null;
+let generation = 0;
+let unlocked = false;
+let unlockPromise: Promise<boolean> | null = null;
+let lastSfxAt = 0;
+let preloaded = false;
+
+function ensurePlayer(): HTMLAudioElement {
+  if (!player) {
+    player = new Audio();
+    player.preload = 'auto';
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
-  return audioCtx;
+  return player;
 }
 
-export function playAudioEffect(type: string): void {
-  try {
-    const ctx = getAudioCtx();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-
-    if (type === 'applause') {
-      for (let i = 0; i < 35; i++) {
-        const startTime = now + Math.random() * 1.4;
-        const dur = 0.04 + Math.random() * 0.08;
-        const bufferSize = Math.floor(ctx.sampleRate * dur);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let j = 0; j < bufferSize; j++) {
-          data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (bufferSize * 0.3));
-        }
-        const noise = ctx.createBufferSource();
-        noise.buffer = buffer;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 800 + Math.random() * 1200;
-        filter.Q.value = 1.2;
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.15 + Math.random() * 0.2, startTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, startTime + dur);
-        noise.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
-        noise.start(startTime);
-      }
-    } else if (type === 'laugh') {
-      const notes = [440, 523, 440, 523, 587, 523];
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        const t = now + idx * 0.12;
-        osc.frequency.setValueAtTime(freq, t);
-        osc.frequency.exponentialRampToValueAtTime(freq * 0.8, t + 0.1);
-        gain.gain.setValueAtTime(0.3, t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.1);
-      });
-    } else if (type === 'buzz') {
-      const osc = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc2.type = 'sawtooth';
-      osc.frequency.setValueAtTime(140, now);
-      osc2.frequency.setValueAtTime(144, now);
-      gain.gain.setValueAtTime(0.4, now);
-      gain.gain.linearRampToValueAtTime(0.4, now + 0.5);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-      osc.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc2.start(now);
-      osc.stop(now + 0.7);
-      osc2.stop(now + 0.7);
-    } else if (type === 'airhorn') {
-      const freqs = [466.16, 698.46, 932.33];
-      const bursts = [0, 0.18, 0.36];
-      bursts.forEach((bDelay) => {
-        freqs.forEach((f) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sawtooth';
-          const t = now + bDelay;
-          osc.frequency.setValueAtTime(f * 1.05, t);
-          osc.frequency.linearRampToValueAtTime(f, t + 0.04);
-          gain.gain.setValueAtTime(0.25, t);
-          gain.gain.linearRampToValueAtTime(0.25, t + 0.12);
-          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(t);
-          osc.stop(t + 0.16);
-        });
-      });
-    } else if (type === 'fanfare') {
-      const arpeggio = [
-        { f: 523.25, t: 0, d: 0.12 },
-        { f: 659.25, t: 0.12, d: 0.12 },
-        { f: 783.99, t: 0.24, d: 0.12 },
-        { f: 1046.50, t: 0.36, d: 0.6 },
-      ];
-      arpeggio.forEach((n) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        const t = now + n.t;
-        osc.frequency.setValueAtTime(n.f, t);
-        gain.gain.setValueAtTime(0.3, t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + n.d);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + n.d);
-      });
-    } else if (type === 'drumroll') {
-      for (let i = 0; i < 20; i++) {
-        const t = now + i * 0.05;
-        const bufferSize = Math.floor(ctx.sampleRate * 0.04);
-        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        for (let j = 0; j < bufferSize; j++) data[j] = Math.random() * 2 - 1;
-        const noise = ctx.createBufferSource();
-        noise.buffer = buffer;
-        const gain = ctx.createGain();
-        const vol = 0.05 + (i / 20) * 0.25;
-        gain.gain.setValueAtTime(vol, t);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
-        noise.connect(gain);
-        gain.connect(ctx.destination);
-        noise.start(t);
-      }
-      const crashTime = now + 1.0;
-      const cSize = Math.floor(ctx.sampleRate * 0.8);
-      const cBuf = ctx.createBuffer(1, cSize, ctx.sampleRate);
-      const cData = cBuf.getChannelData(0);
-      for (let j = 0; j < cSize; j++) cData[j] = (Math.random() * 2 - 1) * Math.exp(-j / (cSize * 0.2));
-      const crash = ctx.createBufferSource();
-      crash.buffer = cBuf;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'highpass';
-      filter.frequency.value = 3500;
-      const cGain = ctx.createGain();
-      cGain.gain.setValueAtTime(0.4, crashTime);
-      cGain.gain.exponentialRampToValueAtTime(0.001, crashTime + 0.8);
-      crash.connect(filter);
-      filter.connect(cGain);
-      cGain.connect(ctx.destination);
-      crash.start(crashTime);
-    } else if (type === 'boom') {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(160, now);
-      osc.frequency.exponentialRampToValueAtTime(30, now + 0.6);
-      gain.gain.setValueAtTime(0.5, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.7);
-    } else if (type === 'dramatic') {
-      const freqs = [220, 277.18, 329.63, 440];
-      freqs.forEach((f) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(f * 0.7, now);
-        osc.frequency.exponentialRampToValueAtTime(f, now + 0.2);
-        gain.gain.setValueAtTime(0.2, now);
-        gain.gain.linearRampToValueAtTime(0.25, now + 0.4);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.9);
-      });
-    }
-  } catch (err) {
-    console.error('playAudioEffect error:', err);
+export function preloadSoundboard(): void {
+  if (preloaded) return;
+  preloaded = true;
+  for (const id of SOUNDBOARD_SOUNDS) {
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.as = 'audio';
+    link.href = `/audio/soundboard/${id}.mp3?v=${SOUND_VERSION}`;
+    document.head.appendChild(link);
   }
+}
+
+// Revendique un déclenchement pour CE navigateur, tous onglets confondus.
+function claimTrigger(triggerId: string): boolean {
+  if (recentSfxIds.has(triggerId)) return false;
+  recentSfxIds.add(triggerId);
+  window.setTimeout(() => recentSfxIds.delete(triggerId), ONCE_WINDOW_MS);
+  try {
+    const now = Date.now();
+    const raw = localStorage.getItem(ONCE_KEY);
+    const seen: Record<string, number> = raw ? JSON.parse(raw) : {};
+    for (const [id, at] of Object.entries(seen)) {
+      if (now - at > ONCE_WINDOW_MS) delete seen[id];
+    }
+    if (seen[triggerId]) return false;
+    seen[triggerId] = now;
+    localStorage.setItem(ONCE_KEY, JSON.stringify(seen));
+  } catch { /* stockage indisponible : déduplication d'onglet seulement */ }
+  return true;
+}
+
+// À appeler pendant un vrai geste. Aucun son audible : source
+// silencieuse + muet, et si un vrai son démarre entre-temps
+// (génération changée), on ne touche plus au lecteur.
+export function unlockSoundboard(): Promise<boolean> {
+  if (unlocked) return Promise.resolve(true);
+  if (unlockPromise) return unlockPromise;
+  const audio = ensurePlayer();
+  const currentGeneration = generation;
+  unlockPromise = (async () => {
+    try {
+      audio.muted = true;
+      audio.volume = 0;
+      audio.src = SILENT_WAV;
+      await audio.play();
+      if (currentGeneration !== generation) return unlocked;
+      audio.pause();
+      try { audio.currentTime = 0; } catch { /* flux déjà fermé */ }
+      audio.muted = false;
+      unlocked = true;
+      return true;
+    } catch {
+      if (currentGeneration === generation) audio.muted = false;
+      return false;
+    } finally {
+      unlockPromise = null;
+    }
+  })();
+  return unlockPromise;
+}
+
+function startSound(type: string, volume: number): boolean {
+  generation += 1;
+  const currentGeneration = generation;
+  const audio = ensurePlayer();
+  audio.pause();
+  try { audio.currentTime = 0; } catch { /* flux déjà fermé */ }
+  audio.muted = false;
+  audio.src = `/audio/soundboard/${type}.mp3?v=${SOUND_VERSION}`;
+  audio.volume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
+  audio.load();
+  void audio.play()
+    .then(() => { if (currentGeneration === generation) unlocked = true; })
+    .catch(() => { if (currentGeneration === generation) unlocked = false; });
+  return true;
+}
+
+export function playSoundboardSound(type: string, volume = 0.85, triggerId?: string): boolean {
+  if (!(SOUNDBOARD_SOUNDS as readonly string[]).includes(type)) return false;
+  if (triggerId && !claimTrigger(triggerId)) return false;
+  const nowMs = Date.now();
+  if (nowMs - lastSfxAt < 450) return false;
+  lastSfxAt = nowMs;
+  return startSound(type, volume);
+}
+
+// Diffusion serveur : même événement, même délai de départ pour tous
+// les appareils. Revendication dès la réception : le repli hôte
+// éventuel (même identifiant) sera bloqué, jamais un deuxième son.
+export function playSoundboardTrigger(trigger: {
+  id: string; sound: string; volume?: number; delayMs?: number;
+}): boolean {
+  if (!(SOUNDBOARD_SOUNDS as readonly string[]).includes(trigger.sound)) return false;
+  if (!claimTrigger(trigger.id)) return false;
+  const delay = Math.max(0, Math.min(2000, Number(trigger.delayMs) || 0));
+  window.setTimeout(() => {
+    lastSfxAt = Date.now();
+    startSound(trigger.sound, trigger.volume ?? 0.85);
+  }, delay);
+  return true;
+}
+
+export function playAudioEffect(type: string, volume = 0.85, triggerId?: string): void {
+  playSoundboardSound(type, volume, triggerId);
 }
