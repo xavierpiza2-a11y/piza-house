@@ -620,7 +620,7 @@ export function activateJoker(
     case 'echelle_hint': case 'echelle_swap': case 'echelle_second': {
       if(room.gameType!=='echelle_piza'||!room.echelle) return {error:'Joker réservé à Échelle Piza.',status:400};
       if(playerId!==room.echelle.captainId) return {error:'Seul le capitaine peut utiliser ce joker.',status:403};
-      if(!['speaking','ranking'].includes(room.echelle.stage)) return {error:'Joker du capitaine pendant l’attribution.',status:409};
+      if(room.echelle.stage!=='ranking') return {error:'Joker du capitaine pendant l’attribution.',status:409};
       if(jokerId==='echelle_second') room.echelle.secondChanceArmed=true;
       if(jokerId==='echelle_hint'){
         const target=cellId||''; const v=room.echelleInternal?.intensities[target];

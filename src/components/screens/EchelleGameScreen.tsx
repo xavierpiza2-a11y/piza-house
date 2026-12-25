@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import type {EchelleMode,Player,Room,UserProfile} from '../../types';
 import {AvatarDisplay} from '../AvatarDisplay';
 import {JokerBar,useMyJoker} from '../JokerBar';
-import {advanceEchelleTurn,getEchellePrivate,launchEchelleRound,submitEchelleRanking,updateEchelleAssignments} from '../../lib/api';
+import {getEchellePrivate,launchEchelleRound,submitEchelleRanking,updateEchelleAssignments} from '../../lib/api';
 import {ECHELLE_MODES} from '../../lib/echelle';
 import {Icon3D} from '../Icon3D';
 
@@ -24,7 +24,7 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
  const captain=room.players?.[e.captainId]; const isCaptain=e.captainId===player.id;
  const theme=e.stage==='briefing'?(isCaptain?privateTheme:null):e.theme;
  const modeInfo=ECHELLE_MODES.find(m=>m.id===e.mode);
- const spoken=e.turnOrder.filter(id=>e.responses[id]?.spoken).length; const maxIntensity=e.maxIntensity||e.turnOrder.length;
+ const maxIntensity=e.maxIntensity||e.turnOrder.length;
  const act=async(fn:()=>Promise<any>)=>{setBusy(true);setError('');try{const result=await fn();if(result?.room)onRoomUpdate?.(result.room);return result;}catch(err:any){setError(err?.message||'Action impossible, réessaie.');}finally{setBusy(false);}};
  const chooseMode=async(nextMode:EchelleMode)=>{
    if(busy||launchingMode)return;
@@ -63,21 +63,20 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
  };
  const revealOrder=[...e.turnOrder].sort((a,b)=>(e.responses[a]?.intensity||0)-(e.responses[b]?.intensity||0));
  const standings=Object.values(room.players||{}).sort((a,b)=>(room.scores?.[b.id]||0)-(room.scores?.[a.id]||0));
- const orderList=(interactive=false)=><div className="echelle-ranking">{e.turnOrder.map((id,i)=>{
-   const p=room.players?.[id]; const done=e.responses[id]?.spoken; const current=e.currentSpeakerId===id;
-   return <div key={id} onClick={()=>interactive&&tapPlayer(id)} className={`echelle-row ${current?'current':''} ${swapFirst===id?'selected':''}`}>
-     <span className="echelle-rank">{done?'✅':i+1}</span>{p&&<AvatarDisplay player={p} size={34}/>}
-     <span className="echelle-answer"><strong>{p?.name}{id===player.id?' · toi':''}</strong><small>{current?'🎙️ À lui de jouer':done?'A fait sa réponse':'En attente de son tour'}</small></span>
-     {interactive&&<span className="echelle-assigned">{assignments[id]||'?'}</span>}
+ const playerList=<div className="echelle-ranking">{e.turnOrder.map(id=>{
+   const p=room.players?.[id];
+   return <div key={id} className="echelle-row">
+     {p&&<AvatarDisplay player={p} size={34}/>}
+     <span className="echelle-answer"><strong>{p?.name}{id===player.id?' · toi':''}</strong><small>Répond à voix haute, rien à valider</small></span>
    </div>;
  })}</div>;
  const assignmentPanel=<>
    <div className="card dark"><p className="font-black text-center">🧭 Attribue un numéro de 1 à {maxIntensity} à chaque joueur</p>
-     <p className="text-white/70 text-sm font-bold text-center mt-1">Tu peux commencer pendant les réponses et changer autant de fois que tu veux avant de valider.</p>
+     <p className="text-white/70 text-sm font-bold text-center mt-1">Écoute les réponses à voix haute et change tes numéros autant de fois que tu veux avant de valider.</p>
      {joker.echelleHint&&<p className="echelle-hint">🧭 Indice : numéro {joker.echelleHint}</p>}
      {e.secondChanceUsed&&<p className="echelle-hint">🪜 Seconde chance : {e.exactCount} numéro(s) exact(s), retouche ton attribution.</p>}</div>
-   <div className="echelle-ranking">{e.turnOrder.map(id=>{const p=room.players?.[id];const done=e.responses[id]?.spoken;const current=e.currentSpeakerId===id;return <div key={id} className={`echelle-assign-card ${swapFirst===id?'selected':''}`}>
-     <div className="echelle-row" onClick={()=>tapPlayer(id)}>{p&&<AvatarDisplay player={p} size={34}/>}<span className="echelle-answer"><strong>{p?.name}</strong><small>{current?'🎙️ En train de répondre':done?'✅ A répondu':'En attente de son tour'}</small></span><span className="echelle-assigned">{assignments[id]||'?'}</span></div>
+   <div className="echelle-ranking">{e.turnOrder.map(id=>{const p=room.players?.[id];return <div key={id} className={`echelle-assign-card ${swapFirst===id?'selected':''}`}>
+     <div className="echelle-row" onClick={()=>tapPlayer(id)}>{p&&<AvatarDisplay player={p} size={34}/>}<span className="echelle-answer"><strong>{p?.name}</strong><small>🎙️ Répond à voix haute</small></span><span className="echelle-assigned">{assignments[id]||'?'}</span></div>
      <div className="echelle-number-grid">{Array.from({length:maxIntensity},(_,i)=>i+1).map(v=>{
        const takenBy=Object.keys(assignments).find(k=>k!==id&&assignments[k]===v);
        return <button key={v} type="button" className={assignments[id]===v?'on':takenBy?'taken':''} onClick={()=>assign(id,v)}>{v}</button>;
@@ -103,24 +102,19 @@ export const EchelleGameScreen:React.FC<{room:Room;roomCode:string;player:Player
         </button>;})}</div>
         {error&&<p className="err show echelle-launch-error" role="alert">{error}</p>}
       </div>
-     :<div className="card dark text-center"><div className="text-4xl mb-2">👂</div><p className="font-black">{captain?.name} lit le thème à voix haute…</p><p className="text-white/70 font-bold mt-2">Rien à écrire : tout se fera à l’oral, chacun son tour.</p></div>)}
-
-   {e.stage==='speaking'&&<>
-     {!isCaptain&&<div className="card dark"><div className="echelle-secret">Ton numéro secret<strong>{intensity??'…'}</strong><span>Ne le dis à personne !</span></div>
-       <p className="font-black text-center">{e.currentSpeakerId===player.id?`${modeInfo?.icon||''} À toi ! Réponds en mode « ${modeInfo?.label} », calibré sur ${intensity}/${maxIntensity}.`:'Écoute les autres et prépare ta réponse.'}</p></div>}
-     {isCaptain&&<div className="card dark text-center"><div className="text-4xl mb-2">🧭</div><p className="font-black">Écoute chaque réponse et attribue les numéros au fur et à mesure.</p><p className="text-white/70 font-bold mt-2">{spoken}/{e.turnOrder.length} joueurs ont répondu</p></div>}
-     {!isCaptain&&<div className="card dark"><p className="font-black text-center mb-2">🎙️ Ordre de passage</p>{orderList()}</div>}
-     {isCaptain&&assignmentPanel}
-     {(e.currentSpeakerId===player.id||isCaptain)&&<button className="btn btn-primary" disabled={busy} onClick={()=>act(()=>advanceEchelleTurn(roomCode,player.id))}>
-       {spoken+1>=e.turnOrder.length?'Terminé, au capitaine d’attribuer':'J’ai terminé, joueur suivant'}</button>}
-   </>}
+     :<div className="card dark text-center"><div className="text-4xl mb-2">👂</div><p className="font-black">{captain?.name} lit le thème à voix haute…</p><p className="text-white/70 font-bold mt-2">Rien à écrire ni à valider : tout se fera à l’oral, dans la vraie vie.</p></div>)}
 
    {e.stage==='ranking'&&<>
-     {isCaptain?assignmentPanel:<div className="card dark"><p className="font-black text-center">Le capitaine attribue vos numéros…</p><p className="text-white/70 text-sm font-bold text-center mt-1">Il peut encore les changer avant de valider.</p>{orderList()}</div>}
-     {isCaptain&&<button className="btn btn-primary" disabled={busy||Object.keys(assignments).length<e.turnOrder.length} onClick={async()=>{
+     {!isCaptain&&<><div className="card dark"><div className="echelle-secret">Ton numéro secret<strong>{intensity??'…'}</strong><span>Ne le dis à personne !</span></div>
+       <p className="font-black text-center">{modeInfo?.icon} Réponds en mode « {modeInfo?.label} », calibré sur {intensity}/{maxIntensity}, à voix haute dans la vraie vie.</p>
+       <p className="text-white/70 font-bold text-center mt-2">Rien d’autre à faire sur ton téléphone : le capitaine attribue les numéros, puis tout le monde verra les résultats en même temps.</p></div>
+     <div className="card dark"><p className="font-black text-center mb-2">🎙️ Les joueurs répondent</p>{playerList}</div></>}
+     {isCaptain&&<><div className="card dark text-center"><div className="text-4xl mb-2">🧭</div><p className="font-black">Écoute chaque réponse et attribue les numéros au fur et à mesure.</p><p className="text-white/70 font-bold mt-2">Seule étape à l’écran : ton attribution, modifiable librement jusqu’à validation.</p></div>
+     {assignmentPanel}
+     <button className="btn btn-primary" disabled={busy||Object.keys(assignments).length<e.turnOrder.length} onClick={async()=>{
        const r=await act(()=>submitEchelleRanking(roomCode,player.id,assignments));
        if(r?.secondChance)setError(`Seconde chance : ${r.exactCount} numéro(s) exact(s).`);
-     }}>Valider mon choix et voir les résultats</button>}
+     }}>Valider mon choix et voir les résultats</button></>}
    </>}
 
    {e.stage==='reveal'&&<>

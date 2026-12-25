@@ -12,6 +12,7 @@ import { InviteQr } from '../InviteQr';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
 import { BACKGROUND_IMAGES, LOTO_BACKGROUND_IMAGE, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
+import { echelleThemePackLabel } from '../../lib/echelle';
 
 /**
  * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
@@ -146,8 +147,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     }
     if(isEchelle){
       if(p.id===room.echelle?.captainId)return{played:true,result:null,gain:0,label:'🧭 capitaine'};
-      const spoken=!!room.echelle?.responses[p.id]?.spoken;
-      return{played:spoken,result:null,gain:0,label:room.echelle?.currentSpeakerId===p.id?'🎙️ à lui':spoken?'✅ a répondu':'⏳ attend son tour'};
+      return{played:true,result:null,gain:0,label:room.echelle?.stage==='ranking'?'🎙️ répond à voix haute':'⏳ écoute le thème'};
     }
     const answer = answers[p.id];
     if (!answer) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas répondu' };
@@ -203,7 +203,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
               : `🎱 ${drawn.length} numéro${drawn.length > 1 ? 's' : ''} tiré${drawn.length > 1 ? 's' : ''} · cliquez vos cases sorties !`
           : syncPending
             ? "🎵 Le son démarre chez l'hôte…"
-            : isEchelle ? `🪜 Capitaine ${room.players?.[room.echelle?.captainId||'']?.name||''} · ${room.echelle?.stage==='briefing'?'lit le thème à voix haute':room.echelle?.stage==='speaking'?'tour de parole':room.echelle?.stage==='ranking'?'attribue les intensités':'révélation'}` : isBingo
+            : isEchelle ? `🪜 Capitaine ${room.players?.[room.echelle?.captainId||'']?.name||''} · ${room.echelle?.stage==='briefing'?'lit le thème à voix haute':room.echelle?.stage==='ranking'?'les joueurs répondent, le capitaine attribue les numéros':'révélation'}` : isBingo
               ? `🎱 ${playedCount}/${players.length} ont tenté leur chance`
               : `🎵 ${playedCount}/${players.length} ont répondu`
         : phase === 'reveal'
@@ -396,11 +396,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                 </>:<>
                   <h1 className="tvs-prompt">{room.echelle.theme.text}</h1>
                   <div className="tvs-pill">1 · {room.echelle.theme.low} → {room.echelle.theme.high} · {room.echelle.maxIntensity||room.echelle.turnOrder.length}</div>
-                  {room.echelle.stage==='speaking'&&<>
-                    <div className="tvs-played-big">🎙️ Au tour de {room.players?.[room.echelle.currentSpeakerId||'']?.name||'…'}</div>
-                    <div className="tvs-echelle-list">{room.echelle.turnOrder.map((id,i)=><div key={id} className="tvs-echelle-row"><b>{room.echelle!.responses[id]?.spoken?'✅':i+1}</b><span><strong>{room.players?.[id]?.name}</strong>{room.echelle!.currentSpeakerId===id?' · 🎙️ en train de répondre':room.echelle!.responses[id]?.spoken?' · a répondu':' · attend son tour'}</span></div>)}</div>
-                  </>}
-                  {room.echelle.stage==='ranking'&&<div className="tvs-played-big">🧭 Le capitaine attribue un numéro à chaque joueur…</div>}
+                  {room.echelle.stage==='ranking'&&<><div className="tvs-played-big">🎨 {echelleThemePackLabel(room.echelle.themePack)} · 🎙️ Les joueurs répondent à voix haute · 🧭 le capitaine attribue les numéros…</div>
+                    <div className="tvs-echelle-list">{room.echelle.turnOrder.map(id=><div key={id} className="tvs-echelle-row"><b>🎙️</b><span><strong>{room.players?.[id]?.name}</strong> · répond à voix haute, rien à valider</span></div>)}</div></>}
                   {room.echelle.stage==='reveal'&&<>
                     <div className="tvs-echelle-list">{[...room.echelle.turnOrder].sort((a,b)=>(room.echelle!.responses[a]?.intensity||0)-(room.echelle!.responses[b]?.intensity||0)).map(id=><div key={id} className="tvs-echelle-row"><b>{room.echelle!.responses[id]?.intensity}</b><span><strong>{room.players?.[id]?.name}</strong> avait le numéro {room.echelle!.responses[id]?.intensity} · deviné {room.echelle!.responses[id]?.guessedIntensity} · capitaine +{room.echelle!.responses[id]?.attributionPoints||0} · joueur +{room.echelle!.responses[id]?.playerPoints||0}</span></div>)}</div>
                     <div className="tvs-played-big">{room.echelle.perfect?'🏆 Attribution parfaite !':'✨ Révélation'} · 🧭 {room.players?.[room.echelle.captainId]?.name} +{room.echelle.captainRoundPoints??room.echelle.roundPoints??0} pts</div>

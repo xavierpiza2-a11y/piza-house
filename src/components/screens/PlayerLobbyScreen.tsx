@@ -4,6 +4,7 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
 import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
+import { echelleThemePackLabel } from '../../lib/echelle';
 
 interface PlayerLobbyScreenProps {
   room: Room;
@@ -66,7 +67,7 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
               🎱 {lotoCardsPerPlayer(room)} carton{lotoCardsPerPlayer(room) > 1 ? 's' : ''} par joueur
             </div>
           )}
-          {room.gameType==='echelle_piza' && <div className="jokers-state on" role="status">🪜 {players.length} manche{players.length>1?'s':''} · {players.length} joueur{players.length>1?'s':''} · chacun capitaine exactement une fois</div>}
+          {room.gameType==='echelle_piza' && <div className="jokers-state on" role="status">🪜 {players.length} manche{players.length>1?'s':''} · {players.length} joueur{players.length>1?'s':''} · chacun capitaine exactement une fois · 🎨 {echelleThemePackLabel(room.echelleThemePack)}</div>}
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">
             {jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
           </div>

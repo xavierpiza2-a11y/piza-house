@@ -5674,3 +5674,14 @@ textarea.inp {
   .echelle-mode{min-height:60px}
   .echelle-mode small{display:none}
 }
+
+
+/* Échelle Piza : packs de thèmes dans le salon hôte, tuiles catégories */
+.host-echelle-pack-card{grid-column:1/-1;text-align:left}
+.echelle-pack-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;margin-top:12px}
+.echelle-pack-tile{padding:12px 8px 13px;overflow:hidden}
+.echelle-pack-tile .category-img{width:76px;height:76px}
+.echelle-pack-tile .category-count{text-transform:none;letter-spacing:0;line-height:1.25}
+.echelle-pack-tile.on{border-color:rgba(250,204,21,.95);box-shadow:0 0 0 2px rgba(250,204,21,.35),0 10px 24px rgba(0,0,0,.35)}
+.echelle-pack-selected{font-size:11px;font-weight:950;color:#fde68a;text-transform:uppercase;letter-spacing:.05em}
+@media (max-width:400px){.echelle-pack-grid{gap:8px}.echelle-pack-tile .category-img{width:64px;height:64px}}

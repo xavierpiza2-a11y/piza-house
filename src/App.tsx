@@ -19,6 +19,7 @@ import {
   setOriginalVoiceEnabled,
   setOriginalDrawIntervalSec,
   setLotoCardsPerPlayer,
+  setEchelleThemePack,
   rematchRoom,
   awardRoomRewards,
   setFavoriteBadges,
@@ -894,6 +895,13 @@ export const App: React.FC = () => {
     await setLotoCardsPerPlayer(roomCode, count);
   };
 
+  // Échelle Piza : pack de thèmes choisi par l'hôte dans le salon
+  const handleSetEchelleThemePack = async (pack: string) => {
+    if (!room || !roomCode || room.gameType !== 'echelle_piza' || room.phase !== 'lobby') return;
+    const ok = await setEchelleThemePack(roomCode, pack);
+    if (ok) setRoom((prev) => (prev ? { ...prev, echelleThemePack: pack as Room['echelleThemePack'] } : prev));
+  };
+
   const handleNextRound = async () => {
     if (!room || !roomCode) return;
     const nextQ = room.currentQ + 1;
@@ -1116,6 +1124,8 @@ export const App: React.FC = () => {
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
               onSetLotoCards={handleSetLotoCards}
+              onSetEchelleThemePack={handleSetEchelleThemePack}
+              activeEvent={activeEvent}
             />
           );
         }

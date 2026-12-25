@@ -9,6 +9,9 @@ import { PlayerTitle } from '../Cosmetics';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
+import { ECHELLE_THEME_PACKS, normalizeEchelleThemePack } from '../../lib/echelle';
+import { GAME_IMAGES, categoryImage, gameImageForEvent } from '../../lib/assets3d';
+import type { AppEvent } from '../../lib/events';
 
 interface HostLobbyScreenProps {
   room: Room;
@@ -20,6 +23,8 @@ interface HostLobbyScreenProps {
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
   onSetLotoCards?: (count: number) => Promise<void>;
+  onSetEchelleThemePack?: (pack: string) => Promise<void>;
+  activeEvent?: AppEvent | null;
 }
 
 export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
@@ -32,10 +37,13 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onToggleHostPlays,
   onSetOriginalSpeed,
   onSetLotoCards,
+  onSetEchelleThemePack,
+  activeEvent,
 }) => {
   const [togglingJokers, setTogglingJokers] = useState(false);
   const [togglingHostPlays, setTogglingHostPlays] = useState(false);
   const [settingLotoCards, setSettingLotoCards] = useState(false);
+  const [settingEchellePack, setSettingEchellePack] = useState<string | null>(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const jokersEnabled = (room as any).jokersEnabled !== false;
   const g = GAMES[room.gameType] || GAMES.blindtest;
@@ -199,6 +207,45 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
               <div className="jokers-setting-title">🪜 {n} manche{n>1?'s':''} · {n} joueur{n>1?'s':''}</div>
               <div className="jokers-setting-sub">Autant de manches que de joueurs : chacun sera capitaine exactement une fois. Le nombre se met à jour dans le salon et se verrouille au départ (3 à 10 joueurs).</div>
             </div></div>
+          )}
+          {room.gameType==='echelle_piza' && (
+            <div className="card dark host-echelle-pack-card">
+              <div className="jokers-setting-title">🎨 Style des thèmes</div>
+              <div className="jokers-setting-sub">Choisis le pack avant de commencer, comme une catégorie de playlist. Par défaut, Famille général : aucun thème d’événement imposé.</div>
+              <div className="echelle-pack-grid" role="group" aria-label="Pack de thèmes Échelle Piza">
+                {ECHELLE_THEME_PACKS.map((pack) => {
+                  const selected = normalizeEchelleThemePack(room.echelleThemePack) === pack.id;
+                  const eventUnavailable = pack.id === 'evenement' && !activeEvent;
+                  const image = pack.id === 'evenement'
+                    ? (gameImageForEvent('echelle_piza', activeEvent) || categoryImage({ name: activeEvent?.theme || '' }) || GAME_IMAGES.echelle_piza)
+                    : pack.id === 'soiree' ? GAME_IMAGES.blindtest
+                    : pack.id === 'ecole_travail' ? GAME_IMAGES.bingo_defi
+                    : pack.id === 'vacances' ? GAME_IMAGES.loto_traditionnel
+                    : pack.id === 'maison_cuisine' ? GAME_IMAGES.bingo_original
+                    : pack.id === 'jeux_imagination' ? GAME_IMAGES.bingo_classique
+                    : GAME_IMAGES.echelle_piza;
+                  return (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      className={`category-tile echelle-pack-tile ${selected ? 'on' : ''}`}
+                      aria-pressed={selected}
+                      disabled={!!settingEchellePack || !onSetEchelleThemePack || eventUnavailable}
+                      onClick={async () => {
+                        if (!onSetEchelleThemePack || settingEchellePack) return;
+                        setSettingEchellePack(pack.id);
+                        try { await onSetEchelleThemePack(pack.id); } finally { setSettingEchellePack(null); }
+                      }}
+                    >
+                      <img src={image} alt="" aria-hidden="true" draggable={false} className="category-img" />
+                      <span className="category-name">{pack.icon} {pack.label}</span>
+                      <span className="category-count">{eventUnavailable ? 'Aucun événement actif' : settingEchellePack === pack.id ? 'Choix…' : pack.help}</span>
+                      {selected && <span className="echelle-pack-selected">✅ Choisi</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
           </div>
 

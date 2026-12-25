@@ -117,7 +117,7 @@ import {
 } from '../lib/admin';
 import { AiError, aiProviderStatus, callAiProvider } from './ai';
 import { buildContactEmail, buildPasswordResetEmail, buildVerificationEmail, sendMail } from './mail';
-import { advanceEchelleTurn, echelleLobbyRounds, initEchelleRoom, launchEchelleRound, nextEchelleRound, recommendedEchelleModes, submitEchelleRanking, syncEchelleLobbyRounds, updateEchelleAssignments } from '../lib/echelle';
+import { echelleLobbyRounds, initEchelleRoom, launchEchelleRound, nextEchelleRound, recommendedEchelleModes, setEchelleThemePack, submitEchelleRanking, syncEchelleLobbyRounds, updateEchelleAssignments } from '../lib/echelle';
 import { LEGAL_VERSION } from '../lib/legal';
 import {
   buildCommentPrompt,
@@ -1680,7 +1680,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // dans le salon (jamais accepté tel quel du client).
     if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
     else delete room.lotoCardsPerPlayer;
-    if(room.gameType==='echelle_piza'){room.echelleRounds=0;delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelle;delete room.echelleInternal;}
+    if(room.gameType==='echelle_piza'){room.echelleRounds=0;room.echelleThemePack='famille';delete room.echelle;delete room.echelleInternal;}else{delete room.echelleRounds;delete room.echelleThemePack;delete room.echelle;delete room.echelleInternal;}
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
@@ -1957,6 +1957,12 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       return res.status(403).json({ error: "Seul l'hôte peut piloter la partie." });
     }
     const body = { ...(req.body || {}) };
+    const echelleEventTheme = existing.gameType==='echelle_piza' ? (await activeEvent())?.theme : null;
+    if ('echelleThemePack' in body && body.echelleThemePack !== existing.echelleThemePack) {
+      if (!setEchelleThemePack({ ...existing }, body.echelleThemePack, echelleEventTheme)) {
+        return res.status(400).json({ error: 'Pack de thèmes Échelle Piza : choix hôte dans le salon uniquement, événement saisonnier seulement si un événement est actif.' });
+      }
+    }
     if ('originalDrawIntervalSec' in body) {
       if (!isNumberGameType(existing.gameType) || !setOriginalDrawIntervalSec({ ...existing }, body.originalDrawIntervalSec)) {
         return res.status(400).json({ error: 'Vitesse des numéros : entre 5 et 20 secondes.' });
@@ -1992,7 +1998,6 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     // Échelle Piza : aucun réglage du nombre de manches. Le serveur le
     // déduit des joueurs dans le salon puis le verrouille au départ ;
     // une ancienne valeur renvoyée par un client est simplement ignorée.
-    const echelleEventTheme = existing.gameType==='echelle_piza' ? (await activeEvent())?.theme : null;
     const updated = await updateRoom(code, (room) => {
       const prevPhase = room.phase;
       const prevQ = room.currentQ;
@@ -2018,6 +2023,11 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // entière) est ignorée : elle ne doit pas bloquer tirage/arrêt.
       if ('lotoCardsPerPlayer' in body && body.lotoCardsPerPlayer !== room.lotoCardsPerPlayer) {
         setLotoCardsPerPlayer(room, body.lotoCardsPerPlayer);
+      }
+      // Échelle Piza : pack de thèmes choisi par l'hôte dans le salon,
+      // verrouillé au départ. Valeur identique d'un ancien client ignorée.
+      if ('echelleThemePack' in body && body.echelleThemePack !== room.echelleThemePack) {
+        setEchelleThemePack(room, body.echelleThemePack, echelleEventTheme);
       }
       if (Number.isInteger(body.currentQ)) {
         room.currentQ = Math.min(Math.max(0, body.currentQ), Math.max(0, room.questions.length - 1));
@@ -3392,12 +3402,6 @@ apiRouter.post('/rooms/:code/echelle/assign', async(req:Request,res:Response)=>{
   let failure:any=null; let result:any=null; const room=await updateRoom(code,(r)=>{const out=updateEchelleAssignments(r,String(playerId||''),assignments||{}); if('error' in out){failure=out;return null;} result=out; return r;});
   if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
   res.json({ok:true,...result});
-});
-apiRouter.post('/rooms/:code/echelle/next-turn', async(req:Request,res:Response)=>{
-  const code=getParam(req.params.code).toUpperCase(); const {playerId}=req.body||{};
-  let failure:any=null; const room=await updateRoom(code,(r)=>{const out=advanceEchelleTurn(r,String(playerId||'')); if('error' in out){failure=out;return null;} return r;});
-  if(failure)return res.status(failure.status).json({error:failure.error}); if(!room)return res.status(404).json({error:'Room not found'});
-  broadcastToRoom(code,'room:update',room); res.json({ok:true,room:sanitizeRoom(room)});
 });
 apiRouter.post('/rooms/:code/echelle/rank', async(req:Request,res:Response)=>{
   const code=getParam(req.params.code).toUpperCase(); const {playerId,assignments}=req.body||{};
