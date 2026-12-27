@@ -7,6 +7,7 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { SHOP_COSMETICS } from '../../lib/shop';
 import { Icon3D } from '../Icon3D';
 import { LegalLinks } from '../LegalModal';
+import { MascotteSettingToggle } from '../Mascotte';
 import type { LegalPage } from '../../lib/legal';
 import {
   JOKER_FALLBACK,
@@ -64,6 +65,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             ✨ Se connecter ou s’inscrire
           </button>
         </div>
+        <MascotteSettingToggle />
         <LegalLinks className="profile-legal-links" onOpenContact={onOpenContact} onOpenLegal={onOpenLegal} />
       </div>
     );
@@ -266,6 +268,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       >
         <Icon3D name="back" size={24} /> Se déconnecter
       </button>
+      <MascotteSettingToggle />
       <LegalLinks className="profile-legal-links" onOpenContact={onOpenContact} onOpenLegal={onOpenLegal} />
     </div>
   );

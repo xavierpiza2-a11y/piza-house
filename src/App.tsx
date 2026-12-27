@@ -95,6 +95,8 @@ import {
   type RoomLookup,
 } from './lib/reconnect';
 import { GameSessionBar } from './components/GameSessionBar';
+import { MascotteHome, MascotteTransitionOverlay } from './components/Mascotte';
+import type { MascotteTransition } from './lib/mascotte';
 import { EventThemeLayer, applyEventDocumentTheme } from './components/EventTheme';
 import { EVENT_PREVIEW_KEY, EVENT_REFRESH_EVENT, type AppEvent } from './lib/events';
 import {
@@ -137,6 +139,10 @@ export const App: React.FC = () => {
 
   // Modals & FX
   const [confettiTrigger, setConfettiTrigger] = useState(0);
+  // Mascotte vivante : transition visuelle non bloquante (entrée de
+  // jeu, résultats), un tap la passe, aucun retard son/compteur.
+  const [mascotteTransition, setMascotteTransition] = useState<MascotteTransition | null>(null);
+  const mascotteScoresRef = useRef<string | null>(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [userProfileModalOpen, setUserProfileModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -560,7 +566,22 @@ export const App: React.FC = () => {
   const handleOpenGame = (gType: GameType) => {
     setGameType(gType);
     setScreen('game-entry');
+    setMascotteTransition({
+      id: Date.now(),
+      kind: 'game',
+      label: GAMES[gType]?.name || 'À vous de jouer !',
+    });
   };
+
+  // Résultats : la mascotte présente le podium une fois par partie
+  // terminée, sans retarder l'écran des scores déjà affiché dessous.
+  useEffect(() => {
+    if (tvMode || screen !== 'game' || !room || room.phase !== 'scores' || !roomCode) return;
+    const key = `${roomCode}:${room.createdAt || ''}`;
+    if (mascotteScoresRef.current === key) return;
+    mascotteScoresRef.current = key;
+    setMascotteTransition({ id: Date.now(), kind: 'results', label: 'Résultats' });
+  }, [tvMode, screen, room, roomCode]);
 
   // Créer une salle : parcours de préparation actuel.
   const handleCreateRoom = () => {
@@ -1383,6 +1404,16 @@ export const App: React.FC = () => {
         window.dispatchEvent(new CustomEvent(EVENT_REFRESH_EVENT));
       }} />
       <Confetti trigger={confettiTrigger} />
+
+      {/* Mascotte vivante : balade sur l'accueil, transitions entrée
+          de jeu et résultats, jamais bloquante pour les boutons. */}
+      <MascotteHome
+        active={!tvMode && screen === 'home' && currentTab === 'home' && !authModalOpen && !contactModalOpen && !legalModal && !userProfileModalOpen}
+      />
+      <MascotteTransitionOverlay
+        transition={mascotteTransition}
+        onDone={() => setMascotteTransition(null)}
+      />
 
       {showGameSessionBar ? (
         <div className={`game-shell ${isLotoMultiLaunched ? 'loto-multi-shell' : ''}`}>
