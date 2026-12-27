@@ -5210,40 +5210,59 @@ textarea.inp {
 .echelle-pack-sheet .echelle-pack-grid{margin-top:10px}
 .echelle-pack-sheet .echelle-pack-tile{min-height:132px}
 
-/* Mascotte vivante : cachée dans le coin bas droit de l'accueil, seule
-   une partie dépasse jusqu'au tap ; elle sort, se balade brièvement,
-   puis retourne se cacher. Seul son bouton capte le toucher. */
+/* Mascotte vivante, comportement du prototype v2 validé : petite
+   mascotte avatar 96 px qui se balade en bas de l'accueil (marche
+   rebondissante, respiration, ombre), réagit au tap, puis se cache
+   dans le coin bas droit après inactivité, seule une partie dépasse
+   jusqu'au tap qui la fait ressortir. Seul son bouton capte le toucher. */
 .mascotte-home{position:fixed;left:0;right:0;bottom:calc(84px + env(safe-area-inset-bottom));height:0;z-index:90;pointer-events:none}
-.mascotte-walker{position:absolute;left:0;bottom:0;width:108px;transform-origin:50% 90%;padding:0;border:0;background:transparent;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;will-change:transform}
-.mascotte-img{display:block;width:84px;height:auto;margin-left:12px;filter:drop-shadow(0 6px 10px rgba(0,0,0,.45))}
-.mascotte-pose-idle{animation:mascotte-breathe 2.6s ease-in-out infinite}
-.mascotte-pose-marche{animation:mascotte-bob .42s ease-in-out infinite}
-.mascotte-pose-saut{animation:mascotte-jump .65s ease-in-out 2}
-.mascotte-pose-danse{animation:mascotte-dance .5s ease-in-out infinite}
-.mascotte-shadow{display:block;width:52px;height:10px;margin:-6px 0 0 28px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.5),transparent 70%)}
-.mascotte-bubble{position:absolute;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);white-space:nowrap;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.95);color:#241243;font-size:13px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.35);animation:mascotte-bubble-in .25s ease-out}
-.mascotte-bubble-peek{left:auto;right:44px;transform:none}
+.mascotte-walker{position:absolute;left:0;bottom:0;width:96px;height:128px;transform-origin:50% 88%;padding:0;border:0;background:transparent;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;will-change:transform;user-select:none}
+.mascotte-body{position:absolute;inset:0;display:block;transform-origin:50% 88%;animation:mascotte-breathe 2.4s ease-in-out infinite}
+.mascotte-body.mascotte-walking{animation:mascotte-walkbob .34s ease-in-out infinite alternate}
+.mascotte-body.mascotte-anim-jump{animation:mascotte-jump .72s cubic-bezier(.2,1.6,.4,1)}
+.mascotte-body.mascotte-anim-dance{animation:mascotte-dance .3s ease-in-out 9 alternate}
+.mascotte-body.mascotte-anim-tremble{animation:mascotte-tremble .07s linear infinite}
+.mascotte-pose-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .16s;filter:drop-shadow(0 8px 8px rgba(0,0,0,.45));pointer-events:none}
+.mascotte-pose-img.on{opacity:1}
+.mascotte-shadow{position:absolute;left:18px;right:18px;bottom:-4px;height:13px;border-radius:50%;background:rgba(0,0,0,.6);filter:blur(4px);animation:mascotte-shadow-pulse 2.4s ease-in-out infinite}
+.mascotte-hidden .mascotte-shadow{display:none}
+.mascotte-bubble{position:absolute;left:50%;bottom:calc(100% + 2px);transform:translateX(-50%);white-space:nowrap;max-width:210px;padding:8px 11px;border-radius:18px;background:#fff;color:#2e1065;font-size:14px;font-weight:850;text-align:center;box-shadow:0 12px 30px rgba(0,0,0,.45);animation:mascotte-bubble-in .25s ease-out;pointer-events:none;z-index:2}
+.mascotte-bubble:after{content:"";position:absolute;left:50%;bottom:-8px;border:9px solid transparent;border-top-color:#fff;border-bottom:0;transform:translateX(-50%)}
+.mascotte-bubble-peek{left:auto;right:30px;transform:none}
+.mascotte-bubble-peek:after{left:auto;right:18px;transform:none}
 @keyframes mascotte-breathe{0%,100%{translate:0 0}50%{translate:0 -3px}}
-@keyframes mascotte-bob{0%,100%{translate:0 0;rotate:-2deg}50%{translate:0 -6px;rotate:2deg}}
-@keyframes mascotte-jump{0%,100%{translate:0 0}40%{translate:0 -22px}}
-@keyframes mascotte-dance{0%,100%{rotate:-6deg;translate:0 0}50%{rotate:6deg;translate:0 -8px}}
+@keyframes mascotte-shadow-pulse{0%,100%{transform:scaleX(1);opacity:.65}50%{transform:scaleX(.86);opacity:.45}}
+@keyframes mascotte-walkbob{from{translate:0 0;rotate:-3deg}to{translate:0 -7px;rotate:3deg}}
+@keyframes mascotte-jump{35%{translate:0 -58px;rotate:-4deg}65%{translate:0 0;scale:1.07 .9}}
+@keyframes mascotte-dance{from{rotate:-8deg;translate:0 0}to{rotate:8deg;translate:0 -11px}}
+@keyframes mascotte-tremble{25%{translate:-2px 1px;rotate:-1.5deg}75%{translate:2px -1px;rotate:1.5deg}}
 @keyframes mascotte-bubble-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
 
-/* Transition mascotte : rideaux + personnage au centre, purement
-   visuelle (pointer-events none), un tap la passe. */
-.mascotte-transition{position:fixed;inset:0;z-index:95;pointer-events:none;overflow:hidden}
-.mascotte-curtain{position:absolute;top:0;bottom:0;width:52%;background:linear-gradient(90deg,#2a0a4a,#5b1a8f 55%,#7b2fbf);opacity:.92}
-.mascotte-curtain-left{left:0;border-right:3px solid rgba(255,215,0,.65);animation:mascotte-curtain-left 1.5s ease-in-out forwards}
-.mascotte-curtain-right{right:0;border-left:3px solid rgba(255,215,0,.65);animation:mascotte-curtain-right 1.5s ease-in-out forwards}
-.mascotte-transition-results .mascotte-curtain-left,.mascotte-transition-results .mascotte-curtain-right{animation-duration:1.9s}
-@keyframes mascotte-curtain-left{0%{transform:translateX(0)}35%{transform:translateX(0)}100%{transform:translateX(-104%)}}
-@keyframes mascotte-curtain-right{0%{transform:translateX(0)}35%{transform:translateX(0)}100%{transform:translateX(104%)}}
-.mascotte-transition-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;animation:mascotte-center-in 1.5s ease-in-out forwards}
-.mascotte-transition-results .mascotte-transition-center{animation-duration:1.9s}
-.mascotte-transition-img{width:min(170px,44vw);height:auto;filter:drop-shadow(0 14px 24px rgba(0,0,0,.55))}
-.mascotte-transition-label{font-size:clamp(28px,8vw,44px);font-weight:900;color:#fff;text-shadow:0 3px 0 rgba(90,20,140,.9),0 8px 24px rgba(0,0,0,.6);text-align:center;padding:0 16px}
-.mascotte-transition-sub{font-size:17px;font-weight:800;color:#ffd700;text-shadow:0 4px 14px rgba(0,0,0,.65)}
-@keyframes mascotte-center-in{0%{opacity:0;transform:translateY(46px) scale(.85)}22%{opacity:1;transform:translateY(0) scale(1)}78%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-26px) scale(.96)}}
+/* Transitions prototype v2 : elle court au centre, salue, saute pour
+   ouvrir les rideaux violets sur le jeu ; résultats avec cloche dorée,
+   suspense qui tremble, confettis et danse. Purement visuelles :
+   pointer-events none, un tap les passe, jamais bloquantes. */
+.mascotte-transition{position:fixed;inset:0;z-index:95;pointer-events:none;overflow:hidden;transition:opacity .3s ease}
+.mascotte-phase-leaving{opacity:0}
+.mascotte-curtain{position:absolute;top:0;bottom:0;width:52%;z-index:1;background:repeating-linear-gradient(90deg,#581c87 0 22px,#7e22ce 22px 38px,#4c1d95 38px 56px);box-shadow:inset 0 0 50px rgba(0,0,0,.55);transition:transform .75s cubic-bezier(.7,0,.2,1)}
+.mascotte-curtain-left{left:0;transform:translateX(-104%)}
+.mascotte-curtain-right{right:0;transform:translateX(104%)}
+.mascotte-curtain-left.closed,.mascotte-curtain-right.closed{transform:translateX(0)}
+.mascotte-transition-actor{position:absolute;z-index:3;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));width:96px;height:128px;margin-left:-48px;transition:transform .65s ease-in-out;will-change:transform}
+.mascotte-phase-run .mascotte-transition-actor{animation:mascotte-run-in .6s ease-out}
+@keyframes mascotte-run-in{from{transform:translateX(-42vw)}to{transform:translateX(0)}}
+.mascotte-phase-opened .mascotte-transition-actor,.mascotte-phase-leaving .mascotte-transition-actor{transform:translateX(calc(-50vw + 64px))}
+.mascotte-transition-results.mascotte-phase-leaving .mascotte-transition-actor{transform:none}
+.mascotte-transition-center{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;animation:mascotte-reveal-in .55s cubic-bezier(.2,1.5,.4,1)}
+@keyframes mascotte-reveal-in{from{opacity:0;transform:scale(.75) translateY(30px)}to{opacity:1;transform:none}}
+.mascotte-transition-label{font-size:clamp(34px,9vw,48px);font-weight:950;color:#fff;text-shadow:0 4px 20px rgba(0,0,0,.75),0 0 24px rgba(236,72,153,.55);text-align:center;padding:0 16px}
+.mascotte-transition-sub{font-size:17px;font-weight:800;color:#fde68a;text-shadow:0 4px 14px rgba(0,0,0,.65)}
+.mascotte-confetti{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+.mascotte-confetti i{position:absolute;top:-18px;width:9px;height:15px;border-radius:3px;animation:mascotte-confetti-fall 1.7s ease-in forwards}
+.mascotte-home-confetti{position:fixed;inset:0;z-index:94;pointer-events:none;overflow:hidden}
+.mascotte-home-confetti i{position:absolute;top:-18px;width:9px;height:15px;border-radius:3px;animation:mascotte-confetti-fall 1.7s ease-in forwards}
+@keyframes mascotte-confetti-fall{to{transform:translateY(105dvh) rotate(720deg);opacity:.15}}
+.mascotte-skip{position:absolute;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:4;background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 11px;font-size:12px;font-weight:700;color:#fff}
 
 /* Réglage mascotte dans le profil */
 .mascotte-setting{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}

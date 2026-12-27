@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import idlePose from '../assets/images/mascotte/mascotte-idle.webp';
 import marchePose from '../assets/images/mascotte/mascotte-marche.webp';
 import sautPose from '../assets/images/mascotte/mascotte-saut.webp';
@@ -6,8 +6,11 @@ import dansePose from '../assets/images/mascotte/mascotte-danse.webp';
 import clochePose from '../assets/images/mascotte/mascotte-cloche.webp';
 import {
   MASCOTTE_CHANGE_EVENT,
+  MASCOTTE_HIDE_AFTER_MS,
+  MASCOTTE_TAP_COMBO_WINDOW_MS,
   MASCOTTE_TRANSITION_MS,
   mascotteEnabled,
+  mascotteTapReaction,
   setMascotteEnabled,
   type MascotteTransition,
 } from '../lib/mascotte';
@@ -20,14 +23,16 @@ const POSES = {
   cloche: clochePose,
 } as const;
 
-type Pose = keyof typeof POSES;
+const CONFETTI_COLORS = ['#ec4899', '#f59e0b', '#06b6d4', '#a855f7', '#22c55e', '#fde68a'];
 
-const REACTIONS: Array<{ pose: Pose; phrase: string }> = [
-  { pose: 'saut', phrase: 'Salut la famille !' },
-  { pose: 'danse', phrase: 'Quelle ambiance !' },
-  { pose: 'marche', phrase: 'Coucou ! On joue ?' },
-  { pose: 'danse', phrase: 'Bravo !' },
-];
+type Pose = keyof typeof POSES;
+type Anim = 'jump' | 'dance' | 'tremble' | null;
+
+/**
+ * Réactions selon les taps rapprochés : 1 salut, 2 saut, 3 danse,
+ * 4 applaudissements avec confettis, 5 et plus combo varié.
+ * Le détail des poses et phrases vit dans lib/mascotte.ts.
+ */
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(
@@ -63,7 +68,7 @@ export const MascotteSettingToggle: React.FC = () => {
       <img src={idlePose} alt="" aria-hidden="true" draggable={false} className="mascotte-setting-img" />
       <div className="mascotte-setting-text">
         <strong>Mascotte animée</strong>
-        <span>Elle se cache dans un coin de l’accueil, sort quand on la touche et présente les jeux et les résultats.</span>
+        <span>Elle se balade sur l’accueil, réagit quand on la touche, se cache dans un coin si on la laisse tranquille, et présente les jeux et les résultats.</span>
       </div>
       <button
         type="button"
@@ -79,31 +84,70 @@ export const MascotteSettingToggle: React.FC = () => {
   );
 };
 
+/** Corps de la mascotte : poses 3D en fondu croisé, comme le prototype v2. */
+const MascotteBody: React.FC<{
+  pose: Pose;
+  anim: Anim;
+  walking: boolean;
+  facing: 1 | -1;
+}> = ({ pose, anim, walking, facing }) => (
+  <>
+    <span className="mascotte-shadow" aria-hidden="true" />
+    <span
+      className={`mascotte-body${walking ? ' mascotte-walking' : ''}${anim ? ` mascotte-anim-${anim}` : ''}`}
+      style={{ transform: `scaleX(${facing})` }}
+    >
+      {(Object.keys(POSES) as Pose[]).map((name) => (
+        <img
+          key={name}
+          src={POSES[name]}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className={`mascotte-pose-img${name === pose ? ' on' : ''}`}
+        />
+      ))}
+    </span>
+  </>
+);
+
 /**
- * Petite mascotte vivante sur l'accueil, en mode cachette : elle reste
- * cachée dans le coin bas droit, seule une partie d'elle dépasse
- * (casque, œil, main) jusqu'à ce qu'on la touche. Au tap, elle sort,
- * réagit, se balade brièvement en bas de l'écran, puis retourne se
- * cacher dans son coin. Seul son propre bouton capte le toucher ;
- * tout le reste traverse, aucun jeu n'est masqué durablement.
+ * Mascotte vivante de l'accueil, comportement du prototype v2 validé :
+ * petite mascotte avatar (96 px) qui se balade toute seule en bas de
+ * l'écran — marche rebondissante, pauses respiration, demi-tours,
+ * bulle « Salut la famille ! » à l'arrivée — et réagit au tap.
+ * Au bout d'un délai sans qu'on la touche, elle va se cacher dans le
+ * coin bas droit, seule une partie d'elle dépasse ; un tap la fait
+ * ressortir et se re-balader, puis elle se recache après inactivité.
+ * Seul son propre bouton capte le toucher, tout le reste traverse.
  */
-type MascotteMode = 'hidden' | 'out' | 'returning';
+type MascotteMode = 'wander' | 'returning' | 'hidden';
+
+const MASCOTTE_W = 96;
 
 export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
   const enabled = useMascotteEnabled();
   const reducedMotion = usePrefersReducedMotion();
   const [pose, setPose] = useState<Pose>('idle');
+  const [anim, setAnim] = useState<Anim>(null);
+  const [walking, setWalking] = useState(false);
   const [phrase, setPhrase] = useState<string | null>(null);
-  const [facing, setFacing] = useState<1 | -1>(-1);
-  const [mode, setMode] = useState<MascotteMode>('hidden');
+  const [facing, setFacing] = useState<1 | -1>(1);
+  const [mode, setMode] = useState<MascotteMode>('wander');
   const walkerRef = useRef<HTMLButtonElement | null>(null);
-  const reactionIndexRef = useRef(0);
+  const tapComboRef = useRef(0);
+  const lastTapRef = useRef(0);
+  const comboTimerRef = useRef<number | null>(null);
+  const reactionTimerRef = useRef<number | null>(null);
+  const [reactionNonce, setReactionNonce] = useState(0);
+  const [confettiBurst, setConfettiBurst] = useState(0);
   const reactingUntilRef = useRef(0);
   const phraseTimerRef = useRef<number | null>(null);
-  const modeRef = useRef<MascotteMode>('hidden');
-  const outUntilRef = useRef(0);
-  const xRef = useRef<number | null>(null);
-  const targetXRef = useRef<number | null>(null);
+  const modeRef = useRef<MascotteMode>('wander');
+  const lastTouchRef = useRef(performance.now());
+  const greetedRef = useRef(false);
+  const posRef = useRef<{ x: number; y: number } | null>(null);
+  const targetRef = useRef<{ x: number; y: number } | null>(null);
   const pauseUntilRef = useRef(0);
 
   const visible = active && enabled && !reducedMotion;
@@ -111,6 +155,12 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
   const setModeBoth = (next: MascotteMode) => {
     modeRef.current = next;
     setMode(next);
+  };
+
+  const say = (text: string, ms = 1700) => {
+    setPhrase(text);
+    if (phraseTimerRef.current) window.clearTimeout(phraseTimerRef.current);
+    phraseTimerRef.current = window.setTimeout(() => setPhrase(null), ms);
   };
 
   // Préchargement des poses pour des réactions immédiates.
@@ -122,79 +172,107 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
     });
   }, [visible]);
 
-  // Machine à états : cachée dans le coin -> sortie/balade -> retour.
-  // Position cachée : bouton de 108 px dont seuls ~52 px dépassent du
-  // bord droit, l'image de 84 px n'en montre que ~40 (casque, œil, main).
+  useEffect(() => () => {
+    if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+    if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
+    if (phraseTimerRef.current) window.clearTimeout(phraseTimerRef.current);
+  }, []);
+
+  // Arrivée sur l'accueil : « Salut la famille ! » comme le prototype v2.
+  useEffect(() => {
+    if (!visible || greetedRef.current) return;
+    greetedRef.current = true;
+    lastTouchRef.current = performance.now();
+    const timer = window.setTimeout(() => say('Salut la famille !', 2200), 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  // Balade v2 puis cachette après inactivité, sortie au tap.
   useEffect(() => {
     if (!visible) return;
     let raf = 0;
     let last = performance.now();
-    const hideX = () => window.innerWidth - 52;
-    const maxOutX = () => Math.max(8, window.innerWidth - 116);
-    if (xRef.current === null) xRef.current = hideX();
+    const hideX = () => window.innerWidth - 48;
+    const wanderTarget = () => ({
+      x: 14 + Math.random() * Math.max(20, window.innerWidth - MASCOTTE_W - 28),
+      y: Math.random() * 90,
+    });
+    if (posRef.current === null) {
+      posRef.current = { x: Math.max(14, window.innerWidth / 2 - MASCOTTE_W / 2), y: 46 };
+      pauseUntilRef.current = performance.now() + 800 + Math.random() * 2000;
+    }
 
     const step = (now: number) => {
       const dt = Math.min(64, now - last) / 1000;
       last = now;
-      let x = xRef.current ?? hideX();
+      const pos = posRef.current!;
       const reacting = now < reactingUntilRef.current;
-      let y = 0;
       let rotate = 0;
 
-      if (modeRef.current === 'hidden') {
-        // Elle guette depuis son coin : léger balancement, tête penchée.
-        x = hideX();
-        y = 14 + Math.sin(now / 850) * 3;
-        rotate = -7 + Math.sin(now / 850) * 2;
-      } else if (modeRef.current === 'out') {
-        if (now >= outUntilRef.current && !reacting) {
+      if (modeRef.current === 'wander') {
+        if (!reacting && now - lastTouchRef.current >= MASCOTTE_HIDE_AFTER_MS) {
+          // Laissée tranquille assez longtemps : elle va se cacher.
           setModeBoth('returning');
           setPhrase(null);
-          setPose('marche');
-          setFacing(1);
+          targetRef.current = null;
         } else if (!reacting) {
-          if (targetXRef.current === null && now >= pauseUntilRef.current) {
-            targetXRef.current = 8 + Math.random() * Math.max(1, maxOutX() - 8);
+          if (targetRef.current === null && now >= pauseUntilRef.current) {
+            targetRef.current = wanderTarget();
           }
-          const target = targetXRef.current;
+          const target = targetRef.current;
           if (target !== null) {
-            const delta = target - x;
-            if (Math.abs(delta) < 3) {
-              targetXRef.current = null;
-              pauseUntilRef.current = now + 500 + Math.random() * 900;
+            const dx = target.x - pos.x;
+            const dy = target.y - pos.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 4) {
+              targetRef.current = null;
+              pauseUntilRef.current = now + 800 + Math.random() * 2000;
               setPose('idle');
+              setWalking(false);
             } else {
+              const speed = Math.min(dist, 114 * dt);
+              pos.x += (dx / dist) * speed;
+              pos.y += (dy / dist) * speed;
               setPose('marche');
-              setFacing(delta > 0 ? 1 : -1);
-              x += Math.sign(delta) * Math.min(Math.abs(delta), 58 * dt);
+              setWalking(true);
+              if (Math.abs(dx) > 2) setFacing(dx > 0 ? 1 : -1);
             }
           }
         }
-      } else {
-        // Retour au coin : elle marche jusqu'à se recacher.
-        const target = hideX();
-        const delta = target - x;
-        if (Math.abs(delta) < 3) {
-          x = target;
+      } else if (modeRef.current === 'returning') {
+        const target = { x: hideX(), y: -14 };
+        const dx = target.x - pos.x;
+        const dy = target.y - pos.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4) {
+          pos.x = target.x;
+          pos.y = target.y;
           setModeBoth('hidden');
           setPose('idle');
+          setWalking(false);
           setFacing(-1);
-          setPhrase(null);
         } else {
+          const speed = Math.min(dist, 160 * dt);
+          pos.x += (dx / dist) * speed;
+          pos.y += (dy / dist) * speed;
           setPose('marche');
+          setWalking(true);
           setFacing(1);
-          x += Math.sign(delta) * Math.min(Math.abs(delta), 72 * dt);
-          // Elle s'enfonce progressivement dans le coin en arrivant.
-          const remaining = Math.abs(delta);
-          y = remaining < 90 ? (1 - remaining / 90) * 14 : 0;
+          const remaining = Math.abs(dx);
           rotate = remaining < 90 ? (1 - remaining / 90) * -7 : 0;
         }
+      } else {
+        // Cachée dans le coin : seule une partie dépasse, tête penchée
+        // qui guette avec un léger balancement, jusqu'au tap.
+        pos.x = hideX();
+        pos.y = -14 + Math.sin(now / 850) * 3;
+        rotate = -7 + Math.sin(now / 850) * 2;
       }
 
-      xRef.current = x;
       if (walkerRef.current) {
         walkerRef.current.style.transform =
-          `translate3d(${x}px, ${y}px, 0) rotate(${rotate}deg)`;
+          `translate3d(${pos.x}px, ${-pos.y}px, 0) rotate(${rotate}deg)`;
       }
       raf = requestAnimationFrame(step);
     };
@@ -202,43 +280,60 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
     return () => cancelAnimationFrame(raf);
   }, [visible]);
 
-  // De temps en temps, un petit « Coucou ! » depuis sa cachette,
-  // sans insister, pour inviter à la toucher.
-  useEffect(() => {
-    if (!visible) return;
-    const timer = window.setInterval(() => {
-      if (modeRef.current !== 'hidden' || Math.random() < 0.5) return;
-      setPhrase('Coucou !');
-      if (phraseTimerRef.current) window.clearTimeout(phraseTimerRef.current);
-      phraseTimerRef.current = window.setTimeout(() => setPhrase(null), 2200);
-    }, 14000);
-    return () => window.clearInterval(timer);
-  }, [visible]);
-
   if (!visible) return null;
 
   const react = () => {
-    const reaction = REACTIONS[reactionIndexRef.current % REACTIONS.length];
-    reactionIndexRef.current += 1;
-    reactingUntilRef.current = performance.now() + 1300;
-    // Elle sort de sa cachette (ou prolonge sa sortie) puis se baladera
-    // brièvement avant de retourner se cacher toute seule.
-    setModeBoth('out');
-    outUntilRef.current = performance.now() + 6500;
-    targetXRef.current = null;
-    pauseUntilRef.current = performance.now() + 1400;
-    setFacing(-1);
+    const now = performance.now();
+    tapComboRef.current =
+      now - lastTapRef.current <= MASCOTTE_TAP_COMBO_WINDOW_MS ? tapComboRef.current + 1 : 1;
+    lastTapRef.current = now;
+    const reaction = mascotteTapReaction(tapComboRef.current);
+    const duration = tapComboRef.current >= 4 ? 2200 : 1500;
+    lastTouchRef.current = now;
+    reactingUntilRef.current = now + duration;
+    // Cachée ou en route vers son coin : elle ressort et se re-balade.
+    if (modeRef.current !== 'wander') {
+      setModeBoth('wander');
+      setFacing(-1);
+      if (posRef.current) posRef.current.y = Math.max(posRef.current.y, 10);
+    }
+    targetRef.current = null;
+    pauseUntilRef.current = now + duration + 800 + Math.random() * 2000;
+    setWalking(false);
     setPose(reaction.pose);
-    setPhrase(reaction.phrase);
-    if (phraseTimerRef.current) window.clearTimeout(phraseTimerRef.current);
-    phraseTimerRef.current = window.setTimeout(() => {
-      setPhrase(null);
-      if (modeRef.current === 'out') setPose('idle');
-    }, 1600);
+    setAnim(reaction.anim);
+    setReactionNonce((nonce) => nonce + 1);
+    if (reaction.confetti) setConfettiBurst(now);
+    say(reaction.phrase, duration);
+    if (comboTimerRef.current) window.clearTimeout(comboTimerRef.current);
+    comboTimerRef.current = window.setTimeout(() => {
+      tapComboRef.current = 0;
+    }, MASCOTTE_TAP_COMBO_WINDOW_MS + 50);
+    if (reactionTimerRef.current) window.clearTimeout(reactionTimerRef.current);
+    reactionTimerRef.current = window.setTimeout(() => {
+      setAnim(null);
+      setConfettiBurst(0);
+      if (modeRef.current === 'wander' && performance.now() >= reactingUntilRef.current) {
+        setPose('idle');
+      }
+    }, duration);
   };
-
   return (
     <div className="mascotte-home">
+      {confettiBurst > 0 && (
+        <div key={confettiBurst} className="mascotte-home-confetti" aria-hidden="true">
+          {Array.from({ length: 42 }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: `${(i * 37) % 100}%`,
+                background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                animationDelay: `${(i % 10) * 0.045}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
       <button
         ref={walkerRef}
         type="button"
@@ -246,8 +341,8 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
         onClick={react}
         aria-label={
           mode === 'hidden'
-            ? 'La mascotte Piza-House se cache dans le coin, touche-la pour la faire sortir'
-            : 'Mascotte Piza-House, touche-la pour la faire réagir'
+            ? 'La mascotte Piza-House est cachée dans le coin, touche-la pour la faire sortir'
+            : 'Mascotte Piza-House, touche-la une ou plusieurs fois pour la faire réagir'
         }
       >
         {phrase && (
@@ -255,25 +350,33 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
             {phrase}
           </span>
         )}
-        <img
-          src={POSES[pose]}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`mascotte-img mascotte-pose-${pose}`}
-          style={{ transform: `scaleX(${facing})` }}
-        />
-        {mode !== 'hidden' && <span className="mascotte-shadow" aria-hidden="true" />}
+        <MascotteBody key={reactionNonce} pose={pose} anim={anim} walking={walking} facing={facing} />
       </button>
     </div>
   );
 };
 
+type TransitionPhase =
+  | 'run'
+  | 'wave'
+  | 'closing'
+  | 'jump'
+  | 'opened'
+  | 'cloche'
+  | 'suspense'
+  | 'celebrate'
+  | 'leaving';
+
 /**
- * Transition d'entrée de jeu ou de résultats : la mascotte vient au
- * centre, ouvre les rideaux ou soulève sa cloche dorée.
- * Purement visuelle : aucun blocage des boutons (pointer-events none),
- * aucun retard sur le son ni le compteur, un tap la passe.
+ * Transitions du prototype v2, purement visuelles et jamais bloquantes
+ * (pointer-events none, un tap les passe sans empêcher le toucher
+ * d'atteindre le bouton visé, aucun retard sur le son ni le compteur) :
+ * - ouvrir un jeu : elle court au centre, salue « Salut la famille ! »,
+ *   saute pour ouvrir les rideaux violets, le nom du jeu apparaît,
+ *   « À vous de jouer ! », elle se pousse sur le côté en saluant ;
+ * - résultats : elle vient au centre avec sa cloche dorée,
+ *   « Et le vainqueur est… », tremble de suspense, puis confettis,
+ *   danse d'applaudissements « C'est gagné ! Incroyable ! ».
  */
 export const MascotteTransitionOverlay: React.FC<{
   transition: MascotteTransition | null;
@@ -282,8 +385,19 @@ export const MascotteTransitionOverlay: React.FC<{
   const enabled = useMascotteEnabled();
   const reducedMotion = usePrefersReducedMotion();
   const [current, setCurrent] = useState<MascotteTransition | null>(null);
+  const [phase, setPhase] = useState<TransitionPhase>('run');
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+
+  const confetti = useMemo(
+    () =>
+      Array.from({ length: 70 }, (_, i) => ({
+        left: Math.random() * 100,
+        delay: Math.random() * 0.45,
+        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      })),
+    [current?.id],
+  );
 
   useEffect(() => {
     if (!transition || !enabled || reducedMotion) {
@@ -291,44 +405,118 @@ export const MascotteTransitionOverlay: React.FC<{
       return;
     }
     setCurrent(transition);
+    setPhase('run');
+    const timers: number[] = [];
+    const at = (ms: number, next: TransitionPhase) => {
+      timers.push(window.setTimeout(() => setPhase(next), ms));
+    };
+    if (transition.kind === 'game') {
+      at(600, 'wave');
+      at(1600, 'closing');
+      at(2250, 'jump');
+      at(2750, 'opened');
+      at(MASCOTTE_TRANSITION_MS.game - 300, 'leaving');
+    } else {
+      at(600, 'suspense');
+      at(2000, 'celebrate');
+      at(MASCOTTE_TRANSITION_MS.results - 300, 'leaving');
+    }
+    let finished = false;
     const finish = () => {
+      if (finished) return;
+      finished = true;
       setCurrent(null);
       onDoneRef.current();
     };
-    const timer = window.setTimeout(finish, MASCOTTE_TRANSITION_MS[transition.kind]);
+    timers.push(window.setTimeout(finish, MASCOTTE_TRANSITION_MS[transition.kind]));
     // Un tap passe la transition sans empêcher le toucher d'atteindre
     // le bouton visé : écoute passive, jamais de preventDefault.
-    const skip = () => {
-      window.clearTimeout(timer);
-      finish();
-    };
     const armTimer = window.setTimeout(() => {
-      window.addEventListener('pointerdown', skip, { passive: true, once: true });
+      window.addEventListener('pointerdown', finish, { passive: true, once: true });
     }, 250);
     return () => {
-      window.clearTimeout(timer);
+      timers.forEach((timer) => window.clearTimeout(timer));
       window.clearTimeout(armTimer);
-      window.removeEventListener('pointerdown', skip);
+      window.removeEventListener('pointerdown', finish);
     };
   }, [transition, enabled, reducedMotion]);
 
   if (!current || !enabled || reducedMotion) return null;
 
   const isResults = current.kind === 'results';
+  const pose: Pose = isResults
+    ? phase === 'run'
+      ? 'marche'
+      : phase === 'celebrate' || phase === 'leaving'
+        ? 'danse'
+        : 'cloche'
+    : phase === 'jump'
+      ? 'saut'
+      : 'marche';
+  const anim: Anim =
+    phase === 'jump'
+      ? 'jump'
+      : phase === 'suspense'
+        ? 'tremble'
+        : phase === 'celebrate'
+          ? 'dance'
+          : null;
+  const walking = phase === 'run' || phase === 'opened';
+  const bubble = isResults
+    ? phase === 'suspense' || phase === 'cloche'
+      ? 'Et le vainqueur est…'
+      : phase === 'celebrate'
+        ? 'C’est gagné ! Incroyable !'
+        : null
+    : phase === 'run' || phase === 'wave'
+      ? 'Salut la famille !'
+      : phase === 'opened'
+        ? 'À vous de jouer !'
+        : null;
+  const curtainsClosed = phase === 'closing' || phase === 'jump';
+
   return (
-    <div className={`mascotte-transition mascotte-transition-${current.kind}`} aria-hidden="true">
-      <div className="mascotte-curtain mascotte-curtain-left" />
-      <div className="mascotte-curtain mascotte-curtain-right" />
-      <div className="mascotte-transition-center">
-        <img
-          src={isResults ? clochePose : sautPose}
-          alt=""
-          draggable={false}
-          className="mascotte-transition-img"
-        />
-        <div className="mascotte-transition-label">{current.label}</div>
-        {isResults && <div className="mascotte-transition-sub">C’est gagné ! Incroyable !</div>}
+    <div
+      className={`mascotte-transition mascotte-transition-${current.kind} mascotte-phase-${phase}`}
+      aria-hidden="true"
+    >
+      {!isResults && (
+        <>
+          <div className={`mascotte-curtain mascotte-curtain-left${curtainsClosed ? ' closed' : ''}`} />
+          <div className={`mascotte-curtain mascotte-curtain-right${curtainsClosed ? ' closed' : ''}`} />
+        </>
+      )}
+      {isResults && phase === 'celebrate' && (
+        <div className="mascotte-confetti">
+          {confetti.map((piece, i) => (
+            <i
+              key={i}
+              style={{
+                left: `${piece.left}%`,
+                background: piece.color,
+                animationDelay: `${piece.delay}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {(phase === 'opened' || phase === 'leaving') && !isResults && (
+        <div className="mascotte-transition-center">
+          <div className="mascotte-transition-label">{current.label}</div>
+          <div className="mascotte-transition-sub">À vous de jouer !</div>
+        </div>
+      )}
+      {isResults && (phase === 'celebrate' || phase === 'leaving') && (
+        <div className="mascotte-transition-center">
+          <div className="mascotte-transition-label">{current.label}</div>
+          <div className="mascotte-transition-sub">C’est gagné ! Incroyable !</div>
+        </div>
+      )}
+      <div className="mascotte-transition-actor">
+        {bubble && <span className="mascotte-bubble">{bubble}</span>}
+        <MascotteBody pose={pose} anim={anim} walking={walking} facing={phase === 'opened' ? -1 : 1} />
       </div>
+      <div className="mascotte-skip">Tap pour passer</div>
     </div>
   );
 };

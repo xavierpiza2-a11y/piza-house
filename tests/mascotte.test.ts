@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync, existsSync } from 'node:fs';
-import { mascotteEnabled, MASCOTTE_TRANSITION_MS } from '../src/lib/mascotte';
+import { mascotteEnabled, mascotteTapReaction, MASCOTTE_HIDE_AFTER_MS, MASCOTTE_TAP_COMBO_WINDOW_MS, MASCOTTE_TRANSITION_MS } from '../src/lib/mascotte';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -12,17 +12,27 @@ describe('mascotte vivante', () => {
     expect(mascotteEnabled({ getItem: () => 'off' })).toBe(false);
   });
 
-  test('transitions courtes, jamais bloquantes', () => {
-    expect(MASCOTTE_TRANSITION_MS.game).toBeLessThanOrEqual(1600);
-    expect(MASCOTTE_TRANSITION_MS.results).toBeLessThanOrEqual(2000);
+  test('transitions prototype v2, jamais bloquantes, tap pour passer', () => {
+    expect(MASCOTTE_TRANSITION_MS.game).toBe(4750);
+    expect(MASCOTTE_TRANSITION_MS.results).toBe(4700);
     const css = read('../src/index.css');
     expect(css).toContain('.mascotte-transition{position:fixed;inset:0;z-index:95;pointer-events:none');
     expect(css).toContain('.mascotte-home{position:fixed');
     expect(css).toContain('pointer-events:none}');
+    expect(css).toContain('repeating-linear-gradient(90deg,#581c87');
+    expect(css).toContain('.mascotte-skip');
     const component = read('../src/components/Mascotte.tsx');
     // Un tap passe la transition sans empêcher le bouton visé.
     expect(component).toContain("{ passive: true, once: true }");
     expect(component).not.toContain('.preventDefault(');
+    // Séquences v2 : ouvrir un jeu et présenter les résultats.
+    expect(component).toContain("at(1600, 'closing')");
+    expect(component).toContain("at(2750, 'opened')");
+    expect(component).toContain('À vous de jouer !');
+    expect(component).toContain("at(600, 'suspense')");
+    expect(component).toContain('Et le vainqueur est…');
+    expect(component).toContain('C’est gagné ! Incroyable !');
+    expect(component).toContain('mascotte-confetti');
   });
 
   test('animations réduites du téléphone respectées', () => {
@@ -44,11 +54,25 @@ describe('mascotte vivante', () => {
     }
   });
 
-  test('cachette coin, sortie au tap, balade brève, retour, réglage profil', () => {
+  test('balade v2 sur l’accueil, réactions au tap, réglage profil', () => {
     const component = read('../src/components/Mascotte.tsx');
-    expect(component).toContain('Salut la famille !');
+    // État initial : balade libre comme le prototype v2, pas cachée.
+    expect(component).toContain("useState<MascotteMode>('wander')");
+    expect(component).toContain("say('Salut la famille !', 2200)");
+    const lib = read('../src/lib/mascotte.ts');
+    expect(lib).toContain('Coucou ! On joue ?');
+    expect(lib).toContain('Quelle ambiance !');
+    expect(lib).toContain('Bravo !');
     expect(component).toContain('requestAnimationFrame');
     expect(component).toContain('role="switch"');
+    const css = read('../src/index.css');
+    // Petite mascotte 96 px, respiration et marche rebondissante v2.
+    expect(css).toContain('.mascotte-walker{position:absolute;left:0;bottom:0;width:96px;height:128px');
+    expect(css).toContain('animation:mascotte-breathe 2.4s');
+    expect(css).toContain('animation:mascotte-walkbob .34s');
+    expect(css).toContain('animation:mascotte-jump .72s');
+    expect(css).toContain('animation:mascotte-dance .3s');
+    expect(css).toContain('animation:mascotte-tremble .07s');
     const profile = read('../src/components/screens/ProfileScreen.tsx');
     expect(profile.match(/<MascotteSettingToggle \/>/g)).toHaveLength(2);
   });
@@ -64,19 +88,40 @@ describe('mascotte vivante', () => {
     expect(app).toContain('active={!tvMode');
   });
 
-  test('cachée dans le coin, seule une partie dépasse jusqu\'au tap', () => {
+  test('cachette après inactivité, sortie au tap, re-balade puis recache', () => {
+    expect(MASCOTTE_HIDE_AFTER_MS).toBe(10000);
     const component = read('../src/components/Mascotte.tsx');
-    // État initial caché, sortie au tap, retour automatique au coin.
-    expect(component).toContain("useState<MascotteMode>('hidden')");
-    expect(component).toContain("setModeBoth('out')");
+    // Après le délai sans toucher : retour au coin puis cachée,
+    // seule une partie dépasse jusqu'au tap qui la fait ressortir.
+    expect(component).toContain('now - lastTouchRef.current >= MASCOTTE_HIDE_AFTER_MS');
     expect(component).toContain("setModeBoth('returning')");
     expect(component).toContain("setModeBoth('hidden')");
-    expect(component).toContain('window.innerWidth - 52');
-    expect(component).toContain('se cache dans le coin, touche-la pour la faire sortir');
+    expect(component).toContain('window.innerWidth - 48');
+    expect(component).toContain('est cachée dans le coin, touche-la pour la faire sortir');
+    // Le tap relance le délai d'inactivité et la remet en balade.
+    expect(component).toContain('lastTouchRef.current = performance.now()');
+    expect(component).toContain("setModeBoth('wander')");
     const css = read('../src/index.css');
-    // Bouton plus large que l'image : zone tactile du coin confortable,
-    // mais seule une partie de la mascotte reste visible.
-    expect(css).toContain('.mascotte-walker{position:absolute;left:0;bottom:0;width:108px');
     expect(css).toContain('.mascotte-bubble-peek');
+    expect(css).toContain('.mascotte-hidden .mascotte-shadow{display:none}');
+  });
+});
+
+describe('réactions mascotte selon les taps', () => {
+  test('1 salut, 2 saut, 3 danse, 4 applaudissements confettis, 5+ combo', () => {
+    expect(MASCOTTE_TAP_COMBO_WINDOW_MS).toBe(900);
+    expect(mascotteTapReaction(1)).toEqual({ pose: 'marche', anim: null, phrase: 'Coucou ! On joue ?', confetti: false });
+    expect(mascotteTapReaction(2)).toEqual({ pose: 'saut', anim: 'jump', phrase: 'Hop ! Salut la famille !', confetti: false });
+    expect(mascotteTapReaction(3)).toEqual({ pose: 'danse', anim: 'dance', phrase: 'Quelle ambiance !', confetti: false });
+    expect(mascotteTapReaction(4)).toEqual({ pose: 'danse', anim: 'dance', phrase: 'Bravo !', confetti: true });
+    expect(mascotteTapReaction(5).phrase).toContain('Combo x5 !');
+    expect(mascotteTapReaction(6).phrase).toContain('Combo x6 !');
+    expect(mascotteTapReaction(5).confetti).toBe(true);
+    const component = read('../src/components/Mascotte.tsx');
+    expect(component).toContain('tapComboRef.current + 1');
+    expect(component).toContain('mascotteTapReaction(tapComboRef.current)');
+    expect(component).toContain('mascotte-home-confetti');
+    const css = read('../src/index.css');
+    expect(css).toContain('.mascotte-home-confetti{position:fixed;inset:0;z-index:94;pointer-events:none');
   });
 });
