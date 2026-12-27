@@ -13,7 +13,6 @@ export const ORIGINAL_VOICE_FIRST_GRACE_MS = 1_500;
 // sur téléphone ; fenêtre élargie pour qu'il soit toujours annoncé,
 // sans rejouer un numéro déjà ancien en cas d'arrivée tardive.
 export const ORIGINAL_VOICE_FIRST_DRAW_GRACE_MS = 4_000;
-export const ORIGINAL_VOICE_MAX_GAME_NUMBER = 75;
 
 // Expressions de loto validées par Xavier le 17 décembre 2026 (44, 59 et
 // 66 explicitement retirés). 80, 88, 89 et 90 servent au Loto traditionnel.

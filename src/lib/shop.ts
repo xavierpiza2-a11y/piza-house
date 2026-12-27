@@ -260,8 +260,6 @@ export function collectionSlugForCosmeticId(id: unknown): SeasonalCollectionSlug
 }
 export function isSeasonalAvatarId(id: unknown): boolean { return collectionSlugForAvatarId(id) !== null; }
 export function isSeasonalCosmeticId(id: unknown): boolean { return collectionSlugForCosmeticId(id) !== null; }
-export function isNoelAvatarId(id: unknown): boolean { return collectionSlugForAvatarId(id) === 'noel'; }
-export function isNoelCosmeticId(id: unknown): boolean { return collectionSlugForCosmeticId(id) === 'noel'; }
 
 export function cosmeticById(id: unknown): ShopCosmetic | undefined {
   return typeof id === 'string' ? SHOP_COSMETICS.find((c) => c.id === id) : undefined;

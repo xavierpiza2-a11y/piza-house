@@ -97,7 +97,13 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     drawNumbersOf(room, 'p2', [5, 6, 7, 8, 9]);
     for (const i of [0, 1, 2, 3]) recordBingoTap(room, 'p1', room.bingo!.grids.p1[i].id, T0 + 1000);
     for (const i of [5, 6, 7, 8]) recordBingoTap(room, 'p2', room.bingo!.grids.p2[i].id, T0 + 1000);
-    // Léa clique la première : elle prend l'étape
+    // Léa clique la première : elle prend l'étape. Numéro en cours figé sur
+    // un ancien numéro de sa ligne : rattrapage sans bonus rapidité, quelle
+    // que soit la coïncidence entre les grilles aléatoires des deux joueurs
+    // (le numéro en cours venait de la grille d'Hugo et pouvait égaler la
+    // case décisive de Léa, d'où un test instable).
+    room.bingo!.currentNumber =
+      room.bingoInternal!.cellNumber!.p1[room.bingo!.grids.p1[0].id];
     const res = recordBingoTap(room, 'p1', room.bingo!.grids.p1[4].id, T0 + 2000);
     expect(res).toMatchObject({ stamped: true, points: 160, firstBonus: 50 }); // rattrapage + quine + premier
     expect(room.bingo!.stageStop).toMatchObject({ completedStages: [1], nextStage: 2 });
@@ -112,6 +118,10 @@ describe('Bingo Original — défilement continu sans révélation', () => {
     // Relance hôte : Hugo peut tamponner, bonus quine sans nouvel arrêt
     expect(resumeOriginalStage(room)).toBe(true);
     expect(room.bingo!.originalStage).toBe(2);
+    // Le numéro en cours est celui de la case décisive d'Hugo : bonus
+    // rapidité déterministe (4 s sur cadence 10 s = 6 points).
+    room.bingo!.currentNumber =
+      room.bingoInternal!.cellNumber!.p2[room.bingo!.grids.p2[9].id];
     expect(recordBingoTap(room, 'p2', room.bingo!.grids.p2[9].id, T0 + 4000))
       .toMatchObject({ stamped: true, points: 116, speedBonus: 6, firstBonus: 0 }); // quine normale, premier déjà pris
     expect(room.bingo!.stageStop).toBeNull();

@@ -52,7 +52,6 @@ export const isPlaylistGameType = (t?: string): t is PlaylistGameType =>
   !!t && (PLAYLIST_GAME_TYPES as string[]).includes(t);
 
 // Anciens modes retirés (parties enregistrées/salles héritées)
-export const LEGACY_GAME_TYPES = ['speed', 'survie', 'intrus', 'blitz'];
 export function normalizeGameType(t?: string): GameType {
   if (
     t === 'blindtest' || t === 'echelle_piza' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||

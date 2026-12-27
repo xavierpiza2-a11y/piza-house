@@ -1,51 +1,19 @@
-import { FUNNY_EMOJIS, randItem, ts } from './constants';
+import { ts } from './constants';
 import { GameType, Question } from '../types';
 import { apiFetch, lsGet, lsSet } from './api';
-import { fallbackQuestions } from './fallbackQuestions';
 import {
   AiProvider,
   AiProviderChoice,
   buildCommentPrompt,
   defaultProviderChoice,
   buildGenerationPrompt,
-  defaultTemplate,
   isStudioGameType,
   normalizeStudioConfig,
   StudioConfig,
   StudioGameType,
 } from './aiStudio';
 
-// Compatibilité : anciens noms, désormais adossés aux défauts Studio IA.
-export const DEFAULT_PROMPTS = {
-  interlude: defaultTemplate('blindtest', 'interlude'),
-  finalScores: defaultTemplate('blindtest', 'finalScores'),
-};
-
-export const DEFAULT_PROMPTS_QUIZ = {
-  interlude: `[SEED:{seed}] Question {round} terminée. Bonne réponse : "{answer}".
-Joueurs ayant trouvé ({correct}/{total}) : {found}
-Scores : {scores}
-Leader : {leader} | Lanterne rouge : {loser}
-
-Génère un commentaire COURT (1 phrase, 15 mots max). Direct et drôle.
-JAMAIS "Bonne question !" ou "Bien joué !".
-Réponds UNIQUEMENT avec ce JSON :
-{"comment":"ta phrase","emoji":"1 emoji"}`,
-  finalScores: `[SEED:{seed}] Quiz terminé ! Classement :
-{ranking}
-Écart 1er/dernier : {ecart} pts
-
-Commentaire global : 1 phrase (15 mots), résume la soirée avec humour.
-Chaque joueur : 1 phrase courte selon son rang.
-Réponds UNIQUEMENT avec ce JSON :
-{"globalComment":"phrase","playerComments":{playerIds}}`,
-};
-
 let lastClaudeError = '';
-
-export function getLastClaudeError(): string {
-  return lastClaudeError;
-}
 
 export interface AiCallResult {
   data: any;
@@ -157,11 +125,6 @@ export async function callAi(
   }
 }
 
-export async function callClaude(prompt: string, options: { system?: string; max_tokens?: number; temperature?: number } = {}) {
-  const result = await callAi({ provider: 'claude', model: 'claude-sonnet-5-5' }, prompt, options);
-  return result?.data ?? null;
-}
-
 function toStudioConfig(game: StudioGameType, raw: any): StudioConfig {
   // Ancienne signature : un template texte seul.
   if (typeof raw === 'string') return normalizeStudioConfig(game, { interlude: raw, finalScores: raw });
@@ -180,55 +143,28 @@ export async function generateQuestions(
   if ((gameType === 'bingo_original' || gameType === 'loto_traditionnel')) {
     throw new Error('Le Bingo Original est un bingo à numéros : aucune génération de playlist.');
   }
-
-  let prompt = '';
-  let system = '';
-  const isQuiz = gameType === 'quiz';
-
-  if (isQuiz) {
-    // Ancien mode retiré de l'interface : génération conservée uniquement
-    // pour ne pas casser d'éventuels appels hérités.
-    const diffQ: Record<string, string> = {
-      facile: 'Questions faciles, grand public.',
-      moyen: 'Difficulté moyenne, bonne culture générale.',
-      difficile: 'Questions difficiles, pointues.',
-    };
-    prompt = `[SEED:${seed}]
-Génère exactement ${count} questions de quiz. Thème : "${theme}". Difficulté : ${diff}. ${diffQ[diff] || ''}
-Pour chaque question :
-- "question" : l'énoncé
-- "answer" : la bonne réponse, courte et précise
-- "choices" : tableau de 3 MAUVAISES réponses (sans la bonne), plausibles
-Réponds UNIQUEMENT avec un tableau JSON valide, sans markdown.
-Format : [{"question":"...","answer":"...","choices":["Faux1","Faux2","Faux3"]},...]
-Génère exactement ${count} objets.`;
-    system = 'Tu es un générateur de questions de quiz. Tu réponds UNIQUEMENT avec un tableau JSON valide.';
-  } else if (isStudioGameType(gameType)) {
-    const config = toStudioConfig(gameType, studioRaw);
-    const built = buildGenerationPrompt(gameType, config, { seed, theme, count, difficulty: diff });
-    prompt = built.prompt;
-    system = built.system;
-  } else {
+  if (!isStudioGameType(gameType)) {
     throw new Error('La génération de packs concerne le Blind Test et les bingos musicaux.');
   }
+
+  const config = toStudioConfig(gameType, studioRaw);
+  const built = buildGenerationPrompt(gameType, config, { seed, theme, count, difficulty: diff });
+  let prompt = built.prompt;
+  const system = built.system;
 
   // Anti-répétition : on demande à l'IA d'éviter les questions déjà jouées ici
   const seen = lsGet<string[]>('bt:seen-questions') || [];
   if (seen.length) {
-    prompt += `\nÉvite absolument ces questions déjà jouées : ${seen.slice(-40).join(' | ')}`;
+    prompt += `
+Évite absolument ces questions déjà jouées : ${seen.slice(-40).join(' | ')}`;
   }
 
-  let result: any = null;
-  const choice = isQuiz
-    ? { provider: 'claude' as const, model: 'claude-sonnet-5-5' }
-    : toStudioConfig(gameType as StudioGameType, studioRaw).settings.providers.generation;
-  const aiResult = await callAi(choice, prompt, {
+  const aiResult = await callAi(config.settings.providers.generation, prompt, {
     system, max_tokens: 4000, temperature: 0.9, usage: 'generation',
     validate: (d) => Array.isArray(d) && d.length > 0,
   });
-  result = aiResult?.data ?? null;
+  const result = aiResult?.data ?? null;
   if (!Array.isArray(result) || !result.length) {
-    if (isQuiz) return fallbackQuestions(count, seen);
     throw new Error(lastClaudeError ? `Génération IA impossible : ${lastClaudeError}` : 'Réponse invalide de l\'IA, réessaie.');
   }
 
@@ -244,17 +180,6 @@ Génère exactement ${count} objets.`;
     const pos = Math.floor(Math.random() * 4);
     const choices = [...(q.choices || ['???', '???', '???'])];
     while (choices.length < 3) choices.push('???');
-
-    if (isQuiz) {
-      choices.splice(pos, 0, q.answer);
-      return {
-        id: ts() + Math.random(),
-        url: '',
-        title: q.question || '',
-        choices,
-        answer: pos,
-      };
-    }
     choices.splice(pos, 0, q.artist);
     return {
       id: ts() + Math.random(),
@@ -265,125 +190,8 @@ Génère exactement ${count} objets.`;
     };
   });
 
-  if (isQuiz && questions.length < count) {
-    questions.push(...fallbackQuestions(count - questions.length, [...seen, ...questions.map((q) => q.title)]));
-  }
   lsSet('bt:seen-questions', [...seen, ...questions.map((q) => q.title)].slice(-200));
   return questions;
-}
-
-export async function generateInterludeComment(
-  roundNum: number,
-  scores: Record<string, number>,
-  players: { id: string; name: string }[],
-  correctAnswer: string,
-  answeredCorrectly: string[],
-  gameType: GameType,
-  studioRaw?: any,
-  extra?: {
-    context?: string;
-    announcements?: string;
-    suspense?: string;
-    fallbackComment?: string;
-    fallbackEmoji?: string;
-  }
-) {
-  const sorted = [...players].sort((a, b) => (scores[b.id] || 0) - (scores[a.id] || 0));
-  const leader = sorted[0];
-  const loser = sorted[sorted.length - 1];
-  const nbCorrect = answeredCorrectly.length;
-  const seed = Math.random().toString(36).slice(2, 6);
-
-  let res: any = null;
-  if (isStudioGameType(gameType)) {
-    const config = toStudioConfig(gameType, studioRaw);
-    const built = buildCommentPrompt(gameType, 'interlude', config, {
-      seed,
-      round: roundNum,
-      answer: correctAnswer,
-      correct: nbCorrect,
-      total: players.length,
-      found: answeredCorrectly.join(', ') || 'absolument personne 💀',
-      scores: sorted.map((p) => `${p.name} ${scores[p.id] || 0}pts`).join(' | '),
-      leader: leader?.name || '?',
-      loser: loser?.name || '?',
-      announcements: extra?.announcements || 'aucune annonce cette manche',
-      suspense: extra?.suspense || 'personne à une case près',
-      context: extra?.context || '',
-    });
-    const aiResult = await callAi(config.settings.providers.interlude, built.prompt, {
-      system: built.system, usage: 'interlude',
-      validate: (d) => typeof d?.comment === 'string' && !!d.comment.trim(),
-    });
-    res = aiResult?.data ?? null;
-  } else {
-    const tpl = typeof studioRaw === 'string'
-      ? studioRaw
-      : studioRaw?.interlude || (gameType === 'quiz' ? DEFAULT_PROMPTS_QUIZ.interlude : DEFAULT_PROMPTS.interlude);
-    const built = tpl
-      .replace(/\{seed\}/g, seed)
-      .replace(/\{round\}/g, String(roundNum))
-      .replace(/\{answer\}/g, correctAnswer)
-      .replace(/\{correct\}/g, String(nbCorrect))
-      .replace(/\{total\}/g, String(players.length))
-      .replace(/\{found\}/g, answeredCorrectly.join(', ') || 'absolument personne 💀')
-      .replace(/\{scores\}/g, sorted.map((p) => `${p.name} ${scores[p.id] || 0}pts`).join(' | '))
-      .replace(/\{leader\}/g, leader?.name || '?')
-      .replace(/\{loser\}/g, loser?.name || '?')
-      .replace(/\{announcements\}/g, extra?.announcements || '')
-      .replace(/\{suspense\}/g, extra?.suspense || '')
-      .replace(/\{context\}/g, extra?.context || '');
-    res = await callClaude(built);
-  }
-
-  if (res?.comment) return res;
-  // Échec IA : commentaire de secours adapté au jeu, la partie continue.
-  if (extra?.fallbackComment) {
-    return { comment: extra.fallbackComment, emoji: extra.fallbackEmoji || randItem(FUNNY_EMOJIS) };
-  }
-  return {
-    comment: `${correctAnswer}… ${
-      nbCorrect === 0 ? "et personne n'a trouvé. La honte va durer." : 'Bien vu à ceux qui ont su !'
-    }`,
-    emoji: randItem(FUNNY_EMOJIS),
-  };
-}
-
-export async function generateFinalComments(
-  players: { id: string; name: string }[],
-  scores: Record<string, number>,
-  gameType: GameType,
-  studioRaw?: any
-) {
-  const sorted = [...players].sort((a, b) => (scores[b.id] || 0) - (scores[a.id] || 0));
-  const seed = Math.random().toString(36).slice(2, 6);
-  const ecart =
-    sorted.length > 1 ? (scores[sorted[0].id] || 0) - (scores[sorted[sorted.length - 1].id] || 0) : 0;
-  const ranking = sorted.map((p, i) => `${i + 1}. ${p.name} : ${scores[p.id] || 0} pts`).join('\n');
-  const playerIds =
-    '{' + sorted.map((p) => `"${p.id}":"commentaire pour ${p.name}"`).join(',') + '}';
-
-  if (isStudioGameType(gameType)) {
-    const config = toStudioConfig(gameType, studioRaw);
-    const built = buildCommentPrompt(gameType, 'finalScores', config, {
-      seed, ranking, ecart, playerIds,
-    });
-    const aiResult = await callAi(config.settings.providers.finalScores, built.prompt, {
-      system: built.system, usage: 'finalScores',
-      validate: (d) => typeof d?.globalComment === 'string' && !!d.globalComment.trim(),
-    });
-    return aiResult?.data ?? null;
-  }
-
-  const tpl = typeof studioRaw === 'string'
-    ? studioRaw
-    : studioRaw?.finalScores || (gameType === 'quiz' ? DEFAULT_PROMPTS_QUIZ.finalScores : DEFAULT_PROMPTS.finalScores);
-  const built = tpl
-    .replace(/\{seed\}/g, seed)
-    .replace(/\{ranking\}/g, ranking)
-    .replace(/\{ecart\}/g, String(ecart))
-    .replace(/\{playerIds\}/g, playerIds);
-  return await callClaude(built);
 }
 
 // Test admin du Studio IA : fausses données étiquetées comme telles,

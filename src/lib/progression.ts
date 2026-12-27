@@ -108,7 +108,6 @@ export const LEGACY_BADGES = [
   { id: 'score_800', icon: '🎯', name: 'Expert des Points', desc: 'Ancien succès : 800 points dans une partie.' },
   { id: 'score_950', icon: '👑', name: 'Maître Pur', desc: 'Ancien succès : 950 points dans une partie.' },
 ];
-export const LEGACY_BADGE_IDS = new Set(LEGACY_BADGES.map((b) => b.id));
 
 // ── Niveaux : 30 niveaux durcis modérément le 21 décembre 2026
 // (105 × (niveau-1)^1,6). Le plancher ci-dessous conserve tout niveau

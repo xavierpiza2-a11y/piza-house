@@ -144,10 +144,6 @@ export function trashDaysLeft(expiresAt: number, now = Date.now()): number {
   return Math.max(0, Math.ceil((expiresAt - now) / (24 * 60 * 60 * 1000)));
 }
 
-export function isTrashExpired(expiresAt: number, now = Date.now()): boolean {
-  return expiresAt <= now;
-}
-
 // ── Aperçu, contrôle qualité, comptes et historique ──
 
 export interface AdminTrackMetadata {

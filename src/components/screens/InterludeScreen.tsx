@@ -1,5 +1,5 @@
 import React from 'react';
-import { Player, Room, isBingoType, isNumberGameType } from '../../types';
+import { Room, isBingoType, isNumberGameType } from '../../types';
 import { GAMES, MEDALS } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';

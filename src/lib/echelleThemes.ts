@@ -281,11 +281,6 @@ export function echelleThemesForEvent(
   );
 }
 
-/** Retrouve un thème par son identifiant, ou `null` s'il n'existe pas. */
-export function getEchelleThemeById(id: string): EchelleTheme | null {
-  return ECHELLE_THEMES.find((theme) => theme.id === id) ?? null;
-}
-
 /**
  * Tire `count` thèmes sans doublon (mélange de Fisher-Yates), en
  * excluant les identifiants déjà joués. Si le vivier restant est plus
@@ -310,9 +305,3 @@ export function pickEchelleThemes(
   return pool.slice(0, wanted);
 }
 
-/** Tire un seul thème, ou `null` si le vivier est épuisé. */
-export function pickEchelleTheme(
-  options: EchellePickOptions = {},
-): EchelleTheme | null {
-  return pickEchelleThemes(1, options)[0] ?? null;
-}

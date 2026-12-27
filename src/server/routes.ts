@@ -89,7 +89,6 @@ import {
   categoryMoveImbalanceWarning,
   isCategoryVisible,
   categorySlug,
-  isNoelCategory,
   isSeasonalCategory,
   mixNumberForTitle,
   mixTitle,
@@ -134,7 +133,6 @@ import {
   advanceBingoDraw,
   advanceOriginalAuto,
   ANSWER_GRACE_SEC,
-  answerTime,
   applyBingoReveal,
   resumeOriginalStage,
   awardBingoChallenge,
@@ -234,12 +232,6 @@ const AVATAR_PRICES: Record<string, number> = {
   avatar_anniversaire_pizza: 600, avatar_anniversaire_hibou: 750, avatar_anniversaire_licorne: 900,
 };
 
-function cleanCount(value: unknown, max = 10_000_000): number {
-  const n = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return Math.min(max, Math.floor(n));
-}
-
 function cleanBadges(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const out: string[] = [];
@@ -269,19 +261,19 @@ const STAT_GAME_TYPES = ['blindtest','bingo_classique','bingo_express','bingo_de
 function cleanStatMap(value: unknown): Record<string, number> {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const out: Record<string, number> = {};
-  for (const key of STAT_GAME_TYPES) if (cleanCount(raw[key])) out[key] = cleanCount(raw[key]);
+  for (const key of STAT_GAME_TYPES) if (cleanProgressCount(raw[key])) out[key] = cleanProgressCount(raw[key]);
   return out;
 }
 function cleanStats(value: unknown): NonNullable<UserProfile['stats']> {
   const s = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const out: NonNullable<UserProfile['stats']> = {
-    games: cleanCount(s.games), correct: cleanCount(s.correct),
-    answered: cleanCount(s.answered), best: cleanCount(s.best),
+    games: cleanProgressCount(s.games), correct: cleanProgressCount(s.correct),
+    answered: cleanProgressCount(s.answered), best: cleanProgressCount(s.best),
     gamesByType: cleanStatMap(s.gamesByType),
     winsByType: cleanStatMap(s.winsByType),
     cartonByType: cleanStatMap(s.cartonByType),
   };
-  for (const key of STAT_COUNT_KEYS) (out as any)[key] = cleanCount(s[key]);
+  for (const key of STAT_COUNT_KEYS) (out as any)[key] = cleanProgressCount(s[key]);
   return out;
 }
 
@@ -417,8 +409,8 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
         : '#F5C518',
     avatar,
     isAdmin: !!ADMIN_EMAIL && (user.email || '').toLowerCase() === ADMIN_EMAIL,
-    xp: cleanCount(user.xp),
-    stars: cleanCount(user.stars),
+    xp: cleanProgressCount(user.xp),
+    stars: cleanProgressCount(user.stars),
     unlockedAvatars,
     badges: cleanBadges(user.badges),
     stats: cleanStats(user.stats),
@@ -568,7 +560,6 @@ function shopCollectionsPayload(state: Awaited<ReturnType<typeof getAdminState>>
     ]),
   );
 }
-async function isNoelShopVisible(): Promise<boolean> { return isShopCollectionVisible('noel'); }
 async function areSeasonalCategoriesOpen(category: PlaylistCategory): Promise<boolean> {
   const slug = categorySlug(category);
   if (!isSeasonalCategory(category)) return true;
@@ -1281,8 +1272,8 @@ apiRouter.put('/users/:uid', requireAuth, async (req: AuthedRequest, res: Respon
       )).slice(0, 3);
     }
     if (req.auth?.isAdmin) {
-      if (body.xp !== undefined) merged.xp = cleanCount(body.xp);
-      if (body.stars !== undefined) merged.stars = cleanCount(body.stars);
+      if (body.xp !== undefined) merged.xp = cleanProgressCount(body.xp);
+      if (body.stars !== undefined) merged.stars = cleanProgressCount(body.stars);
       if (body.badges !== undefined) merged.badges = cleanBadges(body.badges);
       if (body.unlockedAvatars !== undefined) {
         merged.unlockedAvatars = cleanUnlockedAvatars(body.unlockedAvatars);
@@ -3845,16 +3836,6 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
     res.status(500).json({ error: 'État TV impossible pour le moment.' });
   }
 });
-
-async function resolveTvRequest(req: Request) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
-  if (!token) return null;
-  return mutateTv((state) => {
-    const touched = touchTvSession(state, token);
-    return { state: touched.state, result: resolveTvState(touched.state, token) };
-  });
-}
 
 apiRouter.post('/tv/host-status', async (req: Request, res: Response) => {
   try {

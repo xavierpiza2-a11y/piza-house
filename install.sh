@@ -79,7 +79,6 @@ PORT=5640
 NODE_ENV=production
 DATA_DIR=/app/data
 ADMIN_EMAIL=$ADMIN_EMAIL_VALUE
-VITE_ADMIN_EMAIL=$ADMIN_EMAIL_VALUE
 EOF
   if [ -z "$ADMIN_EMAIL_VALUE" ]; then
     echo -e "${YELLOW}ADMIN_EMAIL laissé vide : renseignez-le dans .env avant la première connexion administrateur.${NC}"

@@ -759,6 +759,3 @@ export function previewPrompt(
   }, () => 0).prompt;
 }
 
-export function studioGameFor(gameType: GameType): StudioGameType | null {
-  return isStudioGameType(gameType) ? gameType : null;
-}

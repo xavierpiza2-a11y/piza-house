@@ -13,13 +13,12 @@ import {
 } from '../lib/api';
 
 interface AdminPlayerModalProps {
-  isOpen: boolean;
   onClose: () => void;
   player: UserProfile | null;
   onSave: (updated: UserProfile) => Promise<void>;
 }
 
-export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onClose, player, onSave }) => {
+export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ onClose, player, onSave }) => {
   const [editData, setEditData] = useState<UserProfile>(() => player ? { ...player } : {
     uid: '',
     name: '',
@@ -62,15 +61,15 @@ export const AdminPlayerModal: React.FC<AdminPlayerModalProps> = ({ isOpen, onCl
   }, [player]);
 
   useEffect(() => {
-    if (!isOpen || !player) return;
+    if (!player) return;
     let cancelled = false;
     getAdminJournal(player.uid).then((entries) => {
       if (!cancelled) setJournal(entries);
     });
     return () => { cancelled = true; };
-  }, [isOpen, player]);
+  }, [player]);
 
-  if (!isOpen || !player) return null;
+  if (!player) return null;
 
   const lvl = levelFor(editData.xp, player.progression?.levelFloor);
 

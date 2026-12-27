@@ -7,13 +7,6 @@ export const ARCADE_TYPES: GameType[] = ['catch', 'frenzy', 'memory', 'reflex'];
 export const isArcadeType = (t?: string): boolean => !!t && (ARCADE_TYPES as string[]).includes(t);
 
 export const ARCADE_ROUNDS: Record<string, number> = { catch: 1, frenzy: 1, memory: 5, reflex: 5 };
-export const ARCADE_DURATION_MS: Record<string, number> = {
-  catch: 30000,
-  frenzy: 30000,
-  memory: 45000,
-  reflex: 9000,
-};
-
 // RNG déterministe (mulberry32)
 export function rng(seed: number): () => number {
   let a = seed >>> 0;

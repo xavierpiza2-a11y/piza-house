@@ -6,7 +6,7 @@ import { GAMES, levelFor } from '../../lib/constants';
 import { dbGet } from '../../lib/api';
 import { gameBlindtestImg } from '../../assets/images';
 import { BingoTileArt } from '../BingoTileArt';
-import { GAME_IMAGES, gameImageForEvent, isNoelThemeActive, logoBannerImageForEvent } from '../../lib/assets3d';
+import { GAME_IMAGES, gameImageForEvent, logoBannerImageForEvent } from '../../lib/assets3d';
 import { Icon3D } from '../Icon3D';
 import { TvConnectPanel } from '../TvConnectPanel';
 import type { AppEvent } from '../../lib/events';

@@ -342,16 +342,6 @@ export async function saveAppConfig(newConfig: { config?: Partial<AppConfig>; pr
   return merged;
 }
 
-// Stats
-export async function incrementStats(games = 0, answers = 0): Promise<void> {
-  await mutateJson(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() }, (stats) => {
-    stats.totalGames += games;
-    stats.totalAnswers += answers;
-    stats.updatedAt = Date.now();
-    return true;
-  });
-}
-
 export { DATA_DIR };
 
 
@@ -394,11 +384,6 @@ export async function getPlaylistCategoryState(): Promise<PlaylistCategoryState>
     if (changed) await writeJsonUnlocked(CATEGORIES_FILE, state);
     return state;
   });
-}
-
-export async function savePlaylistCategoryState(state: PlaylistCategoryState): Promise<PlaylistCategoryState> {
-  await atomicWriteJson(CATEGORIES_FILE, state);
-  return state;
 }
 
 export async function mutatePlaylistCategoryState<R>(fn: (state: PlaylistCategoryState) => R | null): Promise<R | null> {

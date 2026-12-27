@@ -20,7 +20,6 @@ export const SOUNDBOARD_SOUNDS = [
   'phrase-applaudit', 'phrase-derniere-manche', 'phrase-a-vous',
   'phrase-qui-va-gagner',
 ] as const;
-export type SoundboardSound = typeof SOUNDBOARD_SOUNDS[number];
 
 const SOUND_VERSION = 3;
 const ONCE_KEY = 'piza_sfx_once_v3';

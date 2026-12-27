@@ -1,4 +1,4 @@
-import { AppConfig, PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
+import { PlaylistCategory, PlaylistGameType, Room, SavedGame, UserProfile } from '../types';
 import type { CosmeticKind, JokerId, JokerInventory, JokerState } from './shop';
 import type { AdminPlaylistSummary } from './admin';
 import type { AppEvent, EventStatus, ShopCollectionState } from './events';
@@ -10,8 +10,6 @@ export type { AdminPlaylistSummary } from './admin';
 
 export const USERS_REF = 'users';
 export const CONFIG_REF = 'app/config';
-export const STATS_REF = 'app/stats';
-export const SAVED_REF = 'app/saved';
 
 const API_BASE = '/api';
 
@@ -776,22 +774,6 @@ export async function sendArcadeEvent(
 }
 
 // ── Dossiers de playlists (un par jeu musical) ──
-export async function listSavedGames(folder: PlaylistGameType): Promise<SavedGame[]> {
-  const res = await apiFetch(`${API_BASE}/saved?gameType=${encodeURIComponent(folder)}`);
-  if (!res.ok) return [];
-  const arr = await res.json();
-  return Array.isArray(arr) ? arr.filter((g) => g && g.gameType === folder) : [];
-}
-
-export async function renamePack(id: string, title: string): Promise<boolean> {
-  const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
-  return res.ok;
-}
-
 export async function duplicatePack(id: string): Promise<boolean> {
   const res = await apiFetch(`${API_BASE}/saved/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
   return res.ok;
@@ -1502,7 +1484,6 @@ export async function setShopCollectionVisible(
 }
 
 
-export async function setNoelShopVisible(visible:boolean){return setShopCollectionVisible('noel',visible);}
 
 export interface ActiveEventPayload {
   serverTime: number;

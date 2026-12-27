@@ -47,17 +47,14 @@ import {
   Player,
   Question,
   Room,
-  SavedGame,
   SessionData,
   UserProfile, isNumberGameType } from './types';
 import {
-  BADGES,
   DESIGN_AVATARS,
   genCode,
   GAMES,
   levelFor,
   randAvatar,
-  randomColor,
   ts,
 } from './lib/constants';
 import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from './lib/audio';
@@ -65,7 +62,6 @@ import { BottomNav, TabType } from './components/BottomNav';
 import { Confetti } from './components/Confetti';
 import { Soundboard } from './components/Soundboard';
 import { UserProfileModal } from './components/UserProfileModal';
-import { DeezerModal } from './components/DeezerModal';
 import { AdminPlayerModal } from './components/AdminPlayerModal';
 import { HostAudioPlayer } from './components/HostAudioPlayer';
 import { OriginalNumberVoice } from './components/OriginalNumberVoice';
@@ -91,8 +87,7 @@ import { EchelleGameScreen } from './components/screens/EchelleGameScreen';
 import { BingoGameScreen } from './components/screens/BingoGameScreen';
 import { isArcadeType } from './lib/arcade';
 import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
-import { isBingoType, isPlaylistGameType, normalizeGameType } from './types';
-import { DeezerTrack } from './lib/deezer';
+import { isBingoType } from './types';
 import {
   normalizeReconnectSession,
   reconnectDecision,
@@ -137,11 +132,6 @@ export const App: React.FC = () => {
   const tvMode = tvParam !== null;
   const legacyTvRoomCode = tvParam && tvParam !== '1' && tvParam.length >= 5 ? tvParam.toUpperCase() : null;
 
-  // Setup state
-  const [setupQuestions, setSetupQuestions] = useState<Question[]>([
-    { id: ts() + Math.random(), url: '', title: '', choices: ['', '', '', ''], answer: 0 },
-  ]);
-
   // Session
   const [session, setSession] = useState<SessionData | null>(null);
 
@@ -165,8 +155,6 @@ export const App: React.FC = () => {
     url.searchParams.delete('resetPasswordToken');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
   }, [authVerifyToken, authResetToken]);
-  const [deezerModalOpen, setDeezerModalOpen] = useState(false);
-  const [deezerQIndex, setDeezerQIndex] = useState(0);
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
   const [progressionToast, setProgressionToast] = useState<null | { earned: number; earnedStars: number; newBadges: string[]; rewards: string[]; level: number; levelName: string; previousLevel: number }>(null);
@@ -577,9 +565,6 @@ export const App: React.FC = () => {
   // Créer une salle : parcours de préparation actuel.
   const handleCreateRoom = () => {
     setSaveId(null);
-    setSetupQuestions([
-      { id: ts() + Math.random(), url: '', title: '', choices: ['', '', '', ''], answer: 0 },
-    ]);
     setScreen('setup');
   };
 
@@ -1078,16 +1063,6 @@ export const App: React.FC = () => {
   const handleBuyJoker = (jokerId: string) =>
     shopAction(() => buyJoker(currentUser!.uid, jokerId as any), true);
 
-  // Deezer select
-  const handleDeezerTrackSelected = (tk: DeezerTrack) => {
-    const next = [...setupQuestions];
-    next[deezerQIndex] = {
-      ...next[deezerQIndex],
-      url: `https://www.deezer.com/track/${tk.id}`,
-    };
-    setSetupQuestions(next);
-  };
-
   // Admin save player
   const handleAdminSavePlayer = async (updated: UserProfile) => {
     const previousName = editingPlayer?.uid === updated.uid ? editingPlayer.name : '';
@@ -1492,18 +1467,9 @@ export const App: React.FC = () => {
         onOpenContact={() => { setLegalModal(null); setContactModalOpen(true); }}
       />
 
-      {/* Deezer Search Modal */}
-      <DeezerModal
-        isOpen={deezerModalOpen}
-        initialQuery={setupQuestions[deezerQIndex]?.choices[setupQuestions[deezerQIndex]?.answer] || ''}
-        onClose={() => setDeezerModalOpen(false)}
-        onSelectTrack={handleDeezerTrackSelected}
-      />
-
       {/* Admin Edit Player Modal */}
       {adminPlayerModalOpen && editingPlayer && (
         <AdminPlayerModal
-          isOpen={adminPlayerModalOpen}
           onClose={() => {
             setAdminPlayerModalOpen(false);
             setEditingPlayer(null);

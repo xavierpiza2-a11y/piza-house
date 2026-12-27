@@ -24,10 +24,6 @@ dist/
 Thumbs.db
 .idea/
 .vscode/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
 .aistudio/
 

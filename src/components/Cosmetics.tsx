@@ -258,10 +258,6 @@ export function inventoryCount(inventory: any, jokerId: string): number {
   return typeof v === 'number' && v > 0 ? Math.floor(v) : 0;
 }
 
-export function totalJokers(inventory: any): number {
-  return JOKER_ORDER.reduce((sum, id) => sum + inventoryCount(inventory, id), 0);
-}
-
 /** Titre équipé sous le pseudo (salon, TV, scores, classement, profil…). */
 export const PlayerTitle: React.FC<{
   player?: any;

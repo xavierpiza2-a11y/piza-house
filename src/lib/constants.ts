@@ -13,12 +13,10 @@ import {
   avatarXavRobotImg,
 } from '../assets/images';
 import { NEW_AVATAR_IMAGES } from './assets3d';
-import { BADGE_DEFINITIONS, LEGACY_BADGES, LEVEL_TITLES_30, levelForXp30 } from './progression';
+import { BADGE_DEFINITIONS, levelForXp30 } from './progression';
 
-export const ANSWER_TIME = 15;
 export const CIRC = 2 * Math.PI * 22;
 
-export const EMOJIS = ['🎵','🎸','🎹','🎺','🥁','🎤','🎧','🌟','🔥','💫','👑','🚀','😎','🎯','🍕','🎲','🎮'];
 export const COLORS = ['#F5C518','#2ABFBF','#ec4899','#8b5cf6','#10b981','#3b82f6','#ef4444','#06b6d4','#a855f7','#f59e0b'];
 export const MEDALS = ['🥇','🥈','🥉'];
 export const FUNNY_EMOJIS = ['🤣','😭','🎯','🔥','💀','🤯','👻','🎸','🎺','🦜','🐸','🤦','😤','🥴'];
@@ -39,8 +37,6 @@ export const GAMES: Record<GameType, GameDefinition> = {
   memory: { id: 'memory', name: 'Mémoire du Chef', emoji: '🧠', hostPlays: true, timer: 45, tag: '🧠 ARCADE' },
   reflex: { id: 'reflex', name: 'Réflexe Éclair', emoji: '⚡', hostPlays: true, timer: 9, tag: '⚡ ARCADE' },
 };
-
-export const LEVEL_TITLES = LEVEL_TITLES_30;
 
 export function levelFor(xp: number, levelFloor = 1): LevelInfo {
   return levelForXp30(xp, levelFloor);
@@ -363,7 +359,6 @@ export const DESIGN_AVATARS: Record<string, DesignAvatar> = {
 export const BADGES: Badge[] = BADGE_DEFINITIONS.map((b) => ({
   id: b.id, icon: b.icon, name: b.name, desc: b.desc,
 }));
-export { LEGACY_BADGES };
 
 export function getAnswerTime(gameType?: GameType): number {
   if (gameType && GAMES[gameType]?.timer) {
@@ -371,18 +366,6 @@ export function getAnswerTime(gameType?: GameType): number {
   }
   return 15;
 }
-
-export function getPlayerStreak(room: Room, playerId: string, uptoRound: number): number {
-  let streak = 0;
-  for (let i = 0; i < uptoRound; i++) {
-    const q = room.questions[i];
-    const ans = room.answers?.[i]?.[playerId];
-    if (ans && q && ans.choice === q.answer) streak++;
-    else streak = 0;
-  }
-  return streak;
-}
-
 
 export function ts(): number {
   return Date.now();
@@ -406,13 +389,3 @@ export function randomColor(): string {
   return COLORS[Math.floor(Math.random() * COLORS.length)];
 }
 
-export function esc(s: string): string {
-  return (s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;');
-}
-
-export function fmtDate(t: number): string {
-  return new Date(t).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
-}

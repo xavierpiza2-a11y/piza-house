@@ -306,17 +306,9 @@ export const GAME_IMAGES_NOEL: Record<string, string> = {
 export const GAME_IMAGES_SAINT_VALENTIN: Record<string,string> = { blindtest:gameBlindtestValentin, bingo_classique:gameClassiqueValentin, bingo_express:gameExpressValentin, bingo_defi:gameDefiValentin, bingo_original:gameOriginalValentin, loto_traditionnel:gameLotoValentin, echelle_piza:gameEchelleValentin };
 export function eventThemeActive(event?: AppEvent|null): string|null { return event && event.toggles.theme ? event.theme : null; }
 export const GAME_IMAGES_PAQUES: Record<string,string> = { blindtest:gameBlindtestPaques, bingo_classique:gameClassiquePaques, bingo_express:gameExpressPaques, bingo_defi:gameDefiPaques, bingo_original:gameOriginalPaques, loto_traditionnel:gameLotoPaques, echelle_piza:gameEchellePaques };
-export function isSaintValentinThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='saint-valentin'; }
-export function isPaquesThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='paques'; }
 export const GAME_IMAGES_HALLOWEEN: Record<string,string> = { blindtest:gameBlindtestHalloween, bingo_classique:gameClassiqueHalloween, bingo_express:gameExpressHalloween, bingo_defi:gameDefiHalloween, bingo_original:gameOriginalHalloween, loto_traditionnel:gameLotoHalloween, echelle_piza:gameEchelleHalloween };
-export function isHalloweenThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='halloween'; }
 export const GAME_IMAGES_ETE: Record<string,string> = { blindtest:gameBlindtestEte, bingo_classique:gameClassiqueEte, bingo_express:gameExpressEte, bingo_defi:gameDefiEte, bingo_original:gameOriginalEte, loto_traditionnel:gameLotoEte, echelle_piza:gameEchelleEte };
-export function isEteThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='ete'; }
 export const GAME_IMAGES_ANNIVERSAIRE: Record<string,string> = { blindtest:gameBlindtestAnniversaire, bingo_classique:gameClassiqueAnniversaire, bingo_express:gameExpressAnniversaire, bingo_defi:gameDefiAnniversaire, bingo_original:gameOriginalAnniversaire, loto_traditionnel:gameLotoAnniversaire, echelle_piza:gameEchelleAnniversaire };
-export function isAnniversaireThemeActive(event?: AppEvent|null): boolean { return eventThemeActive(event)==='anniversaire'; }
-export function isNoelThemeActive(event?: AppEvent | null): boolean {
-  return !!event && event.theme === 'noel' && event.toggles.theme;
-}
 
 export function logoImageForEvent(event?: AppEvent | null): string {
   const t=eventThemeActive(event); return t==='noel'?LOGO_IMAGES.noel:t==='saint-valentin'?LOGO_IMAGES['saint-valentin']:t==='paques'?LOGO_IMAGES.paques:t==='halloween'?LOGO_IMAGES.halloween:t==='ete'?LOGO_IMAGES.ete:t==='anniversaire'?LOGO_IMAGES.anniversaire:LOGO_IMAGES.normal;
