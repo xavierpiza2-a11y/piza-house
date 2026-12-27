@@ -329,7 +329,6 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
 
   const autoPaused = isOriginal && !!bingo?.autoPaused;
   const audioPending = audioPendingEarly;
-  const expired = effectiveExpired;
 
   const recentEl = (
 <div className="recent-numbers" role="status" aria-label={currentNumber != null ? `Numéro tiré : ${currentNumber}. Derniers numéros : ${recentNumbers.join(', ')}` : 'Aucun numéro tiré'}>

@@ -10,3 +10,11 @@ backups
 *.log
 npm-debug.log*
 BINGO_DEV.md
+tests
+README.md
+install.sh
+update.sh
+docker-compose.yml
+.env.example
+scripts/*
+!scripts/optimize-images.sh

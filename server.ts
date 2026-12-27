@@ -2,7 +2,6 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
-import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './src/server/db';
 import { apiRouter, ensureProgressionMigrated } from './src/server/routes';
 
@@ -48,6 +47,7 @@ async function startServer() {
 
   if (!isProd) {
     // Vite dev server in middleware mode
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

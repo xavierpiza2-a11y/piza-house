@@ -602,7 +602,7 @@ export function activateJoker(
       const onGrid = new Set(Object.values(cellQuestion));
       const labels = new Set(grid.filter((c) => c.id !== cell.id).map((c) => c.label));
       const candidates = room.questions
-        .map((q, i) => i)
+        .map((_q, i) => i)
         .filter((i) => i > revealedUpTo(room) && !(room.phase === 'music' && i === room.currentQ)
           && !onGrid.has(i) && !labels.has(cellLabel(room.questions[i]).label));
       if (!candidates.length) return { error: 'Aucun titre disponible dans le réservoir pour un échange.', status: 409 };

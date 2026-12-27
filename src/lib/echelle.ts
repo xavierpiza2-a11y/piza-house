@@ -92,7 +92,7 @@ export function initEchelleRoom(room:Room, eventTheme?:string|null){
   room.echelleRounds=rounds;
   // Aucun titre de thème dans les questions publiques : le capitaine le
   // reçoit seul, puis le lit à voix haute avant la distribution.
-  room.questions=themes.map((t,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));
+  room.questions=themes.map((_t,i)=>({id:`echelle-${i}`,url:'',title:'Échelle Piza',choices:['🪜','⭐'],answer:0}));
   room.echelleInternal={intensities:{},themeIds:themes.map(t=>t.id),captainOrder:players};
   startEchelleRound(room,0,themes);
 }

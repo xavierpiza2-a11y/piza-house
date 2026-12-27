@@ -2,8 +2,6 @@
 // et construction des prompts. Module pur (aucun accès réseau/stockage) pour
 // être testable et partagé entre l'admin, le setup et la génération.
 
-import { GameType } from '../types';
-
 export type StudioGameType =
   | 'blindtest'
   | 'bingo_classique'

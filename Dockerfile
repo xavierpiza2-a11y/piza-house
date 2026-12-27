@@ -1,40 +1,48 @@
-FROM oven/bun:1-alpine
+# Étape build : dépendances complètes, optimisation des images, bundle front.
+FROM oven/bun:1-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS build
 
-# Set working directory
 WORKDIR /app
 
-# Install build essentials for health check and timezone support
-RUN apk add --no-cache curl tzdata libwebp-tools
+RUN apk add --no-cache libwebp-tools
 
-# Set environment variables (Port 5640)
-ENV NODE_ENV=production
-ENV PORT=5640
-ENV DATA_DIR=/app/data
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
-# Copy package descriptors
-COPY package*.json ./
-
-# Install dependencies with Bun
-RUN bun install
-
-# Copy application source files
 COPY . .
 
 # Images WebP redimensionnées (bundle ~21 Mo -> ~2 Mo), puis build
 RUN sh scripts/optimize-images.sh && bun run build
 
-# Create data directories and ensure permissions
+# Étape runtime : dépendances de production seules, dist et code serveur.
+# vite n'est importé qu'en développement (import dynamique dans server.ts),
+# il n'a donc pas sa place dans l'image finale.
+FROM oven/bun:1-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+
+WORKDIR /app
+
+# curl pour le healthcheck, tzdata pour les fuseaux horaires
+RUN apk add --no-cache curl tzdata
+
+ENV NODE_ENV=production
+ENV PORT=5640
+ENV DATA_DIR=/app/data
+
+COPY package.json bun.lock ./
+RUN bun install --production --frozen-lockfile
+
+COPY --from=build /app/dist ./dist
+COPY server.ts ./
+COPY src/server ./src/server
+COPY src/lib ./src/lib
+COPY src/types.ts ./src/types.ts
+
 RUN mkdir -p /app/data
 
-# Expose custom port 5640
 EXPOSE 5640
 
-# Volume for data persistence across container updates
 VOLUME ["/app/data"]
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -f http://localhost:5640/api/health || exit 1
 
-# Start production server directly with Bun (fast & native TypeScript)
 CMD ["bun", "server.ts"]

@@ -4002,7 +4002,6 @@ apiRouter.get('/saved', requireAdmin, async (req: AuthedRequest, res: Response) 
         error: 'Dossier de playlists invalide. Précise le jeu : blindtest, bingo_classique, bingo_express ou bingo_defi.',
       });
     }
-    const saved = await getAllSavedGames();
     await ensurePlaylistCategoriesMigrated();
     const list = packsForFolder(Object.values(await getAllSavedGames()), folder, req.auth!.uid, true);
     res.json(list);

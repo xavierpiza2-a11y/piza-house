@@ -1,4 +1,4 @@
-import { Badge, DesignAvatar, GameDefinition, GameType, LevelInfo, Room } from '../types';
+import { Badge, DesignAvatar, GameDefinition, GameType, LevelInfo } from '../types';
 import {
   avatarCatDjImg,
   avatarCatRockstarImg,
