@@ -57,6 +57,68 @@ const TvAvatar: React.FC<{ player: Player; className?: string }> = ({ player, cl
   </span>
 );
 
+/**
+ * Compteur TV isolé : son tick ne re-rend que l'en-tête et la barre,
+ * jamais la scène ni le classement (fluidité navigateur TV).
+ */
+const TvHeaderTimer: React.FC<{
+  room: Room; phase: Room['phase']; currentQ: number; totalRounds: number;
+  maxTime: number; isOriginal: boolean; isEchelle: boolean;
+  roundLabel: string; gameEmoji: string; gameName: string; sub?: string; roomCode: string;
+}> = ({ room, phase, currentQ, totalRounds, maxTime, isOriginal, isEchelle, roundLabel, gameEmoji, gameName, sub, roomCode }) => {
+  const [timeLeft, setTimeLeft] = useState(maxTime);
+  useEffect(() => { setTimeLeft(maxTime); }, [phase, currentQ, maxTime]);
+  useEffect(() => {
+    if (phase !== 'music' || !room.musicStartedAt) return;
+    const frozenAt = room.pausedAt || (isOriginal && room.bingo?.autoPaused ? room.bingo.autoPausedAt : null);
+    if (frozenAt) {
+      setTimeLeft(Math.max(0, maxTime - (frozenAt - room.musicStartedAt) / 1000));
+      return;
+    }
+    const tick = () => setTimeLeft(Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000)));
+    tick();
+    const interval = setInterval(tick, 200);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, room.musicStartedAt, room.audioStartedRound, room.pausedAt, room.bingo?.autoPaused, room.bingo?.autoPausedAt, isOriginal, maxTime]);
+  const syncPending = phase === 'music' && !room.pausedAt && audioSyncPending(room, ts());
+  const timerFrozen = !!room.pausedAt || (isOriginal && !!room.bingo?.autoPaused) || !!(isOriginal && room.bingo?.stageStop);
+  const timerValue = phase !== 'music' || isEchelle ? '—' : syncPending || !room.musicStartedAt ? '🎵' : String(Math.ceil(timeLeft));
+  const timerUrgent = phase === 'music' && !timerFrozen && !syncPending && timeLeft <= 5.05 && timeLeft > 0;
+  const barPct = phase === 'music' && !isEchelle
+    ? Math.max(0, Math.min(100, (timeLeft / Math.max(1, maxTime)) * 100))
+    : totalRounds > 0
+      ? Math.max(0, Math.min(100, ((Math.min(currentQ + (phase === 'scores' ? 1 : 0), totalRounds)) / totalRounds) * 100))
+      : 0;
+  return (
+    <>
+      <header className="tvs-header">
+        <div className="tvs-header-game">
+          <span className="tvs-header-emoji" aria-hidden="true">{gameEmoji}</span>
+          <span className="tvs-header-titles">
+            <span className="tvs-header-name">{gameName}</span>
+            {sub && <span className="tvs-header-sub">{sub}</span>}
+          </span>
+        </div>
+        <div className="tvs-header-code" aria-label={`Code de la salle : ${roomCode}`}>
+          <span className="tvs-header-code-label">Code</span>
+          <span className="tvs-header-code-value">{roomCode}</span>
+        </div>
+        <div className="tvs-header-round">
+          <span className="tvs-header-round-label">{roundLabel}</span>
+          <span className={`tvs-timer${timerUrgent ? ' is-urgent' : ''}${timerFrozen && phase === 'music' ? ' is-frozen' : ''}`} role="timer" aria-label={phase === 'music' ? `Temps restant : ${timerValue}` : roundLabel}>
+            {timerFrozen && phase === 'music' ? '⏸️ ' : ''}{timerValue}
+            {phase === 'music' && !syncPending && room.musicStartedAt ? <span className="tvs-timer-unit">s</span> : null}
+          </span>
+        </div>
+      </header>
+      <div className="tvs-progress" aria-hidden="true">
+        <div className={`tvs-progress-fill${timerUrgent ? ' is-urgent' : ''}`} style={{ width: `${barPct}%` }} />
+      </div>
+    </>
+  );
+};
+
 export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pairingContent, listenContent, activeEvent }) => {
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
@@ -77,28 +139,6 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   const statusQ = room.questions?.[statusRound];
   const totalRounds = room.questions?.length || 0;
   const maxTime = isOriginal ? originalDrawIntervalSec(room) : getAnswerTime(room.gameType);
-  const [timeLeft, setTimeLeft] = useState(maxTime);
-
-  useEffect(() => {
-    setTimeLeft(maxTime);
-  }, [phase, room.currentQ, maxTime]);
-
-  useEffect(() => {
-    if (phase !== 'music' || !room.musicStartedAt) return;
-    const frozenAt =
-      room.pausedAt ||
-      (isOriginal && room.bingo?.autoPaused ? room.bingo.autoPausedAt : null);
-    if (frozenAt) {
-      setTimeLeft(Math.max(0, maxTime - (frozenAt - room.musicStartedAt) / 1000));
-      return;
-    }
-    const tick = () =>
-      setTimeLeft(Math.min(maxTime, Math.max(0, maxTime - (ts() - effectiveMusicStartedAt(room, ts())) / 1000)));
-    tick();
-    const interval = setInterval(tick, 200);
-    return () => clearInterval(interval);
-  }, [room, phase, room.musicStartedAt, room.audioStartedRound, room.pausedAt, room.bingo?.autoPaused, room.bingo?.autoPausedAt, isOriginal, maxTime]);
-
   const answers = room.answers?.[statusRound] || {};
   const bingoAttempts = room.bingo?.attempts?.[String(statusRound)] || {};
   const drawn = room.bingo?.drawnNumbers || [];
@@ -138,14 +178,21 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
       if (!attempt) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas joué' };
       if (!showResult) return { played: true, result: null, gain: 0, label: '✅ a tenté' };
       const correct = attempt.correct === true;
+      const cell = attempt.cellId ? (room.bingo?.grids?.[p.id] || []).find((c) => c.id === attempt.cellId) : undefined;
+      const cellLabel = cell ? `${cell.label}${cell.sublabel ? ` — ${cell.sublabel}` : ''}` : '';
       return {
         played: true,
         result: correct ? 'correct' : 'wrong',
         gain: correct ? attempt.points || 0 : 0,
-        label: correct ? '✅ case juste' : attempt.cellId === null ? '🙅 pas sur sa grille' : '❌ case fausse',
+        label: attempt.cellId === null ? '🙅 Pas sur sa grille' : `Case : ${cellLabel || 'case tentée'}${correct ? ' ✅' : ' ❌'}`,
       };
     }
     if(isEchelle){
+      if(room.echelle?.stage==='reveal'){
+        if(p.id===room.echelle.captainId)return{played:true,result:room.echelle.perfect?'correct':null,gain:room.echelle.captainRoundPoints??room.echelle.roundPoints??0,label:'🧭 Capitaine'};
+        const r=room.echelle.responses?.[p.id];
+        return{played:true,result:r?.intensity===r?.guessedIntensity?'correct':'wrong',gain:r?.playerPoints||0,label:`Vrai n° ${r?.intensity ?? '—'} · deviné ${r?.guessedIntensity ?? '—'}`};
+      }
       if(p.id===room.echelle?.captainId)return{played:true,result:null,gain:0,label:'🧭 capitaine'};
       return{played:true,result:null,gain:0,label:room.echelle?.stage==='ranking'?'🎙️ répond à voix haute':'⏳ écoute le thème'};
     }
@@ -153,27 +200,17 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     if (!answer) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas répondu' };
     if (!showResult) return { played: true, result: null, gain: 0, label: '✅ a répondu' };
     const correct = !!statusQ && answer.choice === statusQ.answer;
+    const choiceText = statusQ?.choices?.[answer.choice];
     return {
       played: true,
       result: correct ? 'correct' : 'wrong',
       gain: correct ? answer.points || 0 : 0,
-      label: correct ? '✅ bonne réponse' : '❌ raté',
+      label: choiceText ? `Réponse ${CHOICE_LETTERS[answer.choice] || answer.choice + 1} — ${choiceText}${correct ? ' ✅' : ' ❌'}` : correct ? '✅ bonne réponse' : '❌ raté',
     };
   };
 
   const playedCount = players.filter((p) => playerStatus(p).played).length;
   const syncPending = phase === 'music' && !room.pausedAt && audioSyncPending(room, ts());
-  const timerFrozen = !!room.pausedAt || (isOriginal && !!room.bingo?.autoPaused) || !!stageStop;
-  const timerValue =
-    phase !== 'music' || isEchelle ? '—' : syncPending || !room.musicStartedAt ? '🎵' : String(Math.ceil(timeLeft));
-  const timerUrgent = phase === 'music' && !timerFrozen && !syncPending && timeLeft <= 5.05 && timeLeft > 0;
-  const barPct =
-    phase === 'music' && !isEchelle
-      ? Math.max(0, Math.min(100, (timeLeft / Math.max(1, maxTime)) * 100))
-      : totalRounds > 0
-        ? Math.max(0, Math.min(100, ((Math.min(room.currentQ + (phase === 'scores' ? 1 : 0), totalRounds)) / totalRounds) * 100))
-        : 0;
-
   const roundLabel = isOriginal
     ? phase === 'lobby'
       ? 'Salon'
@@ -257,36 +294,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
   return (
     <div className={`tvs-root${isLoto ? ' tv-loto' : ''}`} data-bg-kind={bgKind} style={tvBackgroundStyle}>
       <div className="tvs-stage">
-        {/* ── Haut : jeu / code / manche / compteur ── */}
-        <header className="tvs-header">
-          <div className="tvs-header-game">
-            <span className="tvs-header-emoji" aria-hidden="true">{g.emoji}</span>
-            <span className="tvs-header-titles">
-              <span className="tvs-header-name">{isLoto ? 'LOTO PIZA-HOUSE' : g.name}</span>
-              {(room.title || room.categoryName) && (
-                <span className="tvs-header-sub">{room.title || room.categoryName}</span>
-              )}
-            </span>
-          </div>
-          <div className="tvs-header-code" aria-label={`Code de la salle : ${roomCode}`}>
-            <span className="tvs-header-code-label">Code</span>
-            <span className="tvs-header-code-value">{roomCode}</span>
-          </div>
-          <div className="tvs-header-round">
-            <span className="tvs-header-round-label">{roundLabel}</span>
-            <span
-              className={`tvs-timer${timerUrgent ? ' is-urgent' : ''}${timerFrozen && phase === 'music' ? ' is-frozen' : ''}`}
-              role="timer"
-              aria-label={phase === 'music' ? `Temps restant : ${timerValue}` : roundLabel}
-            >
-              {timerFrozen && phase === 'music' ? '⏸️ ' : ''}{timerValue}
-              {phase === 'music' && !syncPending && room.musicStartedAt ? <span className="tvs-timer-unit">s</span> : null}
-            </span>
-          </div>
-        </header>
-        <div className="tvs-progress" aria-hidden="true">
-          <div className={`tvs-progress-fill${timerUrgent ? ' is-urgent' : ''}`} style={{ width: `${barPct}%` }} />
-        </div>
+        <TvHeaderTimer room={room} phase={phase} currentQ={room.currentQ} totalRounds={totalRounds} maxTime={maxTime} isOriginal={isOriginal} isEchelle={isEchelle} roundLabel={roundLabel} gameEmoji={g.emoji} gameName={isLoto ? 'LOTO PIZA-HOUSE' : g.name} sub={room.title || room.categoryName} roomCode={roomCode} />
 
         <div className="tvs-main">
           {/* ── Centre : la scène ── */}
@@ -541,12 +549,10 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                         {p.name}
                         {(p.jokersUsed?.length || (p.jokerUsed ? 1 : 0)) ? <span className="tvs-rank-joker" title="Jokers utilisés"> 🃏×{p.jokersUsed?.length || 1}</span> : null}
                       </span>
-                      <PlayerTitle player={p} />
                       {st.label && <span className={`tvs-rank-status${st.played ? ' has-played' : ''}`}>{st.label}</span>}
                     </span>
                     <span className="tvs-rank-score">
                       {room.scores?.[p.id] || 0}
-                      <span className="tvs-rank-unit"> pts</span>
                       {st.gain > 0 && <span className="tvs-rank-gain">+{st.gain}</span>}
                     </span>
                   </div>

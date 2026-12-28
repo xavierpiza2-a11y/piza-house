@@ -5278,3 +5278,124 @@ textarea.inp {
 @media (prefers-reduced-motion:reduce){
   .mascotte-home,.mascotte-transition{display:none}
 }
+
+/* ═══════════════════════════════════════════
+   ÉCRAN TV v3 (29 déc. 2026, demande Xavier)
+   Fond photo comme avant, mais statique : une
+   seule couche, aucune animation d'événement,
+   aucun flou, ombres lourdes coupées.
+   Classement large à droite (noms et réponses
+   complets, 9 joueurs), réponses carrées étroites.
+═══════════════════════════════════════════ */
+.tvs-root { transition: none; }
+.tvs-stage { background: transparent; box-shadow: none; }
+.tvs-stage::before { display: none; }
+.tvs-stage::after {
+  background: linear-gradient(180deg, rgba(8,10,24,.30), rgba(8,10,24,.52));
+}
+.tvs-stage *, .tvs-stage *::before, .tvs-stage *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.tvs-header-emoji, .tvs-music-note { filter: none; }
+.tvs-header, .tvs-footer, .tvs-lobby-title, .tvs-prompt,
+.tvs-reveal-title, .tvs-interlude-comment, .tvs-final-title {
+  text-shadow: 0 2px 6px rgba(0,0,0,.85);
+}
+.tvs-header-code { box-shadow: none; background: rgba(0,0,0,.55); }
+.tvs-progress-fill { transition: none; }
+
+/* Centre + classement large : 36,5 % de la scène pour les joueurs */
+.tvs-main {
+  grid-template-columns: minmax(0, 1fr) calc(var(--u) * 36.5);
+  gap: calc(var(--u) * 1.2);
+}
+.tvs-rail {
+  background: rgba(8,10,26,.80);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: calc(var(--u) * .9) calc(var(--u) * 1);
+}
+.tvs-rail-rows { gap: calc(var(--u) * .38); }
+.tvs-rank { gap: calc(var(--u) * .7); padding: calc(var(--u) * .3) calc(var(--u) * .75); }
+.tvs-rank-name {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: anywhere; line-height: 1.12;
+}
+.tvs-rank-status {
+  white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: anywhere; line-height: 1.16; color: rgba(255,255,255,.82);
+}
+.tvs-rank-score { font-size: calc(var(--u) * 1.65); }
+.tvs-rail--compact .tvs-avatar { width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); }
+.tvs-rail--compact .tvs-rank-name { font-size: calc(var(--u) * 1.45); }
+.tvs-rail--compact .tvs-rank-status { font-size: calc(var(--u) * 1.12); }
+.tvs-rail--dense .tvs-rank-name { font-size: calc(var(--u) * 1.3); white-space: normal; }
+.tvs-rail--dense .tvs-rank-status { font-size: calc(var(--u) * 1.02); }
+.tvs-rail--xdense .tvs-rank-name { white-space: normal; }
+.tvs-rail--xxdense .tvs-rank-name { white-space: normal; }
+
+/* Salon : QR un peu plus petit pour laisser respirer la scène réduite */
+.tvs-lobby { grid-template-columns: calc(var(--u) * 19) minmax(0, 1fr); gap: calc(var(--u) * 1.3); }
+.tvs-lobby-qr .card { box-shadow: none; }
+.tvs-lobby-code { text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+.tvs-lobby-chip-name { overflow-wrap: anywhere; }
+
+/* Manche : visuel musical compact, réponses carrées étroites */
+.tvs-round { gap: calc(var(--u) * .85); }
+.tvs-prompt { font-size: calc(var(--u) * 3); }
+.tvs-reveal-title { font-size: calc(var(--u) * 3.1); }
+.tvs-music-note { font-size: calc(var(--u) * 3.4); }
+.tvs-bars { height: calc(var(--u) * 3); }
+.tvs-bar { box-shadow: none; }
+.tvs-choices {
+  width: min(94%, calc(var(--u) * 37));
+  gap: calc(var(--u) * .85);
+}
+.tvs-choice {
+  min-height: calc(var(--u) * 9.6);
+  padding: calc(var(--u) * .8) calc(var(--u) * 1.05);
+  gap: calc(var(--u) * .75);
+  box-shadow: none;
+}
+.tvs-choice-letter { width: calc(var(--u) * 2.5); height: calc(var(--u) * 2.5); font-size: calc(var(--u) * 1.45); }
+.tvs-choice-text { font-size: calc(var(--u) * 1.8); }
+.tvs-choices--long .tvs-choice-text { font-size: calc(var(--u) * 1.5); }
+.tvs-choice.is-correct { filter: none; box-shadow: inset 0 0 0 calc(var(--u) * .3) #fff; }
+.tvs-choice.is-dim { filter: none; opacity: .55; }
+.tvs-choice-badge { font-size: calc(var(--u) * 2); }
+
+/* Original / Loto : boule un peu plus petite, ombres coupées */
+.tvs-ball {
+  width: calc(var(--u) * 16.5); height: calc(var(--u) * 16.5);
+  box-shadow: none;
+}
+.tvs-ball.is-stop { box-shadow: 0 0 0 calc(var(--u) * .5) rgba(219,39,119,.7); }
+.tvs-ball-number { font-size: calc(var(--u) * 8); }
+.tvs-recent-ball { box-shadow: none; }
+.tvs-stage-step.is-current { box-shadow: none; }
+
+/* Interlude, final, attente : statiques */
+.tvs-waiting { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(9,10,28,.72); }
+.tvs-pod-name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.tvs-podium { width: min(100%, calc(var(--u) * 50)); }
+
+/* Page TV persistante : fond statique, voile simple */
+.persistent-tv-shell { transition: none; }
+.persistent-tv-shell::before {
+  background: linear-gradient(180deg, rgba(8,10,24,.34), rgba(8,10,24,.56));
+}
+/* TV v3 : en-tête et marges resserrés pour que 9 lignes complètes
+   (nom + réponse sur deux lignes) tiennent sans clip en 720p/1080p. */
+.tvs-stage { padding: calc(var(--u) * 1.7) calc(var(--u) * 2.6); gap: calc(var(--u) * .7); }
+.tvs-header-emoji { font-size: calc(var(--u) * 2.8); }
+.tvs-header-name { font-size: calc(var(--u) * 2.2); }
+.tvs-header-sub { font-size: calc(var(--u) * 1.2); }
+.tvs-header-code-value { font-size: calc(var(--u) * 2.5); }
+.tvs-header-round-label { font-size: calc(var(--u) * 1.25); }
+.tvs-timer { font-size: calc(var(--u) * 2.7); }
+.tvs-footer { min-height: calc(var(--u) * 2.1); font-size: calc(var(--u) * 1.2); }
+.tvs-rail-title { font-size: calc(var(--u) * 1.5); margin-bottom: calc(var(--u) * .5); }
+.tvs-rail-rows { gap: calc(var(--u) * .25); }
+.tvs-rail--compact .tvs-rank-name { font-size: calc(var(--u) * 1.38); }
+.tvs-rail--compact .tvs-rank-status { font-size: calc(var(--u) * 1.05); }

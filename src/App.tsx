@@ -1392,17 +1392,17 @@ export const App: React.FC = () => {
   return (
     <>
       {/* Background layer for all menu screens and specific game launched */}
-      <div
+      {!tvMode && <div
         className="app-bg-layer"
         style={{
           backgroundImage: `url(${currentBgImage}), url(${fallbackBgImage})`,
         }}
-      />
+      />}
 
-      <EventThemeLayer event={activeEvent} preview={eventPreview} reducedParticles={isGameLaunched} particlesOff={isLotoMultiLaunched} onExitPreview={() => {
+      {!tvMode && <EventThemeLayer event={activeEvent} preview={eventPreview} reducedParticles={isGameLaunched} particlesOff={isLotoMultiLaunched} onExitPreview={() => {
         lsDel(EVENT_PREVIEW_KEY);
         window.dispatchEvent(new CustomEvent(EVENT_REFRESH_EVENT));
-      }} />
+      }} />}
       <Confetti trigger={confettiTrigger} />
 
       {/* Mascotte vivante : balade sur l'accueil, transitions entrée

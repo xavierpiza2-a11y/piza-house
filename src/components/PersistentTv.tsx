@@ -49,6 +49,16 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   const [pairQrUrl, setPairQrUrl] = useState('');
   const initStartedRef = useRef(false);
   const listenEnabledRef = useRef(false);
+  const roomSignatureRef = useRef<string | null>(null);
+  // Déduplication : le polling et le temps réel renvoient souvent la même
+  // salle ; ne remplacer l'objet que si son contenu a vraiment changé,
+  // sinon tout l'écran TV se re-rend pour rien.
+  const setRoomIfChanged = useCallback((next: Room | null) => {
+    const signature = next ? JSON.stringify(next) : null;
+    if (signature === roomSignatureRef.current) return;
+    roomSignatureRef.current = signature;
+    setRoom(next);
+  }, []);
   useEffect(() => { listenEnabledRef.current = listenEnabled; }, [listenEnabled]);
 
   const storeToken = useCallback((next: string | null) => {
@@ -125,7 +135,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       if (result.status === 'invalid') {
         try { localStorage.setItem(AUTO_DISABLED_KEY, '1'); } catch { /* ignore */ }
         storeToken(null);
-        setRoom(null);
+        setRoomIfChanged(null);
         setRoomCode(null);
         setStatus('Écran TV déconnecté ou expiré. Scanne le nouveau QR code pour le reconnecter.');
         initStartedRef.current = true;
@@ -134,14 +144,14 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       }
       if (result.status === 'ok') {
         setRoomCode(result.roomCode);
-        if (!result.roomCode) setRoom(null);
-        else if (result.room) setRoom(result.room as Room);
+        if (!result.roomCode) setRoomIfChanged(null);
+        else if (result.room) setRoomIfChanged(result.room as Room);
       }
     };
     void poll();
     const interval = window.setInterval(() => void poll(), 1200);
     return () => { cancelled = true; window.clearInterval(interval); };
-  }, [token, legacyRoomCode, beginPairing, storeToken]);
+  }, [token, legacyRoomCode, beginPairing, storeToken, setRoomIfChanged]);
 
   // Temps réel de la salle affichée + soundboard diffusée à tous.
   // La TV joue le même événement que les téléphones, une seule fois
@@ -156,10 +166,10 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       playSoundboardTrigger(trigger);
     };
     const unsub = dbOn(`rooms/${roomCode}`, (data) => {
-      setRoom(data ? (data as Room) : null);
+      setRoomIfChanged(data ? (data as Room) : null);
     }, undefined, onSfx);
     return () => unsub.close();
-  }, [roomCode]);
+  }, [roomCode, setRoomIfChanged]);
 
   useEffect(() => {
     if (!pairing) { setPairQrUrl(''); return; }
