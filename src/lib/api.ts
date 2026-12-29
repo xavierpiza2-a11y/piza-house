@@ -4,6 +4,7 @@ import type { AdminPlaylistSummary } from './admin';
 import type { AppEvent, EventStatus, ShopCollectionState } from './events';
 export type { ShopCollectionState } from './events';
 import { LEGAL_VERSION } from './legal';
+import { applyRoomPatch, type RoomPatchEvent } from './realtimePatch';
 export type { AppEvent, EventStatus } from './events';
 
 export type { AdminPlaylistSummary } from './admin';
@@ -588,22 +589,69 @@ export function dbOn<T = any>(
     const code = clean.split('/')[1];
     let eventSource: EventSource | null = null;
     let isClosed = false;
+    let current: any = null;
+    let currentVersion: number | null = null;
+    let resyncing = false;
+    let errorTimer: number | null = null;
 
-    // Fetch initial state first
-    dbGet<T>(path).then((data) => {
-      if (!isClosed) cb(data);
-    });
+    const acceptSnapshot = (room: any) => {
+      if (isClosed || !room) return;
+      const version = typeof room.realtimeVersion === 'number' ? room.realtimeVersion : null;
+      if (version !== null && currentVersion !== null && version < currentVersion) return;
+      current = room;
+      currentVersion = version;
+      cb(room as T);
+    };
+
+    const resync = async () => {
+      if (isClosed || resyncing) return;
+      resyncing = true;
+      try {
+        const room = await dbGet<any>(path);
+        if (isClosed) return;
+        if (!room) {
+          current = null;
+          currentVersion = null;
+          cb(null);
+          return;
+        }
+        acceptSnapshot(room);
+      } finally {
+        resyncing = false;
+      }
+    };
 
     try {
+      // Pas de GET initial en doublon : le flux envoie d'abord un
+      // instantané complet versionné, puis des correctifs courts.
       eventSource = new EventSource(`${API_BASE}/rooms/${encodeURIComponent(code)}/stream`);
 
       eventSource.addEventListener('room:update', (event: MessageEvent) => {
         if (isClosed) return;
         try {
-          const room = JSON.parse(event.data);
-          cb(room as T);
+          acceptSnapshot(JSON.parse(event.data));
         } catch (e) {
           console.warn('[SSE] Failed to parse room:update:', e);
+          void resync();
+        }
+      });
+
+      eventSource.addEventListener('room:patch', (event: MessageEvent) => {
+        if (isClosed) return;
+        try {
+          const patch = JSON.parse(event.data) as RoomPatchEvent;
+          if (!current || currentVersion === null || patch.baseVersion !== currentVersion) {
+            void resync();
+            return;
+          }
+          const next = applyRoomPatch(current, patch.ops || []);
+          next.realtimeVersion = patch.version;
+          current = next;
+          currentVersion = patch.version;
+          cb(next as T);
+        } catch (e) {
+          console.warn('[SSE] Failed to parse room:patch:', e);
+          void resync();
         }
       });
 
@@ -620,21 +668,34 @@ export function dbOn<T = any>(
         if (isClosed) return;
         let notice: RoomDeletedNotice = { code };
         try { notice = { ...notice, ...JSON.parse(event.data) }; } catch { /* ancien format */ }
+        current = null;
+        currentVersion = null;
         cb(null);
         onDeleted?.(notice);
       });
 
       eventSource.onerror = (err) => {
         console.warn(`[SSE] Connection error for room ${code}:`, err);
+        // EventSource se reconnecte tout seul et le serveur renvoie un
+        // instantané. Si rien ne revient, resynchroniser par GET (qui
+        // détecte aussi une salle supprimée entre-temps).
+        if (errorTimer !== null) window.clearTimeout(errorTimer);
+        errorTimer = window.setTimeout(() => { void resync(); }, current ? 5000 : 1200);
+      };
+      eventSource.onopen = () => {
+        if (errorTimer !== null) window.clearTimeout(errorTimer);
+        errorTimer = null;
       };
     } catch (err) {
       console.warn(`[SSE] Error connecting to room stream:`, err);
+      void resync();
     }
 
     return {
       path,
       close: () => {
         isClosed = true;
+        if (errorTimer !== null) window.clearTimeout(errorTimer);
         if (eventSource) {
           eventSource.close();
           eventSource = null;
@@ -1303,19 +1364,35 @@ export async function autoPairTvFromThisBrowser(): Promise<{ token: string; expi
 }
 
 export type TvStateResult =
-  | { status: 'ok'; roomCode: string | null; room: any | null; expiresAt: number }
+  | { status: 'ok'; roomCode: string | null; room: any | null; version: number | null; changed: boolean; expiresAt: number }
   | { status: 'invalid' }
   | { status: 'error' };
 
-export async function getTvState(token: string): Promise<TvStateResult> {
+export async function getTvState(
+  token: string,
+  known?: { roomCode: string | null; version: number | null }
+): Promise<TvStateResult> {
   try {
-    const res = await fetch(`${API_BASE}/tv/state`, {
+    const params = new URLSearchParams();
+    if (known?.roomCode && typeof known.version === 'number') {
+      params.set('roomCode', known.roomCode);
+      params.set('version', String(known.version));
+    }
+    const query = params.toString();
+    const res = await fetch(`${API_BASE}/tv/state${query ? `?${query}` : ''}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 401 || res.status === 403) return { status: 'invalid' };
     if (!res.ok) return { status: 'error' };
     const data = await res.json();
-    return { status: 'ok', roomCode: data.roomCode ?? null, room: data.room ?? null, expiresAt: data.expiresAt };
+    return {
+      status: 'ok',
+      roomCode: data.roomCode ?? null,
+      room: data.room ?? null,
+      version: typeof data.version === 'number' ? data.version : null,
+      changed: data.changed !== false,
+      expiresAt: data.expiresAt,
+    };
   } catch {
     return { status: 'error' };
   }

@@ -44,7 +44,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ roomCode, isOpen = false
   const [cooling, setCooling] = useState(false);
   const [status, setStatus] = useState('');
   const lastTriggerRef = useRef(0);
-  useEffect(() => { preloadSoundboard(); }, []);
+  useEffect(() => { preloadSoundboard({ immediate: true }); }, []);
   useEffect(() => { localStorage.setItem('piza_soundboard_volume', String(volume)); }, [volume]);
   const handleTrigger = async (soundId: string) => {
     const now = Date.now();

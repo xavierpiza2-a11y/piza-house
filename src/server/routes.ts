@@ -16,6 +16,7 @@ import {
   mutateSavedGame,
   mutateTvState,
   mutateUser,
+  peekAllSavedGames,
   mutateAllUsers,
   saveAppConfig,
   saveRoom,
@@ -27,7 +28,7 @@ import {
   mutateAdminState,
   purgeExpiredTrash,
 } from './db';
-import { addSseClient, broadcastToRoom, sanitizeRoom } from './sse';
+import { addSseClient, broadcastToRoom, roomRealtimeVersion, roomSnapshot, sanitizeRoom } from './sse';
 import { SOUNDBOARD_PROTOCOL, soundboardGate } from './soundboard';
 import {
   autoPairTvFromPresence,
@@ -127,6 +128,7 @@ import {
 } from '../lib/aiStudio';
 import { buildInterludeContext } from '../lib/interlude';
 import { applyAudioStarted, audioSyncPending, effectiveMusicStartedAt, isMusicalGameType } from '../lib/audioSync';
+import { COUNTDOWN_LEAD_MS, COUNTDOWN_TOTAL_MS } from '../lib/countdown';
 import { CommentSituation, loadCommentBank, pickBankComment } from './comments';
 import {
   activateJoker,
@@ -1576,7 +1578,7 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
     const code = getParam(req.params.code);
     const room = await getRoom(code);
     if (!room) return res.status(404).json({ error: 'Room not found' });
-    res.json(sanitizeRoom(room));
+    res.json(roomSnapshot(code, room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to get room' });
   }
@@ -1651,7 +1653,8 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     if (!code || !room || typeof code !== 'string' || code.length > 12) {
       return res.status(400).json({ error: 'Code and room data required' });
     }
-    if (!rateLimit(`room-create:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+    if (!rateLimit(`room-create:${clientIp(req)}`, 30, 60 * 60 * 1000) ||
+        !rateLimit('room-create-global', 300, 60 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de salles créées. Réessaie plus tard.' });
     }
     const normalized = code.toUpperCase();
@@ -1685,6 +1688,9 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     delete room.shopInternal;
     delete room.rewardsApplied;
     delete room.finish;
+    delete room.countdownId;
+    room.countdownStartedAt = null;
+    room.countdownEndsAt = null;
     room.phase = 'lobby';
     room.currentQ = 0;
     room.answers = {};
@@ -1722,7 +1728,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
         return res.status(403).json({ error: `L'événement ${category.name} n'est pas actif pour le moment.` });
       }
       const key = `${room.gameType}:${category.id}`;
-      const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
+      const pack = pickRandomPlaylist(Object.values(await peekAllSavedGames()), room.gameType, category.id, [state.lastDrawn[key]]);
       if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie pour le moment.' });
       await mutatePlaylistCategoryState((st) => { st.lastDrawn[key] = pack.id; return true; });
       room.categoryId = category.id;
@@ -1741,7 +1747,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     }
     // Pack rejoué : les questions viennent du serveur, jamais du client
     if (room.packId) {
-      const pack = (await getAllSavedGames())[String(room.packId)];
+      const pack = (await peekAllSavedGames())[String(room.packId)];
       const authed = req as AuthedRequest;
       if (!pack || (!room.categoryId && (!authed.auth || (pack.ownerUid !== authed.auth.uid && !authed.auth.isAdmin)))) {
         return res.status(403).json({ error: 'Pack introuvable ou non autorisé.' });
@@ -1789,7 +1795,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
           const hiddenIds = new Set(
             catState.categories.filter((c) => !isCategoryVisible(c)).map((c) => c.id)
           );
-          const completionPacks = Object.values(await getAllSavedGames()).filter(
+          const completionPacks = Object.values(await peekAllSavedGames()).filter(
             (pack) => !pack.categoryId || !hiddenIds.has(pack.categoryId) || pack.categoryId === room.categoryId
           );
           const candidates = completionCandidates(
@@ -1835,7 +1841,7 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
         }
       }
     }
-    room.questions = questions;
+    room.questions = structuredClone(questions);
     if (isBingoType(room.gameType)) {
       room.bingo = undefined;
       initBingoState(room);
@@ -1947,6 +1953,144 @@ function maybeApplyDeferredTransition(code: string): void {
   if (deferredTransitions.has(code)) void applyDeferredTransition(code);
 }
 
+// ── Compte à rebours de départ (5, 4, 3, 2, 1, GO avec son) ──
+// Quand l'hôte appuie sur Démarrer depuis le salon, le serveur pose
+// la phase « countdown » avec une échéance commune : téléphones et
+// TV affichent le même chiffre et jouent le même bip, synchronisés
+// par l'échéance, sans événement par seconde. La manche ne commence
+// qu'à l'échéance : aucun temps perdu, aucune réponse acceptée avant
+// (toutes les routes de jeu exigent la phase « music »), et
+// l'initialisation (grilles bingo, premier numéro, thème Échelle)
+// n'a lieu qu'au GO, donc rien ne fuit pendant le compte à rebours.
+// Annulation hôte : retour au salon, minuteur coupé.
+// PIZA_COUNTDOWN_MS ne sert qu'aux tests automatisés (durée courte) ;
+// en usage réel, la durée est COUNTDOWN_TOTAL_MS.
+function countdownDurationMs(): number {
+  const raw = Number(process.env.PIZA_COUNTDOWN_MS);
+  if (Number.isFinite(raw) && raw > 0) return Math.min(10_000, Math.max(10, Math.floor(raw)));
+  return COUNTDOWN_TOTAL_MS;
+}
+
+// Marge de diffusion avant le « cinq » (voir COUNTDOWN_LEAD_MS) :
+// countdownStartedAt est dans le futur proche, countdownEndsAt =
+// début + 5 s. Tous les écrans reçoivent l'état pendant la marge,
+// affichent 5, puis entendent « cinq » au même instant.
+// PIZA_COUNTDOWN_LEAD_MS ne sert qu'aux tests automatisés ; quand la
+// durée est raccourcie pour les tests sans marge explicite, marge 0.
+function countdownLeadMs(): number {
+  const raw = Number(process.env.PIZA_COUNTDOWN_LEAD_MS);
+  if (Number.isFinite(raw) && raw >= 0) return Math.min(10_000, Math.floor(raw));
+  if (Number(process.env.PIZA_COUNTDOWN_MS) > 0) return 0;
+  return COUNTDOWN_LEAD_MS;
+}
+
+const countdownTimers = new Map<string, { id: string; timer: ReturnType<typeof setTimeout> }>();
+
+function clearCountdownFields(room: Room): void {
+  delete room.countdownId;
+  room.countdownStartedAt = null;
+  room.countdownEndsAt = null;
+}
+
+function cancelCountdownTimer(code: string): void {
+  const entry = countdownTimers.get(code.toUpperCase());
+  if (entry) clearTimeout(entry.timer);
+  countdownTimers.delete(code.toUpperCase());
+}
+
+function scheduleCountdown(code: string, id: string, endsAt: number): void {
+  const normalized = code.toUpperCase();
+  const existing = countdownTimers.get(normalized);
+  if (existing?.id === id) return;
+  if (existing) clearTimeout(existing.timer);
+  const timer = setTimeout(() => void completeCountdown(normalized, id), Math.max(0, endsAt - Date.now()));
+  (timer as any).unref?.();
+  countdownTimers.set(normalized, { id, timer });
+}
+
+// Bascule compte à rebours → manche, une seule fois, sous verrou de
+// salle : un double minuteur ou une annulation entre-temps ne peut
+// ni démarrer deux fois ni démarrer après annulation.
+async function completeCountdown(code: string, id: string): Promise<void> {
+  const normalized = code.toUpperCase();
+  const current = await getRoom(normalized).catch(() => null);
+  if (!current || current.phase !== 'countdown' || current.countdownId !== id) {
+    cancelCountdownTimer(normalized);
+    return;
+  }
+  if (current.countdownEndsAt && Date.now() < current.countdownEndsAt - 25) {
+    scheduleCountdown(normalized, id, current.countdownEndsAt);
+    return;
+  }
+  const echelleEventTheme = current.gameType === 'echelle_piza' ? (await activeEvent())?.theme : null;
+  const updated = await updateRoom(normalized, (room) => {
+    if (room.phase !== 'countdown' || room.countdownId !== id) return null;
+    clearCountdownFields(room);
+    const count = Object.keys(room.players || {}).length;
+    // Échelle Piza : joueurs verrouillés au départ, chacun capitaine
+    // exactement une fois. Si le compte n'est plus bon à la fin du
+    // compte à rebours, retour au salon plutôt que partie faussée.
+    if (room.gameType === 'echelle_piza' && (count < 3 || count > 10)) {
+      room.phase = 'lobby';
+      room.musicStartedAt = null;
+      syncEchelleLobbyRounds(room);
+      return room;
+    }
+    room.phase = 'music';
+    room.currentQ = 0;
+    room.answers = {};
+    room.scores = {};
+    // L'horloge démarre maintenant, pas à l'échéance théorique : si
+    // le serveur a eu un retard, aucun temps de manche n'est perdu.
+    room.musicStartedAt = Date.now();
+    room.audioStartedRound = null;
+    room.pausedAt = null;
+    delete room.finish;
+    if (room.gameType === 'echelle_piza') {
+      initEchelleRoom(room, echelleEventTheme);
+    } else if (isBingoType(room.gameType)) {
+      // Grilles fraîches et uniques pour tous les joueurs présents,
+      // y compris ceux rejoints pendant le compte à rebours.
+      initBingoState(room);
+    }
+    // Bingo Original / Loto : tirage du premier numéro, seulement ici.
+    advanceBingoDraw(room);
+    if (isNumberGameType(room.gameType) && room.bingo?.autoPaused) {
+      room.bingo.autoPausedAt = Date.now();
+    }
+    return room;
+  });
+  cancelCountdownTimer(normalized);
+  if (updated) broadcastToRoom(normalized, 'room:update', updated);
+}
+
+// Filet de récupération : si le serveur redémarre pendant un compte
+// à rebours, le minuteur en mémoire est perdu mais l'échéance est
+// dans la salle. Ce balayage léger reprogramme ou termine les
+// comptes à rebours orphelins, jamais de salle bloquée en countdown.
+let countdownSweepRunning = false;
+const countdownSweep = setInterval(async () => {
+  if (countdownSweepRunning) return;
+  countdownSweepRunning = true;
+  try {
+    const rooms = await getAllRooms();
+    for (const [code, room] of Object.entries(rooms)) {
+      if (room.phase !== 'countdown' || !room.countdownId) continue;
+      if (countdownTimers.get(code.toUpperCase())?.id === room.countdownId) continue;
+      if (!room.countdownEndsAt || room.countdownEndsAt <= Date.now()) {
+        await completeCountdown(code, room.countdownId);
+      } else {
+        scheduleCountdown(code, room.countdownId, room.countdownEndsAt);
+      }
+    }
+  } catch {
+    // Le prochain balayage réessaiera ; ne jamais casser le serveur.
+  } finally {
+    countdownSweepRunning = false;
+  }
+}, 1000);
+(countdownSweep as any).unref?.();
+
 // Mise à jour par l'hôte uniquement (jeton d'hôte ou admin).
 // questions/answers/scores ne sont jamais acceptés du client : intégrité du jeu.
 apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
@@ -2030,20 +2174,60 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       if ('echelleThemePack' in body && body.echelleThemePack !== room.echelleThemePack) {
         setEchelleThemePack(room, body.echelleThemePack, echelleEventTheme);
       }
-      if (Number.isInteger(body.currentQ)) {
+      if (Number.isInteger(body.currentQ) && prevPhase !== 'countdown') {
         room.currentQ = Math.min(Math.max(0, body.currentQ), Math.max(0, room.questions.length - 1));
       }
       if (Number.isInteger(body.interludeRound)) room.interludeRound = body.interludeRound;
       if ('interludeComment' in body) room.interludeComment = body.interludeComment;
       if ('finalComments' in body) room.finalComments = body.finalComments;
-      if (['lobby', 'music', 'reveal', 'interlude', 'scores'].includes(body.phase)) {
+      // Compte à rebours de départ : Démarrer depuis le salon ne lance
+      // pas la manche, il lance le 5, 4, 3, 2, 1, GO serveur. La
+      // phase « countdown » n'est jamais acceptée du client.
+      if (prevPhase === 'countdown') {
+        if (body.phase === 'lobby' || body.phase === 'scores') {
+          // Annulation hôte (bouton du compte à rebours ou arrêt de
+          // partie) : retour au salon, partie non commencée.
+          room.phase = 'lobby';
+          room.currentQ = 0;
+          room.musicStartedAt = null;
+          room.audioStartedRound = null;
+          room.pausedAt = null;
+          clearCountdownFields(room);
+          if (room.gameType === 'echelle_piza') syncEchelleLobbyRounds(room);
+        } else {
+          // Tout autre ordre pendant le compte à rebours est ignoré :
+          // impossible de sauter le départ ou de changer de manche.
+          room.phase = 'countdown';
+          room.currentQ = 0;
+        }
+      } else if (prevPhase === 'lobby' && body.phase === 'music') {
+        const count = Object.keys(room.players || {}).length;
+        const echelleInvalid = room.gameType === 'echelle_piza' && (count < 3 || count > 10);
+        if (count === 0 || echelleInvalid) {
+          room.phase = 'lobby';
+        } else {
+          const now = Date.now();
+          room.phase = 'countdown';
+          room.currentQ = 0;
+          room.answers = {};
+          room.scores = {};
+          room.musicStartedAt = null;
+          room.audioStartedRound = null;
+          room.pausedAt = null;
+          room.countdownId = crypto.randomBytes(9).toString('base64url');
+          room.countdownStartedAt = now + countdownLeadMs();
+          room.countdownEndsAt = room.countdownStartedAt + countdownDurationMs();
+          delete room.finish;
+        }
+      } else if (['lobby', 'music', 'reveal', 'interlude', 'scores'].includes(body.phase)) {
         room.phase = body.phase;
       }
       // Bingo Original : pas de révélation ni d'interlude pendant le
       // défilement. Un arrêt d'étape (premier clic quine/double) gèle les
       // tirages tant que l'hôte n'a pas relancé vers l'étape suivante ;
-      // après carton plein, direction scores.
-      if (isNumberGameType(room.gameType)) {
+      // après carton plein, direction scores. Salon et compte à
+      // rebours exclus : le premier numéro n'est tiré qu'au GO.
+      if (isNumberGameType(room.gameType) && prevPhase !== 'lobby' && prevPhase !== 'countdown') {
         if (room.bingo?.stageStop && body.phase !== 'scores') {
           if (room.phase === 'music' && room.currentQ > prevQ) {
             if (!resumeOriginalStage(room) || room.currentQ >= room.questions.length) {
@@ -2106,7 +2290,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       }
       // Raison de fin calculée par le serveur, jamais acceptée du client.
       if ((prevPhase === 'scores' && room.phase === 'lobby')
-        || (prevPhase === 'lobby' && room.phase === 'music')) {
+        || (prevPhase === 'lobby' && (room.phase === 'music' || room.phase === 'countdown'))) {
         delete room.finish;
       }
       if (room.phase === 'scores' && prevPhase !== 'scores') {
@@ -2142,6 +2326,11 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       return room;
     });
     if (!updated) return res.status(404).json({ error: 'Room not found' });
+    if (updated.phase === 'countdown' && updated.countdownId && updated.countdownEndsAt) {
+      scheduleCountdown(code, updated.countdownId, updated.countdownEndsAt);
+    } else {
+      cancelCountdownTimer(code);
+    }
     broadcastToRoom(code, 'room:update', updated);
     if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
     // Pack rejoué terminé : meilleur score + compteur dans son dossier
@@ -2187,7 +2376,7 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
       return res.status(403).json({ error: `L'événement ${category.name} est terminé : le tirage ne peut pas être relancé. La partie déjà tirée peut continuer.` });
     }
     const key = `${existing.gameType}:${category.id}`;
-    const pack = pickRandomPlaylist(Object.values(await getAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
+    const pack = pickRandomPlaylist(Object.values(await peekAllSavedGames()), existing.gameType, category.id, [existing.packId, state.lastDrawn[key]]);
     if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie.' });
     await mutatePlaylistCategoryState((st) => { st.lastDrawn[key] = pack.id; return true; });
     const updated = await updateRoom(code, (room) => {
@@ -2195,7 +2384,7 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
       room.playlistTitle = pack.title;
       room.categoryName = category.name;
       room.title = `${category.name} — ${pack.title}`.slice(0, 80);
-      room.questions = (pack.questions || []).slice(0, 80);
+      room.questions = structuredClone((pack.questions || []).slice(0, 80));
       if (isBingoType(room.gameType)) {
         room.questions = dedupePool(room.questions).sort(() => Math.random() - 0.5).slice(0, BINGO_PRESETS[room.gameType].poolSize);
         initBingoState(room);
@@ -2216,6 +2405,7 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
 // natif préchargé, et signale le début réel de lecture : le serveur
 // décale alors le départ du compteur à l'instant audible.
 const previewCache = new Map<string, { preview: string | null; at: number }>();
+const previewInFlight = new Map<string, Promise<string | null>>();
 
 async function fetchDeezerPreview(trackId: string): Promise<string | null> {
   const cached = previewCache.get(trackId);
@@ -2223,18 +2413,36 @@ async function fetchDeezerPreview(trackId: string): Promise<string | null> {
   if (cached && Date.now() - cached.at < (cached.preview ? 5 * 60 * 1000 : 30 * 1000)) {
     return cached.preview;
   }
-  let preview: string | null = null;
-  try {
-    const resp = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`);
-    if (resp.ok) {
-      const data: any = await resp.json();
-      preview = typeof data?.preview === 'string' && data.preview ? data.preview : null;
+  // Coalescence : hôte + TV + préchargement demandent souvent le même
+  // extrait en même temps, un seul appel Deezer part.
+  const pending = previewInFlight.get(trackId);
+  if (pending) return pending;
+  const request = (async () => {
+    let preview: string | null = null;
+    try {
+      const resp = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (resp.ok) {
+        const data: any = await resp.json();
+        preview = typeof data?.preview === 'string' && data.preview ? data.preview : null;
+      }
+    } catch (err) {
+      console.error('[DEEZER] Track preview fetch error:', err);
     }
-  } catch (err) {
-    console.error('[DEEZER] Track preview fetch error:', err);
+    previewCache.set(trackId, { preview, at: Date.now() });
+    if (previewCache.size > 5000) {
+      const oldest = previewCache.keys().next().value;
+      if (oldest) previewCache.delete(oldest);
+    }
+    return preview;
+  })();
+  previewInFlight.set(trackId, request);
+  try {
+    return await request;
+  } finally {
+    previewInFlight.delete(trackId);
   }
-  previewCache.set(trackId, { preview, at: Date.now() });
-  return preview;
 }
 
 // Extrait audio d'un titre (URL seule, aucun titre/artiste renvoyé)
@@ -2911,6 +3119,9 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.finalComments = null;
       room.rematchCount = (room.rematchCount || 0) + 1;
       delete room.finish;
+      // Revanche : retour au salon, le prochain Démarrer relancera le
+      // compte à rebours comme un début de partie.
+      clearCountdownFields(room);
       // Nouvelle partie : jokers et marqueurs de récompenses remis à zéro
       // (un double armé non consommé dans la partie précédente le reste
       // en inventaire, il n'est consommé qu'à l'attribution).
@@ -2919,6 +3130,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.packRecorded = false;
       return room;
     });
+    cancelCountdownTimer(code);
     broadcastToRoom(code, 'room:update', updated);
     res.json(sanitizeRoom(updated));
   } catch (err) {
@@ -3069,6 +3281,7 @@ apiRouter.post('/admin/rooms/delete', requireAdmin, async (req: AuthedRequest, r
       if (!fresh || (finishedOnly && fresh.phase !== 'scores')) { missing.push(code); continue; }
       if (fresh.phase === 'scores') await recordFinishedRoom(code, fresh);
       if (await deleteRoom(code)) {
+        cancelCountdownTimer(code);
         deleted.push(code);
         broadcastToRoom(code, 'room:deleted', {
           code,
@@ -3107,6 +3320,7 @@ apiRouter.delete('/rooms/:code', async (req: AuthedRequest, res: Response) => {
     if (room.phase === 'scores') await recordFinishedRoom(code, room);
     const ok = await deleteRoom(code);
     if (ok) {
+      cancelCountdownTimer(code);
       broadcastToRoom(code, 'room:deleted', {
         code,
         reason: isAdmin && !isHost ? 'admin' : 'host',
@@ -3266,7 +3480,9 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
     broadcastToRoom(code, 'room:update', room);
     if (room.phase === 'scores') await recordFinishedRoom(code, room);
     maybeApplyDeferredTransition(code);
-    res.json({ success: true, room: sanitizeRoom(room) });
+    // Accusé léger : l'état arrive par le correctif SSE regroupé,
+    // renvoyer toute la salle à chaque réponse doublait le trafic.
+    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to record answer' });
   }
@@ -3666,6 +3882,7 @@ apiRouter.post('/rooms/:code/sfx', async (req: AuthedRequest, res: Response) => 
 apiRouter.get('/rooms/:code/stream', async (req: Request, res: Response) => {
   const code = getParam(req.params.code).toUpperCase();
   const room = await getRoom(code);
+  if (!room) return res.status(404).json({ error: 'Room not found' });
   const cleanup = addSseClient(code, res, room);
   req.on('close', cleanup);
 });
@@ -3697,7 +3914,8 @@ async function mutateTv<T>(fn: (state: ReturnType<typeof normalizeTvPairingState
 
 apiRouter.post('/tv/pairings', async (req: Request, res: Response) => {
   try {
-    if (!rateLimit(`tv-pairing-create:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+    if (!rateLimit(`tv-pairing-create:${clientIp(req)}`, 30, 60 * 60 * 1000) ||
+        !rateLimit('tv-pairing-create-global', 300, 60 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de demandes d’appairage TV. Réessaie plus tard.' });
     }
     const created = await mutateTv((state) => {
@@ -3768,7 +3986,8 @@ apiRouter.post('/tv/pairings/claim', async (req: Request, res: Response) => {
 
 apiRouter.post('/tv/auto-pair', async (req: Request, res: Response) => {
   try {
-    if (!rateLimit(`tv-auto-pair:${clientIp(req)}`, 30, 60 * 60 * 1000)) {
+    if (!rateLimit(`tv-auto-pair:${clientIp(req)}`, 30, 60 * 60 * 1000) ||
+        !rateLimit('tv-auto-pair-global', 300, 60 * 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de demandes d’appairage TV.' });
     }
     const presenceKey = tvPresenceKey(req.body?.presenceId);
@@ -3823,13 +4042,32 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
       };
     });
     if (!resolved) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
+    const knownRoomCode = typeof req.query.roomCode === 'string' ? req.query.roomCode.toUpperCase() : null;
+    const knownVersion = Number(req.query.version);
+    // Poll léger : même salle et même version temps réel que ce que
+    // la TV affiche déjà, aucune salle complète ne repart.
+    if (resolved.roomCode && knownRoomCode === resolved.roomCode && Number.isInteger(knownVersion)) {
+      const version = roomRealtimeVersion(resolved.roomCode);
+      if (version !== null && version === knownVersion) {
+        return res.json({
+          roomCode: resolved.roomCode,
+          room: null,
+          version,
+          changed: false,
+          expiresAt: resolved.sessionExpiresAt,
+        });
+      }
+    }
     let room = resolved.roomCode ? await getRoom(resolved.roomCode) : null;
     if (room && !room.tvUsed) {
       room = await updateRoom(resolved.roomCode!, (r) => { r.tvUsed = true; return r; }) || room;
     }
+    const snapshot = room ? roomSnapshot(resolved.roomCode!, room) : null;
     res.json({
       roomCode: room ? resolved.roomCode : null,
-      room: room ? sanitizeRoom(room) : null,
+      room: snapshot,
+      version: snapshot?.realtimeVersion ?? null,
+      changed: true,
       expiresAt: resolved.sessionExpiresAt,
     });
   } catch {
@@ -3885,7 +4123,7 @@ apiRouter.get('/playlist-categories', async (req: AuthedRequest, res: Response) 
       return res.status(403).json({ error: "Les catégories masquées sont réservées à l'administrateur." });
     }
     const state = await ensurePlaylistCategoriesMigrated();
-    const packs = Object.values(await getAllSavedGames());
+    const packs = Object.values(await peekAllSavedGames());
     const seasonalOpen = new Map<string, boolean>();
     for (const c of state.categories) if (isSeasonalCategory(c)) seasonalOpen.set(c.id, includeHidden || await areSeasonalCategoriesOpen(c));
     const categories = categoryCounts(
@@ -4245,6 +4483,7 @@ apiRouter.delete('/saved/:id', requireAdmin, async (req: AuthedRequest, res: Res
 // ── Administration : aperçu, qualité, comptes, historique, exports, TV ──
 
 const deezerMetadataCache = new Map<string, { at: number; value: AdminTrackMetadata | null }>();
+const deezerMetadataInFlight = new Map<string, Promise<AdminTrackMetadata | null>>();
 
 function normalizeDeezerMetadata(raw: any): AdminTrackMetadata | null {
   if (!raw || raw.error || !raw.id || !raw.title) return null;
@@ -4268,21 +4507,31 @@ async function fetchDeezerTrackMetadata(trackId: string): Promise<AdminTrackMeta
   const cached = deezerMetadataCache.get(trackId);
   const ttl = cached?.value ? 10 * 60 * 1000 : 30 * 1000;
   if (cached && Date.now() - cached.at < ttl) return cached.value;
-  let value: AdminTrackMetadata | null = null;
+  const pending = deezerMetadataInFlight.get(trackId);
+  if (pending) return pending;
+  const request = (async () => {
+    let value: AdminTrackMetadata | null = null;
+    try {
+      const response = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response.ok) value = normalizeDeezerMetadata(await response.json());
+    } catch {
+      value = null;
+    }
+    deezerMetadataCache.set(trackId, { at: Date.now(), value });
+    if (deezerMetadataCache.size > 12000) {
+      const oldest = deezerMetadataCache.keys().next().value;
+      if (oldest) deezerMetadataCache.delete(oldest);
+    }
+    return value;
+  })();
+  deezerMetadataInFlight.set(trackId, request);
   try {
-    const response = await fetch(`https://api.deezer.com/track/${encodeURIComponent(trackId)}`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    if (response.ok) value = normalizeDeezerMetadata(await response.json());
-  } catch {
-    value = null;
+    return await request;
+  } finally {
+    deezerMetadataInFlight.delete(trackId);
   }
-  deezerMetadataCache.set(trackId, { at: Date.now(), value });
-  if (deezerMetadataCache.size > 12000) {
-    const oldest = deezerMetadataCache.keys().next().value;
-    if (oldest) deezerMetadataCache.delete(oldest);
-  }
-  return value;
 }
 
 async function fetchDeezerMetadataBatch(ids: string[]): Promise<Map<string, AdminTrackMetadata | null>> {
@@ -4342,12 +4591,7 @@ apiRouter.get('/admin/deezer/search', requireAdmin, async (req: Request, res: Re
   const q = String(req.query.q || '').trim().slice(0, 120);
   if (q.length < 2) return res.status(400).json({ error: 'Recherche trop courte.' });
   try {
-    const response = await fetch(
-      `https://api.deezer.com/search?limit=15&q=${encodeURIComponent(q)}`,
-      { signal: AbortSignal.timeout(8000) }
-    );
-    if (!response.ok) throw new Error(`Deezer HTTP ${response.status}`);
-    const data = await response.json() as any;
+    const data = await fetchDeezerSearch(q) as any;
     const ids = (Array.isArray(data.data) ? data.data : [])
       .map((track: any) => String(track.id || ''))
       .filter((id: string) => /^\d{1,12}$/.test(id));
@@ -4981,6 +5225,39 @@ apiRouter.put('/config', requireAdmin, async (req: AuthedRequest, res: Response)
 });
 
 // ── DEEZER MUSIC SEARCH PROXY ──
+// Cache court + coalescence par requête normalisée : les mêmes
+// recherches d'admin ne repartent pas chez Deezer en rafale.
+const deezerSearchCache = new Map<string, { at: number; data: any }>();
+const deezerSearchInFlight = new Map<string, Promise<any>>();
+
+async function fetchDeezerSearch(q: string): Promise<any> {
+  const key = q.trim().toLowerCase().replace(/\s+/g, ' ');
+  const cached = deezerSearchCache.get(key);
+  if (cached && Date.now() - cached.at < 60 * 1000) return cached.data;
+  const pending = deezerSearchInFlight.get(key);
+  if (pending) return pending;
+  const request = (async () => {
+    const resp = await fetch(
+      `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=15`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!resp.ok) throw new Error(`Deezer HTTP ${resp.status}`);
+    const data = await resp.json();
+    deezerSearchCache.set(key, { at: Date.now(), data });
+    if (deezerSearchCache.size > 500) {
+      const oldest = deezerSearchCache.keys().next().value;
+      if (oldest) deezerSearchCache.delete(oldest);
+    }
+    return data;
+  })();
+  deezerSearchInFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    deezerSearchInFlight.delete(key);
+  }
+}
+
 apiRouter.get('/music/search', async (req: Request, res: Response) => {
   try {
     const q = String(req.query.q || '').slice(0, 120);
@@ -4988,16 +5265,10 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
     if (!rateLimit(`music:${clientIp(req)}`, 60, 60 * 1000)) {
       return res.status(429).json({ error: 'Trop de recherches. Réessaie dans une minute.' });
     }
-    const targetUrl = `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=15`;
-    const resp = await fetch(targetUrl);
-    if (!resp.ok) {
-      return res.status(resp.status).json({ error: 'Deezer API error' });
-    }
-    const data = await resp.json();
-    res.json(data);
+    res.json(await fetchDeezerSearch(q));
   } catch (err) {
     console.error('[DEEZER] Music search proxy error:', err);
-    res.status(500).json({ error: 'Failed to proxy Deezer search' });
+    res.status(502).json({ error: 'Failed to proxy Deezer search' });
   }
 });
 

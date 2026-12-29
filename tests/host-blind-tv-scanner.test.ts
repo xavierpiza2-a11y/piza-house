@@ -8,6 +8,9 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piza-host-tv-'));
 process.env.DATA_DIR = dataDir;
 process.env.SESSION_SECRET = 'secret-de-test-host-tv-scanner';
 process.env.ADMIN_EMAIL = 'admin@exemple.com';
+// Compte à rebours de départ raccourci pour les tests (voir countdown.test.ts).
+process.env.PIZA_COUNTDOWN_MS = '40';
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 fs.writeFileSync(path.join(dataDir, 'rooms.json'), '{}');
 fs.writeFileSync(path.join(dataDir, 'users.json'), JSON.stringify({
   u_admin: { uid: 'u_admin', name: 'Admin', email: 'admin@exemple.com', avatar: 'avatar_rockstar', xp: 0, stars: 0, unlockedAvatars: ['avatar_rockstar'], badges: [] },
@@ -109,6 +112,7 @@ describe('hôte joueur au Blind Test', () => {
       musicStartedAt: Date.now() - 10000,
     }, hostHeaders);
     expect(started.status).toBe(200);
+    await sleep(150); // compte à rebours de départ (40 ms en test) puis GO
     await req('POST', '/api/rooms/HOST1/audio-started', { round: 0 }, hostHeaders);
 
     // Réglage verrouillé une fois la partie lancée.

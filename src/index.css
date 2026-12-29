@@ -5399,3 +5399,44 @@ textarea.inp {
 .tvs-rail-rows { gap: calc(var(--u) * .25); }
 .tvs-rail--compact .tvs-rank-name { font-size: calc(var(--u) * 1.38); }
 .tvs-rail--compact .tvs-rank-status { font-size: calc(var(--u) * 1.05); }
+
+/* ═══════════════════════════════════════════
+   COMPTE À REBOURS DE DÉPART (29 déc. 2026)
+   5, 4, 3, 2, 1, GO avec son, téléphones + TV,
+   mascotte, annulation hôte retour salon.
+   Téléphone : plein écran non bloquant (seul le
+   bouton d'annulation capte le toucher).
+   TV : dans la scène, classement visible, aucune
+   animation (fluidité navigateur TV, règle v3).
+═══════════════════════════════════════════ */
+.countdown-overlay{position:fixed;inset:0;z-index:96;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(20,10,48,.55),rgba(8,6,28,.88) 78%)}
+.countdown-face{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;padding:16px}
+.countdown-game{font-size:clamp(20px,5.5vw,30px);font-weight:950;color:#fff;text-shadow:0 3px 16px rgba(0,0,0,.8),0 0 22px rgba(168,85,247,.65);letter-spacing:.01em}
+.countdown-mascotte{width:clamp(96px,26vw,140px);height:auto;margin-top:6px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.55));animation:countdown-mascotte-bounce .5s ease-in-out infinite alternate}
+.countdown-mascotte.is-go{animation:countdown-mascotte-go .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes countdown-mascotte-bounce{from{transform:translateY(0) rotate(-2deg)}to{transform:translateY(-10px) rotate(2deg)}}
+@keyframes countdown-mascotte-go{from{transform:scale(.7) translateY(16px)}to{transform:scale(1.08) translateY(-6px)}}
+.countdown-value{font-size:clamp(110px,34vw,190px);line-height:1;font-weight:950;color:#fff;text-shadow:0 6px 0 rgba(88,28,135,.85),0 14px 44px rgba(0,0,0,.75),0 0 54px rgba(236,72,153,.75);animation:countdown-pop .45s cubic-bezier(.2,1.6,.4,1)}
+.countdown-value.is-go{font-size:clamp(84px,26vw,150px);color:#fde68a;text-shadow:0 6px 0 rgba(146,64,14,.9),0 14px 44px rgba(0,0,0,.75),0 0 64px rgba(245,158,11,.9)}
+@keyframes countdown-pop{from{opacity:0;transform:scale(1.65)}to{opacity:1;transform:scale(1)}}
+.countdown-sub{font-size:clamp(17px,4.6vw,23px);font-weight:850;color:#fde68a;text-shadow:0 3px 14px rgba(0,0,0,.8)}
+.countdown-dots{display:flex;gap:9px;margin-top:14px}
+.countdown-dot{width:13px;height:13px;border-radius:50%;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.4)}
+.countdown-dot.is-on{background:linear-gradient(135deg,#ec4899,#f59e0b);box-shadow:0 0 14px rgba(236,72,153,.85)}
+.countdown-cancel{pointer-events:auto;margin-top:26px;background:rgba(10,8,32,.82);border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:11px 20px;font-family:inherit;font-size:15px;font-weight:850;color:#fff;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+.countdown-cancel:active{transform:scale(.97)}
+
+/* Scène TV : mêmes chiffres en très grand, sans animation */
+.tvs-countdown{display:flex;align-items:center;justify-content:center;height:100%;min-height:0}
+.countdown-face--tv{gap:0}
+.countdown-face--tv .countdown-game{font-size:calc(var(--u) * 2.6)}
+.countdown-face--tv .countdown-mascotte{width:calc(var(--u) * 11);animation:none}
+.countdown-face--tv .countdown-value{font-size:calc(var(--u) * 15);animation:none}
+.countdown-face--tv .countdown-value.is-go{font-size:calc(var(--u) * 12)}
+.countdown-face--tv .countdown-sub{font-size:calc(var(--u) * 2)}
+.countdown-face--tv .countdown-dots{gap:calc(var(--u) * .8);margin-top:calc(var(--u) * 1.4)}
+.countdown-face--tv .countdown-dot{width:calc(var(--u) * 1.1);height:calc(var(--u) * 1.1)}
+
+@media (prefers-reduced-motion:reduce){
+  .countdown-mascotte,.countdown-value{animation:none}
+}

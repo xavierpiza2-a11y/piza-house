@@ -193,5 +193,9 @@ export function rateLimit(key: string, max: number, windowMs: number, now: numbe
 }
 
 export function clientIp(req: Request): string {
-  return req.ip || req.socket?.remoteAddress || 'unknown';
+  // req.ip tient compte du proxy de confiance borné (boucle locale,
+  // voir server.ts) : derrière Caddy c'est l'IP réelle du visiteur,
+  // en accès direct c'est l'adresse du pair, jamais un en-tête usurpé.
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  return ip.startsWith('::ffff:') ? ip.slice('::ffff:'.length) : ip;
 }

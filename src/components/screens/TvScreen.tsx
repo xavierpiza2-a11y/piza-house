@@ -13,6 +13,7 @@ import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
 import { BACKGROUND_IMAGES, LOTO_BACKGROUND_IMAGE, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
 import { echelleThemePackLabel } from '../../lib/echelle';
+import { TvCountdown } from '../CountdownOverlay';
 
 /**
  * Écran TV / spectateur : grand écran 16:9 en lecture seule, aucun joueur
@@ -158,6 +159,9 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
 
   /** État public d'un joueur pour la manche : a joué ou non, résultat seulement après révélation. */
   const playerStatus = (p: Player): { played: boolean; result: 'correct' | 'wrong' | null; gain: number; label: string } => {
+    if (phase === 'countdown') {
+      return { played: false, result: null, gain: 0, label: p.id === room.hostId ? '👑 hôte · prêt' : '⏳ prêt' };
+    }
     if (isOriginal) {
       const cards = playerBingoCards(room.bingo, p.id);
       const best = bestBingoCard(cards, room.gameType, room.bingo?.size || 9);
@@ -211,7 +215,9 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
 
   const playedCount = players.filter((p) => playerStatus(p).played).length;
   const syncPending = phase === 'music' && !room.pausedAt && audioSyncPending(room, ts());
-  const roundLabel = isOriginal
+  const roundLabel = phase === 'countdown'
+    ? 'Départ'
+    : isOriginal
     ? phase === 'lobby'
       ? 'Salon'
       : phase === 'scores'
@@ -231,6 +237,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
     ? "⏸️ Pause — en attente du retour de l'hôte"
     : phase === 'lobby'
       ? `📱 Scannez le QR code depuis l’application pour rejoindre, sans compte`
+      : phase === 'countdown'
+        ? '🚦 Préparez-vous, la partie commence…'
       : phase === 'music'
         ? isOriginal
           ? stageStop
@@ -302,6 +310,8 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
             {room.pausedAt && phase !== 'lobby' && (
               <div className="tvs-paused" role="status">⏸️ Pause — l'hôte s'est déconnecté, la partie reprendra à son retour</div>
             )}
+
+            <TvCountdown room={room} />
 
             {phase === 'lobby' && (
               <div className="tvs-lobby">
@@ -540,7 +550,7 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
                 return (
                   <div
                     key={p.id}
-                    className={`tvs-rank${i === 0 && phase !== 'lobby' ? ' is-leader' : ''}${st.result === 'correct' ? ' is-correct' : st.result === 'wrong' ? ' is-wrong' : ''}`}
+                    className={`tvs-rank${i === 0 && phase !== 'lobby' && phase !== 'countdown' ? ' is-leader' : ''}${st.result === 'correct' ? ' is-correct' : st.result === 'wrong' ? ' is-wrong' : ''}`}
                   >
                     <span className="tvs-rank-pos" aria-label={`Position ${i + 1}`}>{MEDALS[i] || `${i + 1}.`}</span>
                     <TvAvatar player={p} />

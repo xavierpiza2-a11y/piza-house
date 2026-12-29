@@ -32,8 +32,8 @@ describe('arrêt et sortie de partie', () => {
   test('barre réservée pendant la partie et dans le salon joueur', () => {
     expect(app).toContain("const isPlayerLobby = screen === 'game' && !!room && room.phase === 'lobby' && !isMJ;");
     expect(app).toContain('(isGameLaunched || isPlayerLobby)');
-    expect(app).toContain("['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase)");
-    expect(app).toContain("['music', 'round', 'reveal', 'interlude'].includes(room.phase)");
+    expect(app).toContain("['countdown', 'music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase)");
+    expect(app).toContain("['countdown', 'music', 'round', 'reveal', 'interlude'].includes(room.phase)");
     expect(app).toContain('className={`game-shell ${isLotoMultiLaunched');
     expect(app).toContain('<GameSessionBar');
     expect(app).not.toContain('<RoomCodeBadge roomCode={roomCode} />\n\n      <BottomNav');

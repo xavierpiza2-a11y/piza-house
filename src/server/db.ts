@@ -33,10 +33,32 @@ export function withFileLock<T>(filePath: string, fn: () => Promise<T>): Promise
   return next;
 }
 
+// Cache mémoire des gros fichiers relus en permanence (playlists,
+// catégories, TV). Signature mtime+taille vérifiée à chaque lecture :
+// un changement externe du fichier invalide le cache, une mutation
+// interne le met à jour. Les lectures renvoient un clone pour qu'un
+// appelant ne puisse jamais polluer le cache.
+const CACHED_JSON_FILES = new Set([SAVED_FILE, CATEGORIES_FILE, TV_FILE]);
+const jsonCache = new Map<string, { signature: string; data: unknown }>();
+
+async function fileSignature(filePath: string): Promise<string | null> {
+  try {
+    const stat = await fs.promises.stat(filePath);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return null;
+  }
+}
+
 async function writeJsonUnlocked(filePath: string, data: unknown): Promise<void> {
   const tmpFile = `${filePath}.${Date.now()}.${Math.random().toString(36).substring(2, 8)}.tmp`;
   await fs.promises.writeFile(tmpFile, JSON.stringify(data), { encoding: 'utf-8', mode: 0o600 });
   await fs.promises.rename(tmpFile, filePath);
+  if (CACHED_JSON_FILES.has(filePath)) {
+    const signature = await fileSignature(filePath);
+    if (signature) jsonCache.set(filePath, { signature, data: structuredClone(data) });
+    else jsonCache.delete(filePath);
+  }
 }
 
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
@@ -56,6 +78,22 @@ async function mutateJson<T, R>(filePath: string, fallback: T, fn: (data: T) => 
 
 async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
   try {
+    if (CACHED_JSON_FILES.has(filePath)) {
+      const signature = await fileSignature(filePath);
+      if (!signature) {
+        jsonCache.delete(filePath);
+        return fallback;
+      }
+      const cached = jsonCache.get(filePath);
+      if (cached && cached.signature === signature) {
+        return structuredClone(cached.data) as T;
+      }
+      const content = await fs.promises.readFile(filePath, 'utf-8');
+      if (!content.trim()) return fallback;
+      const parsed = JSON.parse(content) as T;
+      jsonCache.set(filePath, { signature, data: structuredClone(parsed) });
+      return parsed;
+    }
     if (!fs.existsSync(filePath)) {
       return fallback;
     }
@@ -277,6 +315,24 @@ export async function getAllSavedGames(): Promise<Record<string, SavedGame>> {
   return readJsonFile<Record<string, SavedGame>>(SAVED_FILE, {});
 }
 
+/**
+ * Vue lecture seule du cache playlists pour les chemins chauds
+ * (création de salle, compteurs de catégories). L'appelant ne doit
+ * jamais muter l'objet ni ses playlists ; cloner les questions
+ * retenues avant de les mettre dans une salle.
+ */
+export async function peekAllSavedGames(): Promise<Record<string, SavedGame>> {
+  // Cache chaud : signature vérifiée, aucun clone (cloner 7,7 Mio de
+  // playlists coûtait ~100 ms à chaque création de salle).
+  const signature = await fileSignature(SAVED_FILE);
+  const cached = jsonCache.get(SAVED_FILE);
+  if (signature && cached && cached.signature === signature) {
+    return cached.data as Record<string, SavedGame>;
+  }
+  await readJsonFile<Record<string, SavedGame>>(SAVED_FILE, {});
+  return (jsonCache.get(SAVED_FILE)?.data || {}) as Record<string, SavedGame>;
+}
+
 export async function saveSavedGame(id: string, game: SavedGame): Promise<SavedGame> {
   await mutateJson<Record<string, SavedGame>, boolean>(SAVED_FILE, {}, (saved) => {
     saved[id] = game;
@@ -399,10 +455,19 @@ export async function mutatePlaylistCategoryState<R>(fn: (state: PlaylistCategor
 
 // Migration sans perte : catégories par défaut + rangement des playlists
 // existantes. Idempotente, appelée avant les lectures bibliothèque.
+let playlistMigrationSignature: string | null = null;
+
 export async function ensurePlaylistCategoriesMigrated(): Promise<PlaylistCategoryState> {
   const state = await getPlaylistCategoryState();
-  const saved = await getAllSavedGames();
-  const packs = Object.values(saved);
+  // Signature = fichier playlists + liste des catégories (id/jeu).
+  // Surtout pas le mtime du fichier catégories : chaque tirage de
+  // playlist y écrit lastDrawn, ce qui relançait la migration (et un
+  // clone complet de la bibliothèque) à chaque création de salle.
+  const signatureOf = async () =>
+    `${await fileSignature(SAVED_FILE)}|${state.categories.map((c) => `${c.id}:${c.gameType}`).join(',')}`;
+  const signature = await signatureOf();
+  if (signature === playlistMigrationSignature) return state;
+  const packs = Object.values(await peekAllSavedGames());
   const migrated = migratePackCategories(packs, state.categories);
   const changed = migrated.filter((p, i) => p.categoryId !== packs[i].categoryId);
   if (changed.length) {
@@ -411,6 +476,7 @@ export async function ensurePlaylistCategoriesMigrated(): Promise<PlaylistCatego
       return true;
     });
   }
+  playlistMigrationSignature = await signatureOf();
   return state;
 }
 
@@ -426,8 +492,13 @@ export async function mutateTvState<R>(fn: (state: any) => R | null): Promise<R 
           hostPresence: raw.hostPresence || {},
         }
       : { pairings: {}, sessions: {}, hostPresence: {} };
+    const before = JSON.stringify(state);
     const result = fn(state);
-    if (result !== null) await writeJsonUnlocked(TV_FILE, state);
+    // Lecture d'état, présence inchangée, statut d'appairage en
+    // attente : aucune réécriture du fichier TV.
+    if (result !== null && JSON.stringify(state) !== before) {
+      await writeJsonUnlocked(TV_FILE, state);
+    }
     return result;
   });
 }

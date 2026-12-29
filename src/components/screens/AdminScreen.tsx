@@ -278,7 +278,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   };
 
   const phaseLabel = (p: string) =>
-    p === 'lobby' ? '🕐 Lobby' : p === 'scores' ? '🏁 Terminée' : p === 'interlude' ? '🎙️ Interlude' : '🎵 En jeu';
+    p === 'lobby' ? '🕐 Lobby' : p === 'countdown' ? '🚦 Départ' : p === 'scores' ? '🏁 Terminée' : p === 'interlude' ? '🎙️ Interlude' : '🎵 En jeu';
 
   const tabs: { id: AdminTab; label: React.ReactNode }[] = [
     { id: 'dashboard', label: '📊 Tableau de bord' },

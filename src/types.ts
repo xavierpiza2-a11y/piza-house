@@ -204,8 +204,14 @@ export interface Room {
   hostPlays: boolean;
   hostId?: string;
   questions: Question[];
-  phase: 'lobby' | 'music' | 'reveal' | 'interlude' | 'scores';
+  phase: 'lobby' | 'countdown' | 'music' | 'reveal' | 'interlude' | 'scores';
   currentQ: number;
+  // Compte à rebours de départ (5, 4, 3, 2, 1, GO), posé par le
+  // serveur quand l'hôte appuie sur Démarrer : la manche ne commence
+  // qu'à countdownEndsAt, aucun temps perdu, aucune réponse avant.
+  countdownId?: string;
+  countdownStartedAt?: number | null;
+  countdownEndsAt?: number | null;
   players?: Record<string, Player>;
   answers?: Record<string | number, Record<string, Answer>>;
   scores?: Record<string, number>;
@@ -312,6 +318,10 @@ export interface Room {
     ts: number;
     id: string;
   };
+  // Version du flux temps réel, ajoutée uniquement aux instantanés
+  // assainis diffusés aux clients. Jamais acceptée ni stockée comme
+  // réglage de salle.
+  realtimeVersion?: number;
 }
 
 export interface UserStats {

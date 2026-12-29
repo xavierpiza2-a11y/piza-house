@@ -21,7 +21,14 @@ export const SOUNDBOARD_SOUNDS = [
   'phrase-qui-va-gagner',
 ] as const;
 
-const SOUND_VERSION = 3;
+// Compte à rebours de départ : voix du Loto (masculine chaleureuse
+// et grave, variante française) — cinq, quatre, trois, deux, un,
+// partez. Même lecteur unique que la soundboard : un seul son à la
+// fois sur l'appareil, le précédent est coupé, jamais de superposition.
+export const COUNTDOWN_SOUNDS = ['cinq', 'quatre', 'trois', 'deux', 'un', 'partez'] as const;
+export type CountdownSound = typeof COUNTDOWN_SOUNDS[number];
+
+const SOUND_VERSION = 4;
 const ONCE_KEY = 'piza_sfx_once_v3';
 const ONCE_WINDOW_MS = 30000;
 // WAV silencieux de 0 échantillon : sert uniquement à déverrouiller le
@@ -46,15 +53,41 @@ function ensurePlayer(): HTMLAudioElement {
   return player;
 }
 
-export function preloadSoundboard(): void {
+export function preloadSoundboard(options: { immediate?: boolean } = {}): void {
   if (preloaded) return;
+  // Préchargement sélectif : en économie de données ou connexion très
+  // lente, les sons partiront à la demande (cache long ensuite). Sur
+  // connexion normale, chargement différé et étalé pour ne pas
+  // concurrencer l'entrée en salle ni le premier extrait Deezer.
+  const connection = (navigator as any).connection;
+  if (!options.immediate && (connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType))) {
+    return;
+  }
   preloaded = true;
-  for (const id of SOUNDBOARD_SOUNDS) {
-    const link = document.createElement('link');
-    link.rel = 'preload';
-    link.as = 'audio';
-    link.href = `/audio/soundboard/${id}.mp3?v=${SOUND_VERSION}`;
-    document.head.appendChild(link);
+  // Les voix du compte à rebours partent en premier : elles doivent
+  // être prêtes dès le premier Démarrer, elles sont minuscules.
+  const hrefs = [
+    ...COUNTDOWN_SOUNDS.map((id) => `/audio/countdown/${id}.mp3?v=${SOUND_VERSION}`),
+    ...SOUNDBOARD_SOUNDS.map((id) => `/audio/soundboard/${id}.mp3?v=${SOUND_VERSION}`),
+  ];
+  const loadBatch = (start: number) => {
+    for (const href of hrefs.slice(start, start + 4)) {
+      const link = document.createElement('link');
+      link.rel = 'preload';
+      link.as = 'audio';
+      link.href = href;
+      document.head.appendChild(link);
+    }
+    if (start + 4 < hrefs.length) {
+      window.setTimeout(() => loadBatch(start + 4), options.immediate ? 60 : 350);
+    }
+  };
+  if (options.immediate) {
+    loadBatch(0);
+  } else if (typeof (window as any).requestIdleCallback === 'function') {
+    (window as any).requestIdleCallback(() => loadBatch(0), { timeout: 3000 });
+  } else {
+    window.setTimeout(() => loadBatch(0), 2500);
   }
 }
 
@@ -107,14 +140,14 @@ export function unlockSoundboard(): Promise<boolean> {
   return unlockPromise;
 }
 
-function startSound(type: string, volume: number): boolean {
+function startSound(type: string, volume: number, folder: 'soundboard' | 'countdown' = 'soundboard'): boolean {
   generation += 1;
   const currentGeneration = generation;
   const audio = ensurePlayer();
   audio.pause();
   try { audio.currentTime = 0; } catch { /* flux déjà fermé */ }
   audio.muted = false;
-  audio.src = `/audio/soundboard/${type}.mp3?v=${SOUND_VERSION}`;
+  audio.src = `/audio/${folder}/${type}.mp3?v=${SOUND_VERSION}`;
   audio.volume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
   audio.load();
   void audio.play()
@@ -150,4 +183,28 @@ export function playSoundboardTrigger(trigger: {
 
 export function playAudioEffect(type: string, volume = 0.85, triggerId?: string): void {
   playSoundboardSound(type, volume, triggerId);
+}
+
+/**
+ * Voix du compte à rebours de départ. Même politique que la
+ * soundboard : jouée sur tous les téléphones et sur la TV si son
+ * écoute est activée, un seul lecteur par appareil (le son précédent
+ * est coupé), déduplication par identifiant d'étape y compris entre
+ * onglets du même navigateur. Pas d'anti-spam soundboard : la voix
+ * coupe un éventuel son de soundboard au lieu d'être bloquée par lui.
+ */
+export function playCountdownSound(kind: CountdownSound, triggerId: string): boolean {
+  if (!(COUNTDOWN_SOUNDS as readonly string[]).includes(kind)) return false;
+  if (!claimTrigger(triggerId)) return false;
+  lastSfxAt = Date.now();
+  return startSound(kind, 0.9, 'countdown');
+}
+
+/** Annulation du départ : couper la voix en cours, sans toucher au reste. */
+export function stopCountdownSound(): void {
+  if (!player) return;
+  if (!player.src.includes('/audio/countdown/')) return;
+  generation += 1;
+  player.pause();
+  try { player.currentTime = 0; } catch { /* flux déjà fermé */ }
 }

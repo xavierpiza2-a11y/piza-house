@@ -16,6 +16,7 @@ import { TvListenPill } from './TvListenPill';
 import type { AppEvent } from '../lib/events';
 import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../lib/assets3d';
 import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from '../lib/audio';
+import { useCountdownSound } from './CountdownOverlay';
 
 const TOKEN_KEY = 'piza_tv_token';
 const AUTO_DISABLED_KEY = 'piza_tv_auto_pair_disabled';
@@ -50,16 +51,27 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   const initStartedRef = useRef(false);
   const listenEnabledRef = useRef(false);
   const roomSignatureRef = useRef<string | null>(null);
-  // Déduplication : le polling et le temps réel renvoient souvent la même
-  // salle ; ne remplacer l'objet que si son contenu a vraiment changé,
-  // sinon tout l'écran TV se re-rend pour rien.
+  const roomCodeRef = useRef<string | null>(legacyRoomCode || null);
+  const roomVersionRef = useRef<number | null>(null);
+  // Déduplication par version temps réel : le polling léger et le SSE
+  // renvoient souvent le même état ; ne remplacer l'objet que si la
+  // version a changé, sans comparer toute la salle en JSON.
   const setRoomIfChanged = useCallback((next: Room | null) => {
-    const signature = next ? JSON.stringify(next) : null;
+    const signature = next
+      ? (typeof next.realtimeVersion === 'number'
+          ? `v:${next.realtimeVersion}:${next.createdAt || ''}`
+          : JSON.stringify(next))
+      : null;
     if (signature === roomSignatureRef.current) return;
     roomSignatureRef.current = signature;
+    roomVersionRef.current = typeof next?.realtimeVersion === 'number' ? next.realtimeVersion : null;
     setRoom(next);
   }, []);
   useEffect(() => { listenEnabledRef.current = listenEnabled; }, [listenEnabled]);
+
+  // Compte à rebours de départ : bips et GO sur la TV seulement si
+  // son écoute est activée, comme la soundboard et la musique.
+  useCountdownSound(room, listenEnabled);
 
   const storeToken = useCallback((next: string | null) => {
     setToken(next);
@@ -126,16 +138,25 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
 
   // Suivi de la salle courante de l'hôte : changement de jeu, de partie,
   // retour accueil, revanche… tout est détecté ici, sans rouvrir la page.
+  // Poll adaptatif et léger : 1,2 s en attente d'une salle, 5 s en
+  // secours quand une salle est affichée (le SSE porte le temps réel,
+  // le poll ne renvoie alors qu'un accusé de version).
   useEffect(() => {
     if (!token || legacyRoomCode) return;
     let cancelled = false;
+    let timer: number | null = null;
     const poll = async () => {
-      const result = await getTvState(token);
+      const result = await getTvState(token, {
+        roomCode: roomCodeRef.current,
+        version: roomVersionRef.current,
+      });
       if (cancelled) return;
+      let delay = 1200;
       if (result.status === 'invalid') {
         try { localStorage.setItem(AUTO_DISABLED_KEY, '1'); } catch { /* ignore */ }
         storeToken(null);
         setRoomIfChanged(null);
+        roomCodeRef.current = null;
         setRoomCode(null);
         setStatus('Écran TV déconnecté ou expiré. Scanne le nouveau QR code pour le reconnecter.');
         initStartedRef.current = true;
@@ -143,14 +164,19 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
         return;
       }
       if (result.status === 'ok') {
+        roomCodeRef.current = result.roomCode;
         setRoomCode(result.roomCode);
         if (!result.roomCode) setRoomIfChanged(null);
-        else if (result.room) setRoomIfChanged(result.room as Room);
+        else if (result.changed && result.room) setRoomIfChanged(result.room as Room);
+        delay = result.roomCode ? 5000 : 1200;
       }
+      timer = window.setTimeout(() => void poll(), delay);
     };
     void poll();
-    const interval = window.setInterval(() => void poll(), 1200);
-    return () => { cancelled = true; window.clearInterval(interval); };
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [token, legacyRoomCode, beginPairing, storeToken, setRoomIfChanged]);
 
   // Temps réel de la salle affichée + soundboard diffusée à tous.
@@ -159,7 +185,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   // écoute est activée.
   useEffect(() => {
     if (!roomCode) return;
-    preloadSoundboard();
+    roomCodeRef.current = roomCode;
     const onSfx = (trigger: SoundboardTrigger) => {
       if (trigger.protocol !== 3) return;
       if (!listenEnabledRef.current) return;
@@ -226,6 +252,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       }
     } catch { /* le bouton des lecteurs reste en secours */ }
     void unlockSoundboard();
+    preloadSoundboard({ immediate: true });
     setListenEnabled(true);
   };
 

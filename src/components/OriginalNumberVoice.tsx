@@ -185,7 +185,7 @@ export const OriginalNumberVoice: React.FC<{
     const firstObservation = !initializedRef.current;
     initializedRef.current = true;
 
-    if (hardSilent || room.phase === 'lobby') {
+    if (hardSilent || room.phase === 'lobby' || room.phase === 'countdown') {
       queueGenerationRef.current += 1;
       queueRef.current = Promise.resolve();
       player.stop();

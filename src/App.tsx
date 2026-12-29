@@ -96,6 +96,7 @@ import {
 } from './lib/reconnect';
 import { GameSessionBar } from './components/GameSessionBar';
 import { MascotteHome, MascotteTransitionOverlay } from './components/Mascotte';
+import { CountdownOverlay } from './components/CountdownOverlay';
 import type { MascotteTransition } from './lib/mascotte';
 import { EventThemeLayer, applyEventDocumentTheme } from './components/EventTheme';
 import { EVENT_PREVIEW_KEY, EVENT_REFRESH_EVENT, type AppEvent } from './lib/events';
@@ -337,7 +338,9 @@ export const App: React.FC = () => {
       }
     };
     publish();
-    const interval = setInterval(publish, 4000);
+    // Changement de salle publié immédiatement par l'effet ; ensuite
+    // simple battement de présence toutes les 30 s.
+    const interval = setInterval(publish, 30000);
     return () => clearInterval(interval);
   }, [tvMode, isMJ, roomCode]);
 
@@ -823,11 +826,20 @@ export const App: React.FC = () => {
       musicStartedAt: ts(),
     };
     const saved = await dbSet(`rooms/${roomCode}`, updated);
-    // Ne jamais réappliquer `updated` : c'est l'état de salon, sans le
-    // premier numéro tiré par le serveur au passage en partie. Le
-    // réappliquer écrasait le numéro reçu par SSE chez l'hôte : il ne
-    // s'affichait pas et n'était pas annoncé. Le serveur renvoie son
-    // état officiel ; à défaut, la diffusion SSE fait foi.
+    // Le serveur ne lance pas la manche tout de suite : il pose le
+    // compte à rebours cinq… partez (phase « countdown »), puis
+    // démarre la partie à l'échéance. Ne jamais réappliquer `updated` :
+    // c'est l'état de salon, sans l'échéance ni le premier numéro tiré
+    // par le serveur au GO. Le serveur renvoie son état officiel ; à
+    // défaut, la diffusion SSE fait foi.
+    if (saved) setRoom(saved);
+  };
+
+  // Annulation du départ pendant le compte à rebours : retour au
+  // salon pour tout le monde, la partie n'a pas commencé.
+  const handleCancelCountdown = async () => {
+    if (!roomCode || !isMJ) return;
+    const saved = await dbSet(`rooms/${roomCode}/phase`, 'lobby');
     if (saved) setRoom(saved);
   };
 
@@ -861,6 +873,11 @@ export const App: React.FC = () => {
 
   const handleStopGame = async () => {
     if (!roomCode || !isMJ || !room) return;
+    if (room.phase === 'countdown') {
+      if (!confirm('Annuler le départ et revenir au salon ?')) return;
+      await handleCancelCountdown();
+      return;
+    }
     const complete = isNumberGameType(room.gameType)
       ? Object.values(room.bingo?.milestones || {}).some((m) => !!m.carton)
       : (room.phase === 'reveal' || room.phase === 'interlude')
@@ -1120,7 +1137,9 @@ export const App: React.FC = () => {
     if (screen === 'game' && room) {
       const pureMJ = isMJ && !room.hostPlays;
 
-      if (room.phase === 'lobby') {
+      // Salon, y compris pendant le compte à rebours de départ :
+      // l'overlay 5, 4, 3, 2, 1, GO se pose par-dessus (voir plus bas).
+      if (room.phase === 'lobby' || room.phase === 'countdown') {
         if (isMJ) {
           return (
             <HostLobbyScreen
@@ -1373,11 +1392,11 @@ export const App: React.FC = () => {
   const isNavVisible = !tvMode && screen === 'home' && ['home', 'leaderboard', 'friends', 'shop', 'profile'].includes(currentTab);
 
   // Background selection: Menu screens vs. Specific in-game launched
-  const isGameLaunched = screen === 'game' && !!room && ['music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase);
+  const isGameLaunched = screen === 'game' && !!room && ['countdown', 'music', 'round', 'reveal', 'interlude', 'scores'].includes(room.phase);
   const isLotoMultiLaunched = isGameLaunched && room?.gameType === 'loto_traditionnel' && (room.lotoCardsPerPlayer || room.bingo?.cardsPerPlayer || 1) > 1;
   const isPlayerLobby = screen === 'game' && !!room && room.phase === 'lobby' && !isMJ;
   const showGameSessionBar = !tvMode && screen === 'game' && !!room && !!roomCode && (isGameLaunched || isPlayerLobby);
-  const canActInGameSession = !!room && (['music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
+  const canActInGameSession = !!room && (['countdown', 'music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
 
   let currentBgKind: BackgroundKind = 'menu';
   if (isGameLaunched && room) {
@@ -1414,6 +1433,13 @@ export const App: React.FC = () => {
         transition={mascotteTransition}
         onDone={() => setMascotteTransition(null)}
       />
+
+      {/* Compte à rebours de départ 5, 4, 3, 2, 1, GO avec son et
+          mascotte, synchronisé téléphones et TV par l'échéance
+          serveur. Non bloquant, annulation hôte retour salon. */}
+      {!tvMode && screen === 'game' && room && (room.phase === 'countdown' || room.phase === 'music') && (
+        <CountdownOverlay room={room} isHost={isMJ} onCancel={handleCancelCountdown} />
+      )}
 
       {showGameSessionBar ? (
         <div className={`game-shell ${isLotoMultiLaunched ? 'loto-multi-shell' : ''}`}>

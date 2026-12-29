@@ -461,9 +461,17 @@ export function updateHostPresence(
   const now = options.now ?? Date.now();
   const presence = requirePresenceId(presenceId);
   const pruned = pruneExpired(state, now).state;
+  const normalizedRoomCode = normalizeRoomCode(roomCode);
+  const existing = pruned.hostPresence[presence];
+  // Présence chaude : même salle signalée en boucle par l'hôte, on ne
+  // réécrit pas l'état TV à chaque ping. Un battement toutes les
+  // 30 s suffit pour l'admin et la purge.
+  if (existing && existing.roomCode === normalizedRoomCode && now - existing.updatedAt < 30_000) {
+    return { state: pruned, presence: existing };
+  }
   const record: HostPresenceRecord = {
     presenceId: presence,
-    roomCode: normalizeRoomCode(roomCode),
+    roomCode: normalizedRoomCode,
     updatedAt: now,
   };
   return {

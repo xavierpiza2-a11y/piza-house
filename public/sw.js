@@ -1,10 +1,44 @@
-// Piza-House : service worker minimal.
-// Aucun cache des pages, API, sessions ou donnees.
+// Piza-House : service worker prudent.
+// Cache-first uniquement pour les fichiers immuables ou versionnés :
+// assets Vite hashés, audio soundboard versionné (?v=), icônes
+// versionnées par l'événement. Jamais de cache pour les pages, l'API,
+// les sessions, les salles ou les réponses.
+const CACHE_NAME = "piza-house-static-v2";
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+function isCacheable(url) {
+  if (url.pathname.startsWith("/assets/")) return true;
+  if (url.pathname.startsWith("/audio/") && url.searchParams.has("v")) return true;
+  if (url.pathname.startsWith("/icons/") && url.searchParams.has("v")) return true;
+  return false;
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (!isCacheable(url)) return;
 
-  // Laisser le navigateur effectuer la requete normalement.
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+      const response = await fetch(event.request);
+      if (response.ok) {
+        cache.put(event.request, response.clone()).catch(() => {});
+      }
+      return response;
+    })
+  );
 });

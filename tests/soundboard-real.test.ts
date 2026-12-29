@@ -11,7 +11,7 @@ describe('soundboard vrais sons et phrases animateur',()=>{
  });
  test('aucun ancien son synthétique ni repli, lecteur unique dédupliqué',()=>{
   const audio=read('src/lib/audio.ts');
-  expect(audio).toContain('SOUND_VERSION = 3');
+  expect(audio).toContain('SOUND_VERSION = 4');
   expect(audio).toContain('claimTrigger');
   expect(audio).toContain('SILENT_WAV');
   expect(audio).not.toContain('bell.mp3');

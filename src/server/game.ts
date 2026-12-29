@@ -211,6 +211,7 @@ export function sanitizeRoomForClient<T>(input: T): T {
     // Ancien déclencheur soundboard persisté : jamais exposé, sinon
     // chaque ancien client le rejoue sur son téléphone.
     sfxTrigger: _sfx,
+    realtimeVersion: _realtimeVersion,
     ...rest
   } = room as unknown as Record<string, unknown>;
   if (!Array.isArray(room.questions)) {
@@ -286,6 +287,12 @@ export function sanitizeRoomForClient<T>(input: T): T {
     ...(bingo ? { bingo } : {}),
     questions: room.questions.map((q, i) => {
       if (i <= upTo) return q;
+      // Compte à rebours de départ : même les choix de la première
+      // manche restent masqués jusqu'au GO (l'URL reste pour le
+      // préchargement audio de l'hôte, titre et réponse masqués).
+      if (room.phase === 'countdown' && i === room.currentQ) {
+        return { ...q, title: '', choices: [], answer: -1 };
+      }
       if (i === room.currentQ) return { ...q, title: '', answer: -1 };
       return { ...q, title: '', url: '', choices: [], answer: -1 };
     }),
