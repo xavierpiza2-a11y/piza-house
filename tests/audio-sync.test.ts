@@ -202,7 +202,7 @@ describe('lecteur hôte : extrait natif préchargé, widget en repli', () => {
     expect(audioLib).toContain("!player.paused && player.src && !player.src.startsWith('data:')");
     expect(app).not.toContain("window.addEventListener('pointerdown', unlock, { once: true })");
     // Nouveau cache statique : le téléphone récupère le bundle corrigé.
-    expect(serviceWorker).toContain('piza-house-static-v20');
+    expect(serviceWorker).toContain('piza-house-static-v21');
   });
 
   test('preconnect aux domaines Deezer', () => {

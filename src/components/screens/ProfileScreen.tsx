@@ -9,6 +9,7 @@ import { Icon3D } from '../Icon3D';
 import { LegalLinks } from '../LegalModal';
 import { MascotteSettingToggle } from '../Mascotte';
 import type { LegalPage } from '../../lib/legal';
+import { PROFILE_STAT_BOARDS, buildProfileStats, type ProfileStatCard } from '../../lib/profileStats';
 import {
   JOKER_FALLBACK,
   JOKER_ORDER,
@@ -36,11 +37,12 @@ interface ProfileScreenProps {
   onOpenLegal: (page: LegalPage) => void;
 }
 
-type ProfileSection = 'style' | 'jokers' | 'badges' | 'settings' | 'help' | 'admin';
+type ProfileSection = 'stats' | 'style' | 'jokers' | 'badges' | 'settings' | 'help' | 'admin';
 type BadgeFilter = 'all' | 'unlocked' | 'locked' | 'favorites';
 
 
 const SECTION_META: Record<ProfileSection, { name: string; icon: string; detail: string }> = {
+  stats: { name: 'Mes statistiques', icon: '📊', detail: 'Général et chaque jeu, en détail' },
   style: { name: 'Mon style', icon: '✨', detail: 'Cadre, halo, titre, tampon et victoire' },
   jokers: { name: 'Mes jokers', icon: '🃏', detail: 'Inventaire et boutique' },
   badges: { name: 'Badges & Succès', icon: '🏅', detail: 'Familles, progression et favoris' },
@@ -69,27 +71,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenLegal,
 }) => {
   const [section, setSection] = useState<ProfileSection>('style');
+  const [statsBoard, setStatsBoard] = useState('general');
+  const [statsMenuOpen, setStatsMenuOpen] = useState(false);
   const [badgeFilter, setBadgeFilter] = useState<BadgeFilter>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [openFamilies, setOpenFamilies] = useState<string[]>(() => BADGE_FAMILIES[0] ? [BADGE_FAMILIES[0].id] : []);
+  const statsPickerRef = useRef<HTMLDivElement>(null);
   const filterPickerRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Partial<Record<ProfileSection, HTMLElement | null>>>({});
+  const statsItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const filterItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const sections = useMemo<ProfileSection[]>(() => (
     profile?.isAdmin
-      ? ['style', 'jokers', 'badges', 'settings', 'help', 'admin']
-      : ['style', 'jokers', 'badges', 'settings', 'help']
+      ? ['stats', 'style', 'jokers', 'badges', 'settings', 'help', 'admin']
+      : ['stats', 'style', 'jokers', 'badges', 'settings', 'help']
   ), [profile?.isAdmin]);
 
   useEffect(() => {
-    if (!filterMenuOpen) return undefined;
+    if (!filterMenuOpen && !statsMenuOpen) return undefined;
     const onPointerDown = (event: PointerEvent) => {
       if (filterMenuOpen && !filterPickerRef.current?.contains(event.target as Node)) setFilterMenuOpen(false);
+      if (statsMenuOpen && !statsPickerRef.current?.contains(event.target as Node)) setStatsMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setFilterMenuOpen(false);
+        setStatsMenuOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -98,7 +106,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [filterMenuOpen]);
+  }, [filterMenuOpen, statsMenuOpen]);
 
 
   const openSection = (next: ProfileSection, scroll = true) => {
@@ -225,7 +233,94 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
+  const renderStatCards = (cards: ProfileStatCard[]) => (
+    <div className="profile-stat-mini-grid">
+      {cards.map((statCard, index) => (
+        <div key={`${statCard.label}-${index}`} className="profile-stat-mini">
+          <span className="profile-stat-mini-value">{statCard.value}</span>
+          <span className="profile-stat-mini-label">{statCard.label}</span>
+          {statCard.detail && <span className="profile-stat-mini-detail">{statCard.detail}</span>}
+        </div>
+      ))}
+    </div>
+  );
+
   const sectionContent = (id: ProfileSection) => {
+    if (id === 'stats') {
+      const currentBoard = PROFILE_STAT_BOARDS.find((board) => board.id === statsBoard) || PROFILE_STAT_BOARDS[0];
+      const jokerCounts = JOKER_ORDER.map((jokerId) => inventoryCount(jokerInventory, jokerId));
+      const statsView = buildProfileStats(profile, statsBoard, {
+        badgesUnlocked: unlockedCount,
+        badgesTotal: BADGE_DEFINITIONS.length,
+        jokerStock: jokerCounts.reduce((sum, value) => sum + value, 0),
+        jokerTypes: jokerCounts.filter((value) => value > 0).length,
+      });
+      return (
+        <>
+          <div className="profile-picker profile-stats-picker" ref={statsPickerRef}>
+            <button
+              type="button"
+              className="profile-current"
+              aria-haspopup="menu"
+              aria-expanded={statsMenuOpen}
+              aria-controls="profile-stats-menu"
+              aria-label={`Statistiques de : ${currentBoard.name}. Changer de jeu`}
+              onClick={() => setStatsMenuOpen((open) => !open)}
+            >
+              <span className="profile-current-text">
+                <span className="profile-current-kicker">Statistiques de</span>
+                <span className="profile-current-name"><span aria-hidden="true">{currentBoard.emoji}</span> {currentBoard.name}</span>
+              </span>
+              <span className="profile-current-action">Changer <span className={`profile-chevron ${statsMenuOpen ? 'open' : ''}`} aria-hidden="true">▾</span></span>
+            </button>
+            {statsMenuOpen && (
+              <div
+                id="profile-stats-menu"
+                className="profile-menu"
+                role="menu"
+                aria-label="Choisir les statistiques à afficher"
+                onKeyDown={(event) => menuKeyboard(event, statsItemRefs)}
+              >
+                <div className="profile-menu-title">📊 Choisis ton jeu</div>
+                <div className="profile-choice-grid">
+                  {PROFILE_STAT_BOARDS.map((board, index) => (
+                    <button
+                      key={board.id}
+                      ref={(el) => { statsItemRefs.current[index] = el; }}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={statsBoard === board.id}
+                      className={`profile-choice ${statsBoard === board.id ? 'selected' : ''}`}
+                      onClick={() => {
+                        setStatsBoard(board.id);
+                        setStatsMenuOpen(false);
+                      }}
+                    >
+                      <span className="profile-choice-icon" aria-hidden="true">{board.emoji}</span>
+                      <span className="profile-choice-name">{board.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          {renderStatCards(statsView.main)}
+          {statsView.blocks.map((block) => (
+            <div key={block.title} className="profile-stat-block">
+              <div className="profile-stat-block-title">{block.title}</div>
+              {renderStatCards(block.cards)}
+            </div>
+          ))}
+          {statsView.footer.length > 0 && (
+            <div className="profile-stat-block profile-stat-footer">
+              {renderStatCards(statsView.footer)}
+            </div>
+          )}
+          <p className="profile-stat-note">« — » : historique ancien non enregistré, jamais inventé.</p>
+        </>
+      );
+    }
+
     if (id === 'style') {
       return (
         <div className="profile-style-grid">
@@ -512,8 +607,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <div className="sl">Bonnes rép.</div>
         </div>
         <div className="stat-box">
-          <div className="sv">{st.best || 0}</div>
-          <div className="sl">Best score</div>
+          <div className="sv">{st.wins || 0}</div>
+          <div className="sl">Victoires</div>
         </div>
       </div>
 
