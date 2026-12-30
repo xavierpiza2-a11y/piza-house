@@ -141,8 +141,8 @@ describe('échelle 30 niveaux', () => {
     expect(badges).toEqual(expect.arrayContaining(['quine_1', 'stars_earned_300']));
   });
 
-  test('catalogue en 8 familles avec paliers et raretés', () => {
-    expect(BADGE_FAMILIES).toHaveLength(8);
+  test('catalogue en 9 familles avec paliers et raretés', () => {
+    expect(BADGE_FAMILIES).toHaveLength(9);
     expect(BADGE_DEFINITIONS.length).toBeGreaterThanOrEqual(30);
     for (const family of BADGE_FAMILIES) {
       expect(BADGE_DEFINITIONS.some((b) => b.family === family.id)).toBe(true);

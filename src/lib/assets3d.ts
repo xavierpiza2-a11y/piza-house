@@ -73,6 +73,7 @@ import categoryGeneriquesTv from '../assets/images/3d/category-generiques-tv.web
 import categoryDuos from '../assets/images/3d/category-duos-celebres.webp';
 
 import gameBlindtest from '../assets/images/3d/game-blindtest.webp';
+import gameBlindSurvie from '../assets/images/3d/game-blind-survie.webp';
 import gameBingoClassique from '../assets/images/3d/game-bingo-classique.webp';
 import gameBingoExpress from '../assets/images/3d/game-bingo-express.webp';
 import gameBingoDefi from '../assets/images/3d/game-bingo-defi.webp';
@@ -281,6 +282,7 @@ export const LOGO_IMAGES = {
 /** Visuels 3D des tuiles de jeux de l'accueil. */
 export const GAME_IMAGES: Record<string, string> = {
   blindtest: gameBlindtest,
+  blind_survie: gameBlindSurvie,
   bingo_classique: gameBingoClassique,
   bingo_express: gameBingoExpress,
   bingo_defi: gameBingoDefi,
@@ -357,7 +359,7 @@ export function backgroundImageForEvent(kind: BackgroundKind, event?: AppEvent |
  */
 export function backgroundKindForTv(gameType?: string | null, phase?: string | null): BackgroundKind {
   if (!gameType || !phase || phase === 'lobby' || phase === 'waiting' || phase === 'pairing') return 'menu';
-  if (gameType === 'blindtest') return 'blindtest';
+  if (gameType === 'blindtest' || gameType === 'blind_survie') return 'blindtest';
   if (gameType === 'quiz' || gameType.startsWith('bingo_') || gameType==='echelle_piza') return 'quiz';
   return 'arcade';
 }

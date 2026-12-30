@@ -5,6 +5,7 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { JokerBar, useMyJoker } from '../JokerBar';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
+import { survieStatusLabel, survieDifficultyLabel, isSurvieSolo } from '../../lib/survie';
 
 interface PlayerGameScreenProps {
   room: Room;
@@ -58,6 +59,10 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   const players = Object.values(room.players || {});
   const ansCount = Object.keys(answers).length;
   const isLast = room.currentQ + 1 >= room.questions.length;
+  const isSurvie = room.gameType === 'blind_survie';
+  const mySurvie = isSurvie ? room.survie?.players[player.id] : undefined;
+  const iAmEliminated = isSurvie && !!room.survie && !mySurvie?.alive;
+  const survieFinished = isSurvie && !!room.survie?.finished;
 
   const audioPending = audioSyncPending(room, ts());
   const joker = useMyJoker({
@@ -120,10 +125,37 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
         </div>
       )}
 
+      {isSurvie && (
+        <div className="final-comment" role="status">
+          {survieFinished
+            ? isSurvieSolo(room)
+              ? `👑 Solo Légende terminé : ${room.survie?.players[player.id]?.correctCount || 0} bonne${(room.survie?.players[player.id]?.correctCount || 0) > 1 ? 's' : ''} réponse${(room.survie?.players[player.id]?.correctCount || 0) > 1 ? 's' : ''} !`
+              : room.survie?.winnerId === player.id
+                ? '👑 Dernier survivant : tu gagnes la partie !'
+                : `👑 ${room.players?.[room.survie?.winnerId || '']?.name || 'Un joueur'} est le dernier survivant !`
+            : iAmEliminated
+              ? '💀 Éliminé : tu es spectateur, tu vois les manches et le classement.'
+              : `❤️ Survie ${survieDifficultyLabel(room.survieDifficulty)} · ${survieStatusLabel(room, player.id)}`}
+          {isReveal && room.survie && (room.survie.lastEliminated.length > 0 || room.survie.lastLifeLost.length > 0 || room.survie.lastShieldSaved.length > 0) && (
+            <div>
+              {room.survie.lastEliminated.map((id) => (
+                <div key={`elim-${id}`}>💀 {room.players?.[id]?.name || id} est éliminé et devient spectateur</div>
+              ))}
+              {room.survie.lastLifeLost.filter((id) => !room.survie!.lastEliminated.includes(id)).map((id) => (
+                <div key={`life-${id}`}>💔 {room.players?.[id]?.name || id} perd une vie · {survieStatusLabel(room, id)}</div>
+              ))}
+              {room.survie.lastShieldSaved.map((id) => (
+                <div key={`shield-${id}`}>🛡️ Le bouclier de {room.players?.[id]?.name || id} l’a sauvé !</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Stage */}
       {!isReveal ? (
         <div className="g-stage">
-          {room.gameType === 'blindtest' ? (
+          {room.gameType === 'blindtest' || isSurvie ? (
             <div className="music-visual">
               <div className="note-bg">🎵</div>
               <div className="bars">
@@ -177,7 +209,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
                       <span className="p-name-main">{p.name}</span>
                       <PlayerTitle player={p} />
                     </div>
-                    <div className="p-status">{has ? '✔️' : '⏳'}</div>
+                    <div className="p-status">{isSurvie && room.survie && !room.survie.players[p.id]?.alive ? '💀' : has ? '✔️' : '⏳'}{isSurvie ? ` ${survieStatusLabel(room, p.id)}` : ''}</div>
                   </div>
                 );
               })}
@@ -228,6 +260,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
                     </div>
                     <span className="reveal-pts">
                       {!pa ? '⏱️ —' : pok ? `✅ +${pa.points}` : '❌'}
+                      {isSurvie ? ` · ${survieStatusLabel(room, pl.id)}` : ''}
                     </span>
                   </div>
                 );
@@ -237,9 +270,11 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
         </div>
       )}
 
-      <div className="joker-bar-wrap">
-        <JokerBar joker={joker} />
-      </div>
+      {!(isSurvie && (room.survieDifficulty === 'legende' || iAmEliminated)) && (
+        <div className="joker-bar-wrap">
+          <JokerBar joker={joker} />
+        </div>
+      )}
 
       {/* Choices Grid */}
       <div className="choices">
@@ -260,7 +295,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
               // Indice : mauvaise réponse éliminée pour ce joueur seul
               cls = 'hint-eliminated';
               disabled = true;
-            } else if (effectiveExpired || audioPending) {
+            } else if (iAmEliminated || effectiveExpired || audioPending) {
               cls = 'dim';
               disabled = true;
             }
@@ -307,7 +342,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
           ) : (
             <>
               <button type="button" className="fab-btn" onClick={onHostNextRound}>
-                {isLast ? '🏆 Scores finals' : '⏭ Manche suivante'}
+                {survieFinished || isLast ? '🏆 Scores finals' : '⏭ Manche suivante'}
               </button>
               <button
                 type="button"

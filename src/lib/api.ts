@@ -4,6 +4,7 @@ import type { AdminPlaylistSummary } from './admin';
 import type { AppEvent, EventStatus, ShopCollectionState } from './events';
 export type { ShopCollectionState } from './events';
 import { LEGAL_VERSION } from './legal';
+import { CLIENT_ASSET_HEADER, CURRENT_CLIENT_ASSET, isClientOutdated } from './clientVersion';
 import { applyRoomPatch, type RoomPatchEvent } from './realtimePatch';
 export type { AppEvent, EventStatus } from './events';
 
@@ -221,16 +222,79 @@ export function authHeaders(extra: Record<string, string> = {}): Record<string, 
 }
 
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const headers = authHeaders((init.headers as Record<string, string>) || {});
+  const headers = authHeaders({
+    ...((init.headers as Record<string, string>) || {}),
+    // Bundle réellement chargé : le serveur refuse de lancer une
+    // partie musicale depuis un onglet/PWA périmé (silence Survie).
+    ...(CURRENT_CLIENT_ASSET ? { [CLIENT_ASSET_HEADER]: CURRENT_CLIENT_ASSET } : {}),
+  });
   // Un 401 sur un endpoint quelconque ne déconnecte plus silencieusement :
   // seule la vérification /auth/me (ensureAuthCurrentUser) tranche.
-  return fetch(url, { ...init, headers });
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 426) {
+    // Version périmée confirmée par le serveur : recharger une fois
+    // récupère le bundle corrigé (garde anti-boucle dans la fonction).
+    reloadForClientUpdate();
+  }
+  return res;
+}
+
+const CLIENT_RELOAD_KEY = 'piza:client-reload-at';
+
+/** Recharge une fois pour récupérer le bundle à jour, jamais en boucle. */
+export function reloadForClientUpdate(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(CLIENT_RELOAD_KEY) || 0);
+    if (Date.now() - last < 30_000) return false;
+    sessionStorage.setItem(CLIENT_RELOAD_KEY, String(Date.now()));
+  } catch { /* sessionStorage indisponible : recharger quand même */ }
+  window.location.reload();
+  return true;
+}
+
+/**
+ * true si le bundle chargé est celui que le serveur sert maintenant.
+ * En cas de doute réseau, true : ne jamais bloquer une partie pour un
+ * contrôle de version injoignable (le garde serveur reste le filet).
+ */
+export async function ensureCurrentClient(): Promise<boolean> {
+  if (!CURRENT_CLIENT_ASSET) return true;
+  try {
+    const res = await fetch(`${API_BASE}/client-version`, { cache: 'no-store' });
+    if (!res.ok) return true;
+    const data = await res.json().catch(() => ({}));
+    return !isClientOutdated(CURRENT_CLIENT_ASSET, data?.asset);
+  } catch {
+    return true;
+  }
 }
 
 export async function getLeaderboard(): Promise<UserProfile[]> {
   const res = await apiFetch(`${API_BASE}/leaderboard`);
   if (!res.ok) return [];
   return (await res.json()) as UserProfile[];
+}
+
+export interface LeaderboardEntry extends UserProfile {
+  points: number;
+  wins: number;
+  podiums: number;
+  games: number;
+  roundsSurvived?: number;
+  bestStreak?: number;
+}
+
+/** Classement général ou spécifique à un jeu (Survie par difficulté). */
+export async function getGameLeaderboard(
+  game: string,
+  difficulty?: string,
+): Promise<LeaderboardEntry[]> {
+  const qs = new URLSearchParams({ game });
+  if (difficulty) qs.set('difficulty', difficulty);
+  const res = await apiFetch(`${API_BASE}/leaderboard?${qs.toString()}`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data?.entries) ? data.entries : [];
 }
 
 // ── LOCAL STORAGE HELPERS ──
@@ -1019,6 +1083,30 @@ export async function preloadNextPreview(
     };
   } catch {
     return { round: null, preview: null };
+  }
+}
+
+// Extrait disparu : le serveur échange la question avec la première
+// suivante jouable plutôt que de lancer une manche silencieuse.
+export async function ensurePlayablePreview(
+  code: string,
+  round: number
+): Promise<{ swapped: boolean; round: number; preview: string | null }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/ensure-playable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...hostTokenHeaders(code) },
+      body: JSON.stringify({ round }),
+    });
+    if (!res.ok) return { swapped: false, round, preview: null };
+    const data = await res.json();
+    return {
+      swapped: !!data?.swapped,
+      round: Number.isInteger(data?.round) ? data.round : round,
+      preview: typeof data?.preview === 'string' && data.preview ? data.preview : null,
+    };
+  } catch {
+    return { swapped: false, round, preview: null };
   }
 }
 

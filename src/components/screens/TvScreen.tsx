@@ -13,6 +13,7 @@ import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
 import type { AppEvent } from '../../lib/events';
 import { BACKGROUND_IMAGES, LOTO_BACKGROUND_IMAGE, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../../lib/assets3d';
 import { echelleThemePackLabel } from '../../lib/echelle';
+import { survieRanking, survieStatusLabel, survieDifficultyLabel, survieAliveIds } from '../../lib/survie';
 import { TvCountdown } from '../CountdownOverlay';
 
 /**
@@ -123,13 +124,16 @@ const TvHeaderTimer: React.FC<{
 export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pairingContent, listenContent, activeEvent }) => {
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
-  const sorted = [...players].sort(
-    (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0) || a.name.localeCompare(b.name),
-  );
+  const isSurvie = room.gameType === 'blind_survie';
+  const sorted = isSurvie
+    ? survieRanking(room).map((id) => room.players[id]).filter(Boolean)
+    : [...players].sort(
+        (a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0) || a.name.localeCompare(b.name),
+      );
   const isBingo = isBingoType(room.gameType);
   const isOriginal = isNumberGameType(room.gameType);
   const isLoto = room.gameType === 'loto_traditionnel';
-  const isBlind = room.gameType === 'blindtest';
+  const isBlind = room.gameType === 'blindtest' || isSurvie;
   const isEchelle = room.gameType==='echelle_piza';
   const phase = room.phase;
   const isReveal = phase === 'reveal';
@@ -200,16 +204,20 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
       if(p.id===room.echelle?.captainId)return{played:true,result:null,gain:0,label:'🧭 capitaine'};
       return{played:true,result:null,gain:0,label:room.echelle?.stage==='ranking'?'🎙️ répond à voix haute':'⏳ écoute le thème'};
     }
+    const survieLabel = isSurvie ? survieStatusLabel(room, p.id) : '';
+    if (isSurvie && room.survie && !room.survie.players[p.id]?.alive && room.survie.winnerId !== p.id) {
+      return { played: false, result: null, gain: 0, label: survieLabel };
+    }
     const answer = answers[p.id];
-    if (!answer) return { played: false, result: null, gain: 0, label: phase === 'music' ? '⏳ réfléchit…' : '— pas répondu' };
-    if (!showResult) return { played: true, result: null, gain: 0, label: '✅ a répondu' };
+    if (!answer) return { played: false, result: null, gain: 0, label: `${phase === 'music' ? '⏳ réfléchit…' : '— pas répondu'}${survieLabel ? ` · ${survieLabel}` : ''}` };
+    if (!showResult) return { played: true, result: null, gain: 0, label: `✅ a répondu${survieLabel ? ` · ${survieLabel}` : ''}` };
     const correct = !!statusQ && answer.choice === statusQ.answer;
     const choiceText = statusQ?.choices?.[answer.choice];
     return {
       played: true,
       result: correct ? 'correct' : 'wrong',
       gain: correct ? answer.points || 0 : 0,
-      label: choiceText ? `Réponse ${CHOICE_LETTERS[answer.choice] || answer.choice + 1} — ${choiceText}${correct ? ' ✅' : ' ❌'}` : correct ? '✅ bonne réponse' : '❌ raté',
+      label: `${choiceText ? `Réponse ${CHOICE_LETTERS[answer.choice] || answer.choice + 1} — ${choiceText}${correct ? ' ✅' : ' ❌'}` : correct ? '✅ bonne réponse' : '❌ raté'}${isSurvie ? ` · ${survieStatusLabel(room, p.id)}` : ''}`,
     };
   };
 
@@ -229,9 +237,11 @@ export const TvScreen: React.FC<TvScreenProps> = ({ room, roomCode, waiting, pai
         ? 'Classement final'
         : phase === 'interlude'
           ? `Interlude${totalRounds ? ` · manche ${Math.min(statusRound + 1, totalRounds)}/${totalRounds}` : ''}`
-          : totalRounds
-            ? `Manche ${Math.min(room.currentQ + 1, totalRounds)}/${totalRounds}`
-            : 'Manche';
+          : isSurvie
+            ? `❤️ Survie ${survieDifficultyLabel(room.survieDifficulty)} · Manche ${room.currentQ + 1} · ${survieAliveIds(room).length} en vie`
+            : totalRounds
+              ? `Manche ${Math.min(room.currentQ + 1, totalRounds)}/${totalRounds}`
+              : 'Manche';
 
   const footerStatus = room.pausedAt
     ? "⏸️ Pause — en attente du retour de l'hôte"

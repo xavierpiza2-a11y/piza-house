@@ -5,6 +5,7 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { Soundboard } from '../Soundboard';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
+import { survieStatusLabel, survieDifficultyLabel, survieAliveIds, isSurvieSolo } from '../../lib/survie';
 
 interface HostGameScreenProps {
   room: Room;
@@ -39,6 +40,9 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
   const ansCount = Object.keys(answers).length;
   const isReveal = room.phase === 'reveal';
   const isLast = room.currentQ + 1 >= room.questions.length;
+  const isSurvie = room.gameType === 'blind_survie';
+  const survieFinished = isSurvie && !!room.survie?.finished;
+  const aliveCount = isSurvie ? survieAliveIds(room).length : players.length;
 
   const arcOffset = CIRC * (1 - timeLeft / maxTime);
   const timerColor = timeLeft <= 0 ? 'rgba(255,255,255,.4)' : timeLeft <= 3 ? '#ffd7d0' : '#fff';
@@ -69,7 +73,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
           </span>
         </div>
         <div className="g-label">
-          Manche {room.currentQ + 1}/{room.questions.length}
+          {isSurvie ? `❤️ Survie ${survieDifficultyLabel(room.survieDifficulty)} · Manche ${room.currentQ + 1} · ${aliveCount} en vie` : `Manche ${room.currentQ + 1}/${room.questions.length}`}
         </div>
         <div className="g-score">
           <span className="g-score-num text-base">
@@ -115,7 +119,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
                           <span className="p-name-main">{p.name}</span>
                           <PlayerTitle player={p} />
                         </div>
-                        <div className="p-status">{ans ? '✔️' : '⏳'}</div>
+                        <div className="p-status">{isSurvie && room.survie && !room.survie.players[p.id]?.alive ? '💀 spectateur' : ans ? '✔️' : '⏳'}{isSurvie ? ` ${survieStatusLabel(room, p.id)}` : ''}</div>
                       </div>
                     );
                   })}
@@ -135,6 +139,14 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
                 </div>
               </div>
 
+              {isSurvie && room.survie && (room.survie.lastEliminated.length > 0 || room.survie.lastLifeLost.length > 0 || room.survie.lastShieldSaved.length > 0) && (
+                <div className="final-comment" role="status">
+                  {room.survie.lastEliminated.map((id) => <div key={id}>💀 {room.players?.[id]?.name || id} est éliminé et devient spectateur</div>)}
+                  {room.survie.lastLifeLost.filter((id) => !room.survie!.lastEliminated.includes(id)).map((id) => <div key={id}>💔 {room.players?.[id]?.name || id} perd une vie</div>)}
+                  {room.survie.lastShieldSaved.map((id) => <div key={id}>🛡️ Le bouclier de {room.players?.[id]?.name || id} l’a sauvé !</div>)}
+                  {survieFinished && <div>{isSurvieSolo(room) ? '👑 Solo Légende terminé !' : `👑 ${room.players?.[room.survie.winnerId || '']?.name || 'Un joueur'} est le dernier survivant !`}</div>}
+                </div>
+              )}
               <div className="ans-list-card">
                 <div className="ans-bar-label">
                   <span>Résultats</span>
@@ -157,6 +169,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
                         </div>
                         <span className="reveal-pts">
                           {!a ? '⏱️ —' : ok ? `✅ +${a.points}` : '❌'}
+                          {isSurvie ? ` · ${survieStatusLabel(room, p.id)}` : ''}
                         </span>
                       </div>
                     );
@@ -184,7 +197,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
             className="btn btn-dark"
             onClick={onNextRound}
           >
-            {isLast ? '🏆 Classement final !' : '➡️ Manche suivante'}
+            {survieFinished || isLast ? '🏆 Classement final !' : '➡️ Manche suivante'}
           </button>
         )}
       </div>

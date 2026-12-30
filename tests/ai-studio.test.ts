@@ -35,9 +35,9 @@ const finalValues = {
 };
 
 describe('Studio IA — jeux et blocs', () => {
-  test('sept jeux actuels, pas de Quiz', () => {
+  test('huit jeux actuels, pas de Quiz', () => {
     expect(STUDIO_GAMES.map((g) => g.id)).toEqual([
-      'blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel', 'echelle_piza',
+      'blindtest', 'blind_survie', 'bingo_classique', 'bingo_express', 'bingo_defi', 'bingo_original', 'loto_traditionnel', 'echelle_piza',
     ]);
   });
 
@@ -45,6 +45,7 @@ describe('Studio IA — jeux et blocs', () => {
     expect(studioBlocksForGame('bingo_original')).toEqual(['finalScores']);
     expect(studioBlocksForGame('loto_traditionnel')).toEqual(['finalScores']);
     expect(studioBlocksForGame('echelle_piza')).toEqual(['finalScores']);
+    expect(studioBlocksForGame('blind_survie')).toEqual(['interlude', 'finalScores']);
     for (const game of ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi'] as const) {
       expect(studioBlocksForGame(game)).toEqual(['generation', 'interlude', 'finalScores']);
     }

@@ -116,6 +116,12 @@ function claimTrigger(triggerId: string): boolean {
 export function unlockSoundboard(): Promise<boolean> {
   if (unlocked) return Promise.resolve(true);
   if (unlockPromise) return unlockPromise;
+  // Un vrai son est déjà en cours de lecture (voix du compte à
+  // rebours ou soundboard) : ne jamais le couper pour un amorçage
+  // silencieux. Le prochain geste réessaiera si besoin.
+  if (player && !player.paused && player.src && !player.src.startsWith('data:')) {
+    return Promise.resolve(false);
+  }
   const audio = ensurePlayer();
   const currentGeneration = generation;
   unlockPromise = (async () => {

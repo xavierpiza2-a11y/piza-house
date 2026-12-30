@@ -12,7 +12,7 @@ import { missingOneCards, playerBingoCards } from './bingo';
 export function isInterludeEligible(gameType?: string): boolean {
   if (!gameType || isArcadeType(gameType)) return false;
   if (isNumberGameType(gameType)) return false;
-  return gameType === 'blindtest' || gameType === 'quiz' || isBingoType(gameType);
+  return gameType === 'blindtest' || gameType === 'blind_survie' || gameType === 'quiz' || isBingoType(gameType);
 }
 
 export interface InterludeDecisionInput {
@@ -114,7 +114,19 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
     : [];
   const suspense = suspenseList.length ? suspenseList.join(' · ') : 'personne à une case près';
 
-  const context = isBingo
+  const survieContext = room.gameType === 'blind_survie' && room.survie
+    ? [
+        room.survie.lastEliminated.length
+          ? `Éliminés spectateurs : ${room.survie.lastEliminated.map(nameOf).join(', ')}.`
+          : 'Aucun éliminé cette manche.',
+        room.survie.lastLifeLost.length
+          ? `Vies perdues : ${room.survie.lastLifeLost.map(nameOf).join(', ')}.`
+          : '',
+        `Survivants : ${Object.entries(room.survie.players).filter(([, ps]) => ps.alive).map(([id]) => nameOf(id)).join(', ') || 'aucun'}.`,
+        'C’est un Blind Test Survie : parle de vies, de cœurs, d’éliminés spectateurs et du dernier survivant.',
+      ].filter(Boolean).join('\n')
+    : '';
+  const context = survieContext || (isBingo
     ? [
         `Événements de la manche : ${announcements}.`,
         `Suspense : ${suspense}.`,
@@ -122,7 +134,7 @@ export function buildInterludeContext(room: Room, roundIdx: number): InterludeCo
           ? 'C’est un bingo à numéros : parle de boules, de numéros et de grilles, jamais de musique.'
           : 'Les joueurs tamponnent leur grille : parle de cases, de tampons, de quine et de carton plein.',
       ].join('\n')
-    : '';
+    : '');
 
   // Commentaire de secours si l'IA échoue : adapté bingo, la partie continue.
   const topAnnouncement = roundAnnouncements[roundAnnouncements.length - 1];

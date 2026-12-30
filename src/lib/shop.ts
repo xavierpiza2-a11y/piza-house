@@ -179,7 +179,7 @@ export const MAX_JOKERS_PER_GAME = 3;
 // échange, bouclier, double. Jeux à numéros (Bingo
 // Original, Loto traditionnel) : étoiles doublées uniquement.
 export function applicableJokersForGame(gameType?: string): JokerId[] {
-  if (gameType === 'blindtest') return ['hint', 'time', 'shield', 'double'];
+  if (gameType === 'blindtest' || gameType === 'blind_survie') return ['hint', 'time', 'shield', 'double'];
   if (gameType === 'bingo_classique' || gameType === 'bingo_express' || gameType === 'bingo_defi') {
     return ['time', 'second', 'regrid', 'catchup', 'souvenir', 'swap', 'shield', 'double'];
   }

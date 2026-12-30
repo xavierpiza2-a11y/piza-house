@@ -12,6 +12,7 @@ export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerSta
 export type BingoGameType = 'bingo_express' | 'bingo_classique' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel';
 export type GameType =
   | 'blindtest'
+  | 'blind_survie'
   | 'echelle_piza'
   | BingoGameType
   // Anciens modes : lisibles pour les salles/parties enregistrées héritées,
@@ -41,9 +42,10 @@ export const isNumberGameType = (t?: string): t is (typeof NUMBER_GAME_TYPES)[nu
 
 // Dossiers de playlists : un par jeu musical, accessibles uniquement
 // depuis le jeu correspondant. Bingo Original (numéros) n'a pas de dossier.
-export type PlaylistGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi';
+export type PlaylistGameType = 'blindtest' | 'blind_survie' | 'bingo_classique' | 'bingo_express' | 'bingo_defi';
 export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
   'blindtest',
+  'blind_survie',
   'bingo_classique',
   'bingo_express',
   'bingo_defi',
@@ -54,7 +56,7 @@ export const isPlaylistGameType = (t?: string): t is PlaylistGameType =>
 // Anciens modes retirés (parties enregistrées/salles héritées)
 export function normalizeGameType(t?: string): GameType {
   if (
-    t === 'blindtest' || t === 'echelle_piza' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||
+    t === 'blindtest' || t === 'blind_survie' || t === 'echelle_piza' || t === 'frenzy' || t === 'quiz' || t === 'catch' ||
     t === 'memory' || t === 'reflex' || isBingoType(t)
   ) return t as GameType;
   return 'quiz';
@@ -189,6 +191,34 @@ export interface EchelleState {
   responses:Record<string,EchelleResponse>; ranking:string[]; roundPoints?:number; captainRoundPoints?:number; roundPlayerPoints?:Record<string,number>; perfect?:boolean;
   exactCount?:number; secondChanceArmed?:boolean; secondChanceUsed?:boolean; history:EchelleHistory[];
 }
+
+// ── Blind Test Survie ──
+// Débutant : survie par points, élimination progressive du dernier.
+// Habitué : 3 vies. Légende : 1 erreur ou pas de réponse = éliminé,
+// aucun joker. État public : vies, éliminés spectateurs, gagnant.
+export type SurvieDifficulty = 'debutant' | 'habitue' | 'legende';
+export interface SurviePlayerState {
+  alive: boolean;
+  lives?: number; // Habitué uniquement (3 au départ)
+  eliminatedRound?: number;
+  rank?: number; // rang final quand il est connu (1 = dernier survivant)
+  survivedRounds: number;
+  correctCount: number;
+  spectator?: boolean; // rejoint après le départ : regarde, ne joue pas
+  shieldSaved?: boolean; // le bouclier a déjà sauvé ce joueur
+}
+export interface SurvieState {
+  difficulty: SurvieDifficulty;
+  players: Record<string, SurviePlayerState>;
+  startedPlayerIds: string[];
+  lastAppliedRound: number; // dernière manche dont les éliminations sont appliquées
+  lastEliminated: string[];
+  lastLifeLost: string[];
+  lastShieldSaved: string[];
+  winnerId?: string;
+  finished: boolean;
+}
+
 export interface RoomFinish {
   reason: 'natural' | 'host_stopped';
   completed: boolean;
@@ -252,6 +282,10 @@ export interface Room {
   echelle?: EchelleState;
   echelleRounds?: number;
   echelleThemePack?: EchelleThemePackId;
+  // Blind Test Survie : difficulté choisie par l'hôte avant le salon
+  // (catégorie puis difficulté), état public des vies/éliminations.
+  survieDifficulty?: SurvieDifficulty;
+  survie?: SurvieState;
   echelleInternal?: { intensities:Record<string,number>; assignments?:Record<string,number>; themeIds:string[]; captainOrder:string[]; currentTheme?:EchelleTheme; hint?:{playerId:string;range:string;round:number} };
   // Interne serveur uniquement : jamais renvoyé aux clients
   // (correspondance case -> index du pool / prédicat catégorie, justesse des tentatives)
@@ -341,6 +375,16 @@ export interface UserStats {
   eventGames?: number; eventWins?: number; noel2026Games?: number; saintValentinGames?: number; paquesGames?: number; halloweenGames?: number; eteGames?: number; anniversaireGames?: number;
   purchases?: number; avatarPurchases?: number; cosmeticPurchases?: number;
   jokerPurchases?: number; seasonalPurchases?: number; jokersSuccessful?: number;
+  // Blind Test Survie : parties/victoires par difficulté, manches
+  // survécues, meilleure série, catégories gagnées, podiums survie.
+  survieGames?: number; survieWins?: number; surviePodiums?: number;
+  survieGamesDebutant?: number; survieGamesHabitue?: number; survieGamesLegende?: number;
+  survieWinsDebutant?: number; survieWinsHabitue?: number; survieWinsLegende?: number;
+  survieRoundsSurvived?: number; survieBestStreak?: number;
+  survieWinCategories?: string[]; survieLegendeCorrectBest?: number;
+  survieHabitueFlawlessWins?: number; survieHabitueLastLifeWins?: number;
+  // Classements : points des parties terminées par jeu + général.
+  pointsByType?: Record<string, number>; totalPoints?: number;
 }
 
 export interface UserProfile {

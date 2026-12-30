@@ -165,6 +165,6 @@ describe('Échelle Piza',()=>{
   expect(read('src/components/screens/HomeScreen.tsx')).toContain("onOpenGame('echelle_piza')");
   expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('rien à écrire');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('chant fredonné');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('classement');expect(gameRulesFor('echelle_piza')?.lines.join(' ')).toContain('moitié');
   expect(BADGE_DEFINITIONS.find(b=>b.id==='echelle_capitaine_parfait')?.name).toBe('Capitaine parfait');
-  expect(BADGE_DEFINITIONS).toHaveLength(49);
+  expect(BADGE_DEFINITIONS).toHaveLength(57);
  });
 });

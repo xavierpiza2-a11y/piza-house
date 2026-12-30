@@ -16,6 +16,7 @@ import { TvListenPill } from './TvListenPill';
 import type { AppEvent } from '../lib/events';
 import { BACKGROUND_IMAGES, backgroundImageForEvent, backgroundKindForTv, logoImageForEvent } from '../lib/assets3d';
 import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from '../lib/audio';
+import { requestHostAudioUnlock } from '../lib/audioSync';
 import { useCountdownSound } from './CountdownOverlay';
 
 const TOKEN_KEY = 'piza_tv_token';
@@ -253,6 +254,10 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
     } catch { /* le bouton des lecteurs reste en secours */ }
     void unlockSoundboard();
     preloadSoundboard({ immediate: true });
+    // Amorcer aussi le lecteur musical TV dans ce geste, pour la
+    // lecture programmée à « partez » (force : l'état écoute n'est
+    // pas encore à jour dans le lecteur au moment de l'événement).
+    requestHostAudioUnlock(true);
     setListenEnabled(true);
   };
 

@@ -21,10 +21,10 @@ export function setMascotteEnabled(enabled: boolean): void {
   window.dispatchEvent(new CustomEvent<boolean>(MASCOTTE_CHANGE_EVENT, { detail: enabled }));
 }
 
-// Durées des transitions du prototype v2 : jamais bloquantes
-// (pointer-events none), un tap les passe à tout moment.
+// Durée de la transition résultats : jamais bloquante
+// (pointer-events none), un tap la passe à tout moment.
+// Aucune transition d'entrée dans les jeux.
 export const MASCOTTE_TRANSITION_MS = {
-  game: 4750,
   results: 4700,
 } as const;
 

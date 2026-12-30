@@ -12,23 +12,23 @@ describe('mascotte vivante', () => {
     expect(mascotteEnabled({ getItem: () => 'off' })).toBe(false);
   });
 
-  test('transitions prototype v2, jamais bloquantes, tap pour passer', () => {
-    expect(MASCOTTE_TRANSITION_MS.game).toBe(4750);
+  test('transition résultats uniquement, aucune entrée de jeu animée', () => {
     expect(MASCOTTE_TRANSITION_MS.results).toBe(4700);
+    expect('game' in MASCOTTE_TRANSITION_MS).toBe(false);
     const css = read('../src/index.css');
     expect(css).toContain('.mascotte-transition{position:fixed;inset:0;z-index:95;pointer-events:none');
     expect(css).toContain('.mascotte-home{position:fixed');
     expect(css).toContain('pointer-events:none}');
-    expect(css).toContain('repeating-linear-gradient(90deg,#581c87');
+    expect(css).not.toContain('.mascotte-curtain');
     expect(css).toContain('.mascotte-skip');
     const component = read('../src/components/Mascotte.tsx');
     // Un tap passe la transition sans empêcher le bouton visé.
     expect(component).toContain("{ passive: true, once: true }");
     expect(component).not.toContain('.preventDefault(');
-    // Séquences v2 : ouvrir un jeu et présenter les résultats.
-    expect(component).toContain("at(1600, 'closing')");
-    expect(component).toContain("at(2750, 'opened')");
-    expect(component).toContain('À vous de jouer !');
+    // Aucune séquence rideau d'entrée de jeu.
+    expect(component).not.toContain('mascotte-curtain');
+    expect(component).not.toContain("'closing'");
+    expect(component).not.toContain("'opened'");
     expect(component).toContain("at(600, 'suspense')");
     expect(component).toContain('Et le vainqueur est…');
     expect(component).toContain('C’est gagné ! Incroyable !');
@@ -77,12 +77,16 @@ describe('mascotte vivante', () => {
     expect(profile.match(/<MascotteSettingToggle \/>/g)).toHaveLength(2);
   });
 
-  test('déclencheurs entrée de jeu et résultats dans App', () => {
+  test('déclencheur résultats seulement dans App, entrée directe', () => {
     const app = read('../src/App.tsx');
     expect(app).toContain('<MascotteHome');
     expect(app).toContain('<MascotteTransitionOverlay');
-    expect(app).toContain("kind: 'game'");
+    expect(app).not.toContain("kind: 'game'");
     expect(app).toContain("kind: 'results'");
+    // Entrée dans un jeu : écran direct, aucun déclenchement mascotte.
+    const openGame = app.slice(app.indexOf('const handleOpenGame'), app.indexOf('const handleOpenGame') + 320);
+    expect(openGame).toContain("setScreen('game-entry')");
+    expect(openGame).not.toContain('setMascotteTransition');
     expect(app).toContain("room.phase !== 'scores'");
     // Jamais sur l'écran TV séparé.
     expect(app).toContain('active={!tvMode');

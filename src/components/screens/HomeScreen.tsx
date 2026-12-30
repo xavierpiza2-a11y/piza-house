@@ -15,7 +15,7 @@ import { BadgeMedallion } from '../BadgeMedallion';
 import { LegalLinks } from '../LegalModal';
 import type { LegalPage } from '../../lib/legal';
 
-type HomeGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
+type HomeGameType = 'blindtest' | 'blind_survie' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
 const GameTileArt: React.FC<{ gameType: HomeGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const eventSrc = gameImageForEvent(gameType, activeEvent);
@@ -173,7 +173,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </button>
       )}
-      {/* Nos jeux : une seule grille, les sept jeux une seule fois */}
+      {/* Nos jeux : une seule grille, les huit jeux une seule fois */}
       <div className="sect-title">Nos jeux</div>
       <div className="game-buttons-grid">
         <button
@@ -185,6 +185,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <GameTileArt gameType="blindtest" label="Blind Test" activeEvent={activeEvent} />
           </div>
           <div className="game-btn-label">Blind Test</div>
+        </button>
+
+        <button
+          type="button"
+          className="game-btn"
+          onClick={() => onOpenGame('blind_survie')}
+        >
+          <div className="game-btn-img-box">
+            <GameTileArt gameType="blind_survie" label="Blind Test Survie" activeEvent={activeEvent} />
+          </div>
+          <div className="game-btn-label">❤️ Blind Test Survie</div>
         </button>
 
         <button

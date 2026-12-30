@@ -5238,21 +5238,14 @@ textarea.inp {
 @keyframes mascotte-tremble{25%{translate:-2px 1px;rotate:-1.5deg}75%{translate:2px -1px;rotate:1.5deg}}
 @keyframes mascotte-bubble-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
 
-/* Transitions prototype v2 : elle court au centre, salue, saute pour
-   ouvrir les rideaux violets sur le jeu ; résultats avec cloche dorée,
-   suspense qui tremble, confettis et danse. Purement visuelles :
-   pointer-events none, un tap les passe, jamais bloquantes. */
+/* Transition résultats : cloche dorée, suspense qui tremble,
+   confettis et danse. Purement visuelle : pointer-events none,
+   un tap la passe, jamais bloquante. Aucune entrée de jeu animée. */
 .mascotte-transition{position:fixed;inset:0;z-index:95;pointer-events:none;overflow:hidden;transition:opacity .3s ease}
 .mascotte-phase-leaving{opacity:0}
-.mascotte-curtain{position:absolute;top:0;bottom:0;width:52%;z-index:1;background:repeating-linear-gradient(90deg,#581c87 0 22px,#7e22ce 22px 38px,#4c1d95 38px 56px);box-shadow:inset 0 0 50px rgba(0,0,0,.55);transition:transform .75s cubic-bezier(.7,0,.2,1)}
-.mascotte-curtain-left{left:0;transform:translateX(-104%)}
-.mascotte-curtain-right{right:0;transform:translateX(104%)}
-.mascotte-curtain-left.closed,.mascotte-curtain-right.closed{transform:translateX(0)}
 .mascotte-transition-actor{position:absolute;z-index:3;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));width:96px;height:128px;margin-left:-48px;transition:transform .65s ease-in-out;will-change:transform}
 .mascotte-phase-run .mascotte-transition-actor{animation:mascotte-run-in .6s ease-out}
 @keyframes mascotte-run-in{from{transform:translateX(-42vw)}to{transform:translateX(0)}}
-.mascotte-phase-opened .mascotte-transition-actor,.mascotte-phase-leaving .mascotte-transition-actor{transform:translateX(calc(-50vw + 64px))}
-.mascotte-transition-results.mascotte-phase-leaving .mascotte-transition-actor{transform:none}
 .mascotte-transition-center{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;animation:mascotte-reveal-in .55s cubic-bezier(.2,1.5,.4,1)}
 @keyframes mascotte-reveal-in{from{opacity:0;transform:scale(.75) translateY(30px)}to{opacity:1;transform:none}}
 .mascotte-transition-label{font-size:clamp(34px,9vw,48px);font-weight:950;color:#fff;text-shadow:0 4px 20px rgba(0,0,0,.75),0 0 24px rgba(236,72,153,.55);text-align:center;padding:0 16px}

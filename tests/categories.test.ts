@@ -36,7 +36,7 @@ describe('catégories de playlists', () => {
     expect(DEFAULT_CATEGORY_DEFS[16]).toEqual({ slug: 'halloween', name: 'Halloween', emoji: '🎃' });
     expect(DEFAULT_CATEGORY_DEFS[17]).toEqual({ slug: 'ete', name: 'Été', emoji: '☀️' });
     expect(DEFAULT_CATEGORY_DEFS[18]).toEqual({ slug: 'anniversaire', name: 'Anniversaire', emoji: '🎂' });
-    expect(PLAYLIST_SIZES).toEqual({ blindtest: 20, bingo_classique: 40, bingo_express: 25, bingo_defi: 40 });
+    expect(PLAYLIST_SIZES).toEqual({ blindtest: 20, blind_survie: 150, bingo_classique: 40, bingo_express: 25, bingo_defi: 40 });
   });
 
   test('migration sans perte : rangement par titre/thème, catégorie valide conservée', () => {

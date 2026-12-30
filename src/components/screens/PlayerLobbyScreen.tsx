@@ -5,6 +5,7 @@ import { GameRulesSheet } from '../GameRules';
 import { PlayerTitle } from '../Cosmetics';
 import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 import { echelleThemePackLabel } from '../../lib/echelle';
+import { survieDifficultyLabel } from '../../lib/survie';
 
 interface PlayerLobbyScreenProps {
   room: Room;
@@ -68,8 +69,16 @@ export const PlayerLobbyScreen: React.FC<PlayerLobbyScreenProps> = ({ room, play
             </div>
           )}
           {room.gameType==='echelle_piza' && <div className="jokers-state on" role="status">🪜 {players.length} manche{players.length>1?'s':''} · {players.length} joueur{players.length>1?'s':''} · chacun capitaine exactement une fois · 🎨 {echelleThemePackLabel(room.echelleThemePack)}</div>}
+          {room.gameType === 'blind_survie' && (
+            <div className="jokers-state on" role="status">
+              ❤️ {room.categoryName ? `${room.categoryName} · ` : ''}Difficulté {survieDifficultyLabel(room.survieDifficulty)}
+              {room.survieDifficulty === 'legende' ? ' · 1 erreur = éliminé' : room.survieDifficulty === 'habitue' ? ' · 3 vies' : ' · survie par points'}
+            </div>
+          )}
           <div className={`jokers-state ${jokersEnabled ? 'on' : 'off'}`} role="status">
-            {jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
+            {room.gameType === 'blind_survie' && room.survieDifficulty === 'legende'
+              ? '🚫 Aucun joker en Légende'
+              : jokersEnabled ? '🃏 Jokers autorisés (jusqu’à 3 par joueur connecté, types différents)' : '🚫 Jokers désactivés pour cette partie'}
           </div>
 
           <div className="lobby-tools player-lobby-tools">

@@ -53,6 +53,7 @@ type ConfigMap = Record<StudioGameType, StudioConfig>;
 
 const emptyMap = (): ConfigMap => ({
   blindtest: defaultStudioConfig('blindtest'),
+  blind_survie: defaultStudioConfig('blind_survie'),
   bingo_classique: defaultStudioConfig('bingo_classique'),
   bingo_express: defaultStudioConfig('bingo_express'),
   bingo_defi: defaultStudioConfig('bingo_defi'),

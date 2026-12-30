@@ -31,6 +31,7 @@ import {
 // Durées par mode (miroir de src/lib/constants.ts, côté serveur = source de vérité)
 export const GAME_TIMERS: Record<GameType, number> = {
   blindtest: 15,
+  blind_survie: 15,
   bingo_express: 30,
   bingo_classique: 30,
   bingo_defi: 30,
@@ -429,6 +430,14 @@ export function activateJoker(
     return { error: 'Maximum 3 jokers par partie : tu as déjà utilisé tes 3 jokers.', status: 409 };
   }
   if (room.phase === 'scores') return { error: 'La partie est terminée.', status: 409 };
+  // Blind Test Survie Légende : aucun joker, sans exception, refus serveur.
+  if (room.gameType === 'blind_survie' && room.survieDifficulty === 'legende') {
+    return { error: 'En difficulté Légende, aucun joker n’est autorisé.', status: 400 };
+  }
+  // Éliminé spectateur : il regarde, il ne joue plus de joker.
+  if (room.gameType === 'blind_survie' && room.survie && !room.survie.players[playerId]?.alive) {
+    return { error: 'Tu es éliminé : tu es spectateur pour le reste de la partie.', status: 409 };
+  }
   if (isNumberGameType(room.gameType) && jokerId !== 'double') {
     return {
       error: room.gameType === 'loto_traditionnel' ? 'Au Loto traditionnel, seul le joker Étoiles doublées est utilisable.' : 'Dans le Bingo Original, seul le joker Étoiles doublées est utilisable.',
@@ -447,8 +456,8 @@ export function activateJoker(
 
   switch (jokerId) {
     case 'hint': {
-      if (room.gameType !== 'blindtest') {
-        return { error: "L'indice n'est utilisable qu'au Blind Test.", status: 400 };
+      if (room.gameType !== 'blindtest' && room.gameType !== 'blind_survie') {
+        return { error: "L'indice n'est utilisable qu'au Blind Test et au Blind Test Survie.", status: 400 };
       }
       if (room.phase !== 'music') return { error: "L'indice s'utilise pendant la manche.", status: 409 };
       if (hasPlayedCurrentRound(room, playerId)) {
@@ -466,8 +475,8 @@ export function activateJoker(
       break;
     }
     case 'time': {
-      if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
-        return { error: "Le joker temps n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
+      if (room.gameType !== 'blindtest' && room.gameType !== 'blind_survie' && !isMusicalBingo(room)) {
+        return { error: "Le joker temps n'est utilisable qu'au Blind Test, au Blind Test Survie et aux bingos musicaux.", status: 400 };
       }
       if (room.phase !== 'music') return { error: "Le joker temps s'utilise pendant la manche.", status: 409 };
       if (hasPlayedCurrentRound(room, playerId)) {
@@ -642,8 +651,8 @@ export function activateJoker(
       break;
     }
     case 'shield': {
-      if (room.gameType !== 'blindtest' && !isMusicalBingo(room)) {
-        return { error: "Le bouclier n'est utilisable qu'au Blind Test et aux bingos musicaux.", status: 400 };
+      if (room.gameType !== 'blindtest' && room.gameType !== 'blind_survie' && !isMusicalBingo(room)) {
+        return { error: "Le bouclier n'est utilisable qu'au Blind Test, au Blind Test Survie et aux bingos musicaux.", status: 400 };
       }
       const internal = shopPlayer(room, playerId);
       internal.shieldArmed = true;

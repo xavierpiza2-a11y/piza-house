@@ -4,6 +4,7 @@
 
 export type StudioGameType =
   | 'blindtest'
+  | 'blind_survie'
   | 'bingo_classique'
   | 'bingo_express'
   | 'bingo_defi'
@@ -13,6 +14,7 @@ export type StudioGameType =
 
 export const STUDIO_GAMES: { id: StudioGameType; name: string; emoji: string }[] = [
   { id: 'blindtest', name: 'Blind Test', emoji: '🎤' },
+  { id: 'blind_survie', name: 'Blind Test Survie', emoji: '❤️' },
   { id: 'bingo_classique', name: 'Bingo musical Classique', emoji: '🎱' },
   { id: 'bingo_express', name: 'Bingo musical Express', emoji: '⚡' },
   { id: 'bingo_defi', name: 'Bingo musical Défi', emoji: '🎭' },
@@ -30,6 +32,7 @@ export function studioBlocksForGame(game: StudioGameType): StudioBlock[] {
   // L'Original est un bingo à numéros en défilement continu : aucune
   // génération de playlist, aucun interlude pendant la partie. Seuls les
   // commentaires de scores finaux restent.
+  if (game === 'blind_survie') return ['interlude', 'finalScores'];
   return game === 'bingo_original' || game === 'loto_traditionnel' || game === 'echelle_piza'
     ? ['finalScores']
     : ['generation', 'interlude', 'finalScores'];
@@ -231,7 +234,7 @@ export function defaultStudioSettings(game: StudioGameType): StudioSettings {
     generation.difficulty = 'moyen';
     generation.audience = 'tout-public';
   }
-  if (game === 'blindtest') generation.audience = 'tout-public';
+  if (game === 'blindtest' || game === 'blind_survie') generation.audience = 'tout-public';
   return {
     comments: { style: 'drole', intensity: 'normal', length: 'court' },
     generation,
@@ -321,7 +324,7 @@ export function normalizeStudioConfig(game: StudioGameType, raw: any): StudioCon
       && data.finalScores !== LEGACY_DEFAULT_FINAL) {
     templates.finalScores = data.finalScores;
   }
-  if (game === 'bingo_original' || game === 'loto_traditionnel' || game === 'echelle_piza') delete templates.generation;
+  if (game === 'bingo_original' || game === 'loto_traditionnel' || game === 'echelle_piza' || game === 'blind_survie') delete templates.generation;
 
   return { version: 2, settings, templates };
 }
@@ -403,12 +406,12 @@ export function copyStudioConfig(
     },
     templates: { ...source.templates },
   };
-  if (targetGame === 'bingo_original' || targetGame === 'loto_traditionnel' || targetGame === 'echelle_piza') {
+  if (targetGame === 'bingo_original' || targetGame === 'loto_traditionnel' || targetGame === 'echelle_piza' || targetGame === 'blind_survie') {
     // Pas de génération pour l'Original : on ne copie ni template ni réglages musique.
     delete copied.templates.generation;
     copied.settings.generation = defaultStudioSettings(targetGame).generation;
     copied.settings.providers.generation = defaultProviderChoice('generation');
-  } else if (sourceGame === 'bingo_original' || sourceGame === 'loto_traditionnel' || sourceGame === 'echelle_piza') {
+  } else if (sourceGame === 'bingo_original' || sourceGame === 'loto_traditionnel' || sourceGame === 'echelle_piza' || sourceGame === 'blind_survie') {
     // L'Original n'a pas de réglages de génération : on garde ceux du jeu cible.
     copied.settings.generation = {
       ...currentTarget.settings.generation,
@@ -477,6 +480,7 @@ export function renderTemplate(template: string, values: Record<string, string |
 
 const GAME_LABEL: Record<StudioGameType, string> = {
   blindtest: 'Blind Test',
+  blind_survie: 'Blind Test Survie',
   bingo_classique: 'Bingo musical Classique',
   bingo_express: 'Bingo musical Express',
   bingo_defi: 'Bingo musical Défi',
@@ -518,6 +522,7 @@ ${specific[game] || specific.blindtest}`;
   if (block === 'interlude') {
     const context: Record<StudioGameType, string> = {
       blindtest: 'Manche {round} du Blind Test terminée. Bonne réponse : "{answer}".',
+    blind_survie: 'Manche {round} du Blind Test Survie terminée. Bonne réponse : "{answer}". Vocabulaire : vies, cœurs, éliminés spectateurs, dernier survivant.',
       bingo_classique:
         'Manche {round} du Bingo musical Classique terminée. Titre joué, bonne réponse : "{answer}". ' +
         'Vocabulaire du jeu : grille, tampon, quine, double ligne, carton plein.',
@@ -535,7 +540,7 @@ ${specific[game] || specific.blindtest}`;
         'Vocabulaire du jeu : numéros 1 à 90, boules, carton 3×9, quine, double quine, carton plein, ambiance salle des fêtes du village. Aucune musique.',
       echelle_piza: 'Manche {round} d’Échelle Piza terminée. Thème : "{answer}". Vocabulaire : capitaine, numéro secret de 1 au nombre de joueurs moins le capitaine, attribution coopérative des intensités.',
     };
-    const bingoEvents = game === 'blindtest'
+    const bingoEvents = game === 'blindtest' || game === 'blind_survie'
       ? ''
       : '\nÉvénements de la manche : {announcements}\nSuspense : {suspense}';
     return `[SEED:{seed}] ${context[game]}
@@ -548,6 +553,7 @@ Commente cette manche en t’adressant aux joueurs par leur prénom.`;
 
   const finalContext: Record<StudioGameType, string> = {
     blindtest: 'Blind Test terminé ! Classement :',
+    blind_survie: 'Blind Test Survie terminé, dernier survivant couronné ! Classement :',
     bingo_classique: 'Bingo musical Classique terminé, grilles tamponnées jusqu’au carton plein ! Classement :',
     bingo_express: 'Bingo musical Express terminé, partie éclair bouclée ! Classement :',
     bingo_defi: 'Bingo musical Défi terminé, catégories et défis flash relevés ! Classement :',
@@ -593,6 +599,7 @@ export function lockedRules(game: StudioGameType, block: StudioBlock, count?: nu
 
   const vocabulary: Record<StudioGameType, string> = {
     blindtest: 'Vocabulaire : blind test, manches, extraits, artistes.',
+    blind_survie: 'Vocabulaire : blind test survie, vies, cœurs, éliminés spectateurs, dernier survivant.',
     bingo_classique: 'Vocabulaire : bingo musical, grille, tampons, quine, double ligne, carton plein.',
     bingo_express: 'Vocabulaire : bingo musical express, grille 3×3, tampons, quine, carton plein.',
     bingo_defi: 'Vocabulaire : bingo musical défi, cases catégories, défis flash, quine, double ligne, carton plein.',

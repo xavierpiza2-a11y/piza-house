@@ -1,4 +1,5 @@
-// Synchronisation compteur / audio audible (bingos musicaux + Blind Test).
+// Synchronisation compteur / audio audible (bingos musicaux, Blind Test
+// et Blind Test Survie).
 //
 // Bug du 17 décembre 2026 : le compteur démarrait côté serveur dès la
 // transition de manche, alors que le widget Deezer (iframe créée à ce
@@ -15,10 +16,31 @@
 export const AUDIO_SYNC_GRACE_MS = 8000;
 export const AUDIO_SYNC_MAX_SHIFT_MS = 30000;
 
-const MUSICAL_GAME_TYPES = ['blindtest', 'bingo_classique', 'bingo_express', 'bingo_defi'];
+// Source unique des jeux dont l'extrait Deezer est joué par le
+// lecteur hôte/TV. Blind Test Survie doit y figurer : sans lui,
+// HostAudioPlayer ne se monte pas, aucun extrait n'est préchargé ni
+// programmé à « partez », et le signal « musique audible » est refusé
+// côté serveur (bug Légende solo signalé par Xavier, aucun son).
+const MUSICAL_GAME_TYPES = ['blindtest', 'blind_survie', 'bingo_classique', 'bingo_express', 'bingo_defi'];
 
 export function isMusicalGameType(gameType?: string | null): boolean {
   return !!gameType && MUSICAL_GAME_TYPES.includes(gameType);
+}
+
+/**
+ * Demande au lecteur hôte/TV de s'amorcer en muet pendant le geste
+ * utilisateur courant (tap Démarrer chez l'hôte, activation de
+ * l'écoute sur la TV). Le départ musical programmé à « partez »
+ * arrive plusieurs secondes après le geste : sans cet amorçage dans
+ * le geste, certains navigateurs mobiles peuvent encore bloquer la
+ * lecture programmée. Aucun son audible, aucun doublon : le lecteur
+ * unique est seulement déverrouillé, puis remis à zéro.
+ */
+export const HOST_AUDIO_UNLOCK_EVENT = 'piza:unlock-host-audio';
+
+export function requestHostAudioUnlock(force = false): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(HOST_AUDIO_UNLOCK_EVENT, { detail: { force } }));
 }
 
 export interface AudioSyncRoomLike {

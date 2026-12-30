@@ -23,6 +23,7 @@ export const FUNNY_EMOJIS = ['🤣','😭','🎯','🔥','💀','🤯','👻','�
 
 export const GAMES: Record<GameType, GameDefinition> = {
   blindtest: { id: 'blindtest', name: 'Blind Test', emoji: '🎤', hostPlays: true, timer: 15 },
+  blind_survie: { id: 'blind_survie', name: 'Blind Test Survie', emoji: '❤️', hostPlays: true, timer: 15, tag: '❤️ SURVIE' },
   bingo_classique: { id: 'bingo_classique', name: 'Bingo musical Classique', emoji: '🎱', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL 4×4' },
   bingo_express: { id: 'bingo_express', name: 'Bingo musical Express', emoji: '⚡', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL 3×3' },
   bingo_defi: { id: 'bingo_defi', name: 'Bingo musical Défi', emoji: '🎭', hostPlays: true, timer: 30, tag: '🎱 BINGO MUSICAL DÉFI' },

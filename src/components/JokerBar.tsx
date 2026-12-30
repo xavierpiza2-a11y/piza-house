@@ -188,7 +188,7 @@ export function useMyJoker(opts: {
   const doubleArmed =
     jokersUsed.includes('double') && !!(priv.doubleArmed || publicState.doubleArmed || localUsed.includes('double'));
 
-  const isBlind = room.gameType === 'blindtest';
+  const isBlind = room.gameType === 'blindtest' || room.gameType === 'blind_survie';
   const isMusicalBingo = isBingoType(room.gameType) && !isNumberGameType(room.gameType);
   const inMusic = room.phase === 'music';
   const inReveal = room.phase === 'reveal';
@@ -236,7 +236,10 @@ export function useMyJoker(opts: {
   const usableIds = applicableIds.filter(usable);
   // Pastilles toujours visibles pour un joueur connecté : stock à 0,
   // joker non utilisable ici ou jokers désactivés par l'hôte = grisé.
-  const visible = connected;
+  // Légende : rangée jokers absente. Éliminé spectateur : idem.
+  const visible = connected
+    && !(room.gameType === 'blind_survie' && room.survieDifficulty === 'legende')
+    && !(room.gameType === 'blind_survie' && room.survie && !room.survie.players[player.id]?.alive);
 
   const doUse = async (id: string, cellId?: string) => {
     if (busy || jokersUsed.includes(id) || jokersUsed.length >= MAX_JOKERS_PER_GAME) return;

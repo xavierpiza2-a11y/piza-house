@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Room } from '../types';
-import { effectiveMusicStartedAt, isMusicalGameType, previewFadeVolume } from '../lib/audioSync';
+import { effectiveMusicStartedAt, HOST_AUDIO_UNLOCK_EVENT, isMusicalGameType, previewFadeVolume } from '../lib/audioSync';
 import { extractDeezerTrackId } from '../lib/deezer';
-import { fetchTrackPreview, preloadNextPreview, reportAudioStarted } from '../lib/api';
+import { ensurePlayablePreview, fetchTrackPreview, preloadNextPreview, reportAudioStarted } from '../lib/api';
 import { TvListenPill } from './TvListenPill';
 
 // Lecteur audio de l'hôte (bingos musicaux + Blind Test), monté une
@@ -99,6 +99,9 @@ export const HostAudioPlayer: React.FC<{
     // puis pleine, pour entendre la voix sans retarder le départ.
     duckUntilRef.current = duckMs > 0 ? Date.now() + duckMs : 0;
     audio.volume = duckMs > 0 ? 0.25 : 1;
+    // Jamais de musique muette : un amorçage encore en vol a pu
+    // laisser muted=true, la lecture réelle le retire toujours.
+    audio.muted = false;
     const promise = audio.play();
     if (promise) {
       promise
@@ -106,6 +109,51 @@ export const HostAudioPlayer: React.FC<{
         .catch(() => setBlockedRound(round));
     }
   };
+
+  // Amorçage muet du décodeur et déverrouillage du lecteur unique.
+  // Appelé pendant le compte à rebours et, via l'événement
+  // HOST_AUDIO_UNLOCK_EVENT, dans le geste même du tap Démarrer
+  // (hôte) ou de l'activation de l'écoute (TV) : la lecture
+  // programmée à « partez » arrive hors geste et ne doit pas être
+  // bloquée par le navigateur. Aucun son audible, aucun doublon.
+  const primePreview = (endsAt: number | null, force = false) => {
+    const el = audioRef.current;
+    if (!el || !musical) return;
+    if (tvMode && !listenEnabled && !force) return;
+    if (!loadedRef.current?.preview || loadedRef.current.roomCode !== roomCode) return;
+    const primeKey = `${roomCode}:${loadedRef.current.round}:${el.src}`;
+    if (primedRef.current === primeKey) return;
+    primedRef.current = primeKey;
+    el.muted = true;
+    void el.play().then(() => {
+      // Si « partez » est déjà passé, la musique programmée est en
+      // cours sur ce même lecteur : surtout ne pas la mettre en
+      // pause, seulement retirer le muet de l'amorçage.
+      if (!endsAt || Date.now() < endsAt) {
+        el.pause();
+        try { el.currentTime = 0; } catch { /* déjà fermé */ }
+      }
+      el.muted = false;
+    }).catch(() => {
+      // Amorçage refusé : oublier la marque pour réessayer au
+      // prochain geste ou pendant le compte à rebours.
+      if (primedRef.current === primeKey) primedRef.current = '';
+      el.muted = false;
+    });
+  };
+
+  useEffect(() => {
+    if (!musical) return;
+    const onUnlock = (event: Event) => {
+      if (phase !== 'lobby' && phase !== 'countdown' && phase !== 'reveal' && phase !== 'interlude') return;
+      const force = !!(event as CustomEvent<{ force?: boolean }>).detail?.force;
+      primePreview(phase === 'countdown' ? room.countdownEndsAt ?? null : null, force);
+    };
+    window.addEventListener(HOST_AUDIO_UNLOCK_EVENT, onUnlock);
+    return () => window.removeEventListener(HOST_AUDIO_UNLOCK_EVENT, onUnlock);
+    // primePreview lit l'état courant via les valeurs dérivées.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [musical, phase, roomCode, currentQ, room.countdownEndsAt, listenEnabled]);
 
   useEffect(() => {
     if (!musical) return;
@@ -144,6 +192,17 @@ export const HostAudioPlayer: React.FC<{
         if (!currentTrackId) return false;
         const preview = await fetchTrackPreview(currentTrackId);
         if (cancelled) return false;
+        if (!preview && !tvMode) {
+          // Titre sans extrait (droits Deezer) : le serveur échange
+          // la question, la diffusion relance cet effet avec le
+          // nouveau titre. Sans échange possible, repli widget.
+          const ensured = await ensurePlayablePreview(roomCode, currentQ);
+          if (cancelled || ensured.swapped) return false;
+          if (ensured.preview) {
+            loadPreview(currentQ, ensured.preview);
+            return true;
+          }
+        }
         loadPreview(currentQ, preview);
         return !!preview;
       };
@@ -152,19 +211,9 @@ export const HostAudioPlayer: React.FC<{
         const el = audioRef.current;
         if (!el) return;
         // Amorçage décodeur/réseau : sans lui, play() à l'échéance
-        // peut encore attendre le premier buffer Deezer.
-        const primeKey = `${roomCode}:${currentQ}:${el.src}`;
-        if (primedRef.current !== primeKey && (!tvMode || listenEnabled)) {
-          primedRef.current = primeKey;
-          el.muted = true;
-          void el.play().then(() => {
-            if (scheduledRef.current?.round !== currentQ || Date.now() < (endsAt || 0)) {
-              el.pause();
-              try { el.currentTime = 0; } catch { /* déjà fermé */ }
-            }
-            el.muted = false;
-          }).catch(() => { el.muted = false; });
-        }
+        // peut encore attendre le premier buffer Deezer. Le même
+        // amorçage a déjà pu avoir lieu dans le geste Démarrer.
+        primePreview(endsAt);
         if (phase === 'countdown' && endsAt && (!tvMode || listenEnabled)) {
           const delay = Math.max(0, endsAt - Date.now());
           const timer = window.setTimeout(() => {
@@ -195,8 +244,15 @@ export const HostAudioPlayer: React.FC<{
       setFallback(null);
       setBlockedRound(null);
       if (!tvMode && nextRound < room.questions.length && (loadedRef.current?.roomCode !== roomCode || loadedRef.current?.round !== nextRound)) {
-        void preloadNextPreview(roomCode).then(({ round, preview }) => {
-          if (!cancelled && round === nextRound) loadPreview(nextRound, preview);
+        void preloadNextPreview(roomCode).then(async ({ round, preview }) => {
+          if (cancelled || round !== nextRound) return;
+          if (!preview) {
+            const ensured = await ensurePlayablePreview(roomCode, nextRound);
+            if (cancelled || ensured.swapped) return;
+            loadPreview(nextRound, ensured.preview);
+            return;
+          }
+          loadPreview(nextRound, preview);
         });
       }
       return;
@@ -232,16 +288,26 @@ export const HostAudioPlayer: React.FC<{
 
     // Pas de préchargement (première manche sans lobby, reprise…) :
     // récupérer l'extrait puis jouer ; repli widget si indisponible.
-    void fetchTrackPreview(currentTrackId).then((preview) => {
+    void fetchTrackPreview(currentTrackId).then(async (preview) => {
       if (cancelled) return;
       if (preview) {
         loadPreview(currentQ, preview);
         setFallback(null);
         playRound(currentQ);
-      } else {
-        loadedRef.current = { roomCode, round: currentQ, preview: null };
-        setFallback({ round: currentQ, trackId: currentTrackId });
+        return;
       }
+      if (!tvMode) {
+        const ensured = await ensurePlayablePreview(roomCode, currentQ);
+        if (cancelled || ensured.swapped) return;
+        if (ensured.preview) {
+          loadPreview(currentQ, ensured.preview);
+          setFallback(null);
+          playRound(currentQ);
+          return;
+        }
+      }
+      loadedRef.current = { roomCode, round: currentQ, preview: null };
+      setFallback({ round: currentQ, trackId: currentTrackId });
     });
 
     return () => {
@@ -250,6 +316,34 @@ export const HostAudioPlayer: React.FC<{
     // room.questions / interludeRound lus via les valeurs dérivées ci-dessus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [musical, phase, currentQ, currentTrackId, roomCode, room.interludeRound, room.questions.length, room.countdownEndsAt, listenEnabled]);
+
+  // Chien de garde audible : si, manche lancée, le lecteur est en
+  // pause, muet ou n'avance pas (amorçage tardif, autoplay refusé
+  // sans rejet, pause parasite), on relance une fois puis on affiche
+  // le bouton « Lancer la musique » plutôt qu'un silence inexpliqué.
+  useEffect(() => {
+    if (!musical || phase !== 'music' || !listenEnabled) return;
+    if (fallback && fallback.round === currentQ) return;
+    let retried = false;
+    const check = () => {
+      const audio = audioRef.current;
+      if (!audio || !loadedRef.current?.preview || loadedRef.current.round !== currentQ) return;
+      const audible = !audio.paused && !audio.muted && audio.volume > 0 && audio.currentTime > 0.05;
+      if (audible) return;
+      if (!retried) {
+        retried = true;
+        audio.muted = false;
+        if (audio.volume <= 0) audio.volume = 1;
+        void audio.play().catch(() => setBlockedRound(currentQ));
+      } else {
+        setBlockedRound(currentQ);
+      }
+    };
+    const first = window.setTimeout(check, 1500);
+    const second = window.setTimeout(check, 3500);
+    return () => { window.clearTimeout(first); window.clearTimeout(second); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [musical, phase, currentQ, listenEnabled, fallback]);
 
   if (!musical) return null;
 
@@ -312,6 +406,7 @@ export const HostAudioPlayer: React.FC<{
                 if (audio) {
                   audio.currentTime = Math.min(elapsed, 29);
                   audio.volume = 1;
+                  audio.muted = false;
                   void audio.play().catch(() => setBlockedRound(currentQ));
                 }
               } else if (currentTrackId) {
@@ -323,6 +418,7 @@ export const HostAudioPlayer: React.FC<{
                       const elapsed = Math.max(0, (Date.now() - effectiveMusicStartedAt(room, Date.now())) / 1000);
                       el.currentTime = Math.min(elapsed, 29);
                       el.volume = 1;
+                      el.muted = false;
                       void el.play().catch(() => setBlockedRound(currentQ));
                     }
                   } else {

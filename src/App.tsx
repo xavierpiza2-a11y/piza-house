@@ -21,6 +21,8 @@ import {
   setLotoCardsPerPlayer,
   setEchelleThemePack,
   rematchRoom,
+  ensureCurrentClient,
+  reloadForClientUpdate,
   awardRoomRewards,
   setFavoriteBadges,
   buyAvatar,
@@ -58,6 +60,7 @@ import {
   ts,
 } from './lib/constants';
 import { playSoundboardTrigger, preloadSoundboard, unlockSoundboard } from './lib/audio';
+import { requestHostAudioUnlock } from './lib/audioSync';
 import { BottomNav, TabType } from './components/BottomNav';
 import { Confetti } from './components/Confetti';
 import { Soundboard } from './components/Soundboard';
@@ -86,6 +89,7 @@ import { ArcadeGameScreen } from './components/screens/ArcadeGameScreen';
 import { EchelleGameScreen } from './components/screens/EchelleGameScreen';
 import { BingoGameScreen } from './components/screens/BingoGameScreen';
 import { isArcadeType } from './lib/arcade';
+import { survieMinPlayers } from './lib/survie';
 import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
 import { isBingoType } from './types';
 import {
@@ -135,13 +139,24 @@ export const App: React.FC = () => {
   const tvMode = tvParam !== null;
   const legacyTvRoomCode = tvParam && tvParam !== '1' && tvParam.length >= 5 ? tvParam.toUpperCase() : null;
 
+  // Mise à jour du bundle : un onglet/PWA resté ouvert pendant un
+  // déploiement garde l'ancien JavaScript en mémoire (incident
+  // Survie sans musique). pwaInstall compare la version au retour au
+  // premier plan et ne recharge que hors manche en cours : accueil,
+  // salon ou scores. La TV se recharge aussi, elle se réappaire seule.
+  useEffect(() => {
+    const safe = tvMode || screen !== 'game' || !room
+      || room.phase === 'lobby' || room.phase === 'scores';
+    (window as any).__pizaClientSafeToReload = safe;
+  }, [tvMode, screen, room]);
+
   // Session
   const [session, setSession] = useState<SessionData | null>(null);
 
   // Modals & FX
   const [confettiTrigger, setConfettiTrigger] = useState(0);
-  // Mascotte vivante : transition visuelle non bloquante (entrée de
-  // jeu, résultats), un tap la passe, aucun retard son/compteur.
+  // Mascotte vivante : transition résultats uniquement, non
+  // bloquante. Aucune animation d'entrée dans les jeux.
   const [mascotteTransition, setMascotteTransition] = useState<MascotteTransition | null>(null);
   const mascotteScoresRef = useRef<string | null>(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
@@ -165,15 +180,18 @@ export const App: React.FC = () => {
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
   const [progressionToast, setProgressionToast] = useState<null | { earned: number; earnedStars: number; newBadges: string[]; rewards: string[]; level: number; levelName: string; previousLevel: number }>(null);
-  // Premier toucher dans la salle : déverrouille le lecteur soundboard
-  // de ce téléphone, hôte comme joueur. Le son diffusé par le serveur
-  // est joué sur tous les téléphones en même temps (et sur la TV).
+  // Toucher dans la salle : déverrouille le lecteur soundboard /
+  // compte à rebours de ce téléphone, hôte comme joueur. Pas de
+  // « once » : si un premier amorçage échoue, le geste suivant
+  // réessaie ; une fois déverrouillé, l'appel ne fait rien, et il ne
+  // coupe jamais un son réel déjà en cours. Le son diffusé par le
+  // serveur est joué sur tous les téléphones en même temps (et TV).
   useEffect(() => {
     if (!roomCode || tvMode) return;
     preloadSoundboard();
     const unlock = () => { void unlockSoundboard(); };
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
     return () => {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
@@ -565,15 +583,11 @@ export const App: React.FC = () => {
     setScreen('home');
   };
 
-  // Entrée dans un jeu : choix créer une salle ou rejoindre une partie.
+  // Entrée dans un jeu : choix créer une salle ou rejoindre une
+  // partie, directement, sans animation de transition.
   const handleOpenGame = (gType: GameType) => {
     setGameType(gType);
     setScreen('game-entry');
-    setMascotteTransition({
-      id: Date.now(),
-      kind: 'game',
-      label: GAMES[gType]?.name || 'À vous de jouer !',
-    });
   };
 
   // Résultats : la mascotte présente le podium une fois par partie
@@ -600,7 +614,8 @@ export const App: React.FC = () => {
     jokersEnabled: boolean = true,
     category?: PlaylistCategoryWithCount,
     hostPlaysChoice?: boolean,
-    echelleThemePack?: string
+    echelleThemePack?: string,
+    survieDifficulty?: Room['survieDifficulty']
   ) => {
     if (!ensureName()) return;
     const def = GAMES[gameType] || GAMES.blindtest;
@@ -629,6 +644,7 @@ export const App: React.FC = () => {
       categoryName: category?.name,
       jokersEnabled,
       ...(gameType === 'echelle_piza' ? { echelleThemePack: (echelleThemePack || 'famille') as Room['echelleThemePack'] } : {}),
+      ...(gameType === 'blind_survie' ? { survieDifficulty: survieDifficulty || 'habitue' } : {}),
     };
 
     await dbSet(`rooms/${code}`, newRoom);
@@ -666,8 +682,8 @@ export const App: React.FC = () => {
     setScreen('game');
   };
 
-  const handleLaunchCategory = async (category: PlaylistCategoryWithCount, jokersEnabled: boolean = true, hostPlaysChoice?: boolean) => {
-    await handleLaunchGame(`${category.name} — ${GAMES[gameType].name}`, [], undefined, jokersEnabled, category, hostPlaysChoice);
+  const handleLaunchCategory = async (category: PlaylistCategoryWithCount, jokersEnabled: boolean = true, hostPlaysChoice?: boolean, survieDifficulty?: Room['survieDifficulty']) => {
+    await handleLaunchGame(`${category.name} — ${GAMES[gameType].name}`, [], undefined, jokersEnabled, category, hostPlaysChoice, undefined, survieDifficulty);
   };
 
   // Réglage hôte dans le salon, avant le démarrage
@@ -812,8 +828,29 @@ export const App: React.FC = () => {
     if(room.gameType==='echelle_piza'&&(playersList.length<3||playersList.length>10)){
       alert('Échelle Piza se joue de 3 à 10 joueurs. Invite encore la famille avec le QR code !');return;
     }
+    if (room.gameType === 'blind_survie' && playersList.length < survieMinPlayers(room.survieDifficulty)) {
+      alert('Blind Test Survie Débutant et Habitué se jouent à 3 joueurs minimum. Invite encore la famille avec le QR code !'); return;
+    }
     if (!playersList.length) {
       alert("Attends qu'au moins un joueur rejoigne la salle !");
+      return;
+    }
+
+    // Dans le geste même du tap Démarrer, avant tout await :
+    // déverrouiller la voix du compte à rebours et amorcer en muet
+    // le lecteur musical hôte. Le « cinq » part 1,5 s plus tard et
+    // la musique à « partez », hors du geste : sans cet amorçage,
+    // un navigateur mobile peut bloquer les deux lectures.
+    preloadSoundboard({ immediate: true });
+    void unlockSoundboard();
+    requestHostAudioUnlock();
+
+    // Bundle périmé (page gardée ouverte pendant un déploiement) :
+    // ne jamais lancer une partie que ce code ne sait pas sonoriser.
+    // On recharge pour récupérer la version à jour, salon conservé.
+    if (!(await ensureCurrentClient())) {
+      alert('Nouvelle version de Piza-House : je recharge la page, puis tu pourras relancer la partie.');
+      reloadForClientUpdate();
       return;
     }
 
@@ -942,6 +979,11 @@ export const App: React.FC = () => {
     if (!room || !roomCode) return;
     const nextQ = room.currentQ + 1;
     const isLast = nextQ >= room.questions.length;
+    // Survie terminée : dernier survivant désigné, direction podium.
+    if (room.gameType === 'blind_survie' && room.survie?.finished) {
+      await dbSet(`rooms/${roomCode}/phase`, 'scores');
+      return;
+    }
     if (isLast) {
       await dbSet(`rooms/${roomCode}/phase`, 'scores');
       return;
@@ -1007,6 +1049,10 @@ export const App: React.FC = () => {
   const handleInterludeContinue = async () => {
     if (!room || !roomCode) return;
     const nextQ = (room.interludeRound !== undefined ? room.interludeRound : room.currentQ) + 1;
+    if (room.gameType === 'blind_survie' && room.survie?.finished) {
+      await dbSet(`rooms/${roomCode}/phase`, 'scores');
+      return;
+    }
     if (nextQ >= room.questions.length) {
       await dbSet(`rooms/${roomCode}/phase`, 'scores');
       return;
@@ -1424,8 +1470,8 @@ export const App: React.FC = () => {
       }} />}
       <Confetti trigger={confettiTrigger} />
 
-      {/* Mascotte vivante : balade sur l'accueil, transitions entrée
-          de jeu et résultats, jamais bloquante pour les boutons. */}
+      {/* Mascotte vivante : balade sur l'accueil et transition
+          résultats, jamais bloquante pour les boutons. */}
       <MascotteHome
         active={!tvMode && screen === 'home' && currentTab === 'home' && !authModalOpen && !contactModalOpen && !legalModal && !userProfileModalOpen}
       />

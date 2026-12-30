@@ -25,6 +25,18 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'La partie se termine à la fin des manches, ou quand l’hôte la termine. Le plus de points gagne.',
     ],
   },
+  blind_survie: {
+    title: '❤️ Règles du Blind Test Survie',
+    lines: [
+      'Écoute l’extrait chez l’hôte et choisis la bonne réponse parmi 4 propositions, 15 secondes par manche, une seule réponse.',
+      'Débutant : survie par points. 5 manches sans élimination, puis le dernier au classement est éliminé toutes les 3 manches.',
+      'Habitué : 3 vies en cœurs. Une erreur ou pas de réponse coûte une vie ; à 0 vie, tu deviens spectateur.',
+      'Légende : une seule erreur, ou pas de réponse, et tu es éliminé. Aucun joker en Légende, sans exception. Jouable tout seul : la partie se termine à ta première erreur, ton score et tes manches survécues comptent.',
+      'Jokers en Débutant et Habitué : Indice, +5 secondes, Bouclier de survie (protège d’une vie perdue ou d’une élimination programmée) et Étoiles doublées. Maximum 3 types différents.',
+      'Les éliminés restent spectateurs et voient les manches et le classement. Le dernier survivant gagne ; si tous tombent la même manche, le meilleur score de la manche départage.',
+      'Playlists longues de 150 titres sans doublon, 10 thèmes permanents. Légende dès 1 joueur, Débutant et Habitué minimum 3 joueurs pour démarrer.',
+    ],
+  },
   bingo_express: {
     title: '⚡ Règles du Bingo musical Express',
     lines: [

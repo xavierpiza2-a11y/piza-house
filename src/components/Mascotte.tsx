@@ -356,27 +356,15 @@ export const MascotteHome: React.FC<{ active: boolean }> = ({ active }) => {
   );
 };
 
-type TransitionPhase =
-  | 'run'
-  | 'wave'
-  | 'closing'
-  | 'jump'
-  | 'opened'
-  | 'cloche'
-  | 'suspense'
-  | 'celebrate'
-  | 'leaving';
+type TransitionPhase = 'run' | 'suspense' | 'celebrate' | 'leaving';
 
 /**
- * Transitions du prototype v2, purement visuelles et jamais bloquantes
- * (pointer-events none, un tap les passe sans empêcher le toucher
- * d'atteindre le bouton visé, aucun retard sur le son ni le compteur) :
- * - ouvrir un jeu : elle court au centre, salue « Salut la famille ! »,
- *   saute pour ouvrir les rideaux violets, le nom du jeu apparaît,
- *   « À vous de jouer ! », elle se pousse sur le côté en saluant ;
- * - résultats : elle vient au centre avec sa cloche dorée,
- *   « Et le vainqueur est… », tremble de suspense, puis confettis,
- *   danse d'applaudissements « C'est gagné ! Incroyable ! ».
+ * Transition résultats uniquement, purement visuelle et jamais
+ * bloquante (pointer-events none, un tap la passe sans empêcher le
+ * toucher d'atteindre le bouton visé) : elle vient au centre avec
+ * sa cloche dorée, « Et le vainqueur est… », tremble de suspense,
+ * puis confettis et danse « C'est gagné ! Incroyable ! ».
+ * Aucune animation d'entrée dans les jeux.
  */
 export const MascotteTransitionOverlay: React.FC<{
   transition: MascotteTransition | null;
@@ -410,17 +398,9 @@ export const MascotteTransitionOverlay: React.FC<{
     const at = (ms: number, next: TransitionPhase) => {
       timers.push(window.setTimeout(() => setPhase(next), ms));
     };
-    if (transition.kind === 'game') {
-      at(600, 'wave');
-      at(1600, 'closing');
-      at(2250, 'jump');
-      at(2750, 'opened');
-      at(MASCOTTE_TRANSITION_MS.game - 300, 'leaving');
-    } else {
-      at(600, 'suspense');
-      at(2000, 'celebrate');
-      at(MASCOTTE_TRANSITION_MS.results - 300, 'leaving');
-    }
+    at(600, 'suspense');
+    at(2000, 'celebrate');
+    at(MASCOTTE_TRANSITION_MS.results - 300, 'leaving');
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -428,7 +408,7 @@ export const MascotteTransitionOverlay: React.FC<{
       setCurrent(null);
       onDoneRef.current();
     };
-    timers.push(window.setTimeout(finish, MASCOTTE_TRANSITION_MS[transition.kind]));
+    timers.push(window.setTimeout(finish, MASCOTTE_TRANSITION_MS.results));
     // Un tap passe la transition sans empêcher le toucher d'atteindre
     // le bouton visé : écoute passive, jamais de preventDefault.
     const armTimer = window.setTimeout(() => {
@@ -443,50 +423,22 @@ export const MascotteTransitionOverlay: React.FC<{
 
   if (!current || !enabled || reducedMotion) return null;
 
-  const isResults = current.kind === 'results';
-  const pose: Pose = isResults
-    ? phase === 'run'
-      ? 'marche'
-      : phase === 'celebrate' || phase === 'leaving'
-        ? 'danse'
-        : 'cloche'
-    : phase === 'jump'
-      ? 'saut'
-      : 'marche';
-  const anim: Anim =
-    phase === 'jump'
-      ? 'jump'
-      : phase === 'suspense'
-        ? 'tremble'
-        : phase === 'celebrate'
-          ? 'dance'
-          : null;
-  const walking = phase === 'run' || phase === 'opened';
-  const bubble = isResults
-    ? phase === 'suspense' || phase === 'cloche'
+  const pose: Pose =
+    phase === 'run' ? 'marche' : phase === 'celebrate' || phase === 'leaving' ? 'danse' : 'cloche';
+  const anim: Anim = phase === 'suspense' ? 'tremble' : phase === 'celebrate' ? 'dance' : null;
+  const bubble =
+    phase === 'suspense'
       ? 'Et le vainqueur est…'
       : phase === 'celebrate'
         ? 'C’est gagné ! Incroyable !'
-        : null
-    : phase === 'run' || phase === 'wave'
-      ? 'Salut la famille !'
-      : phase === 'opened'
-        ? 'À vous de jouer !'
         : null;
-  const curtainsClosed = phase === 'closing' || phase === 'jump';
 
   return (
     <div
-      className={`mascotte-transition mascotte-transition-${current.kind} mascotte-phase-${phase}`}
+      className={`mascotte-transition mascotte-transition-results mascotte-phase-${phase}`}
       aria-hidden="true"
     >
-      {!isResults && (
-        <>
-          <div className={`mascotte-curtain mascotte-curtain-left${curtainsClosed ? ' closed' : ''}`} />
-          <div className={`mascotte-curtain mascotte-curtain-right${curtainsClosed ? ' closed' : ''}`} />
-        </>
-      )}
-      {isResults && phase === 'celebrate' && (
+      {phase === 'celebrate' && (
         <div className="mascotte-confetti">
           {confetti.map((piece, i) => (
             <i
@@ -500,13 +452,7 @@ export const MascotteTransitionOverlay: React.FC<{
           ))}
         </div>
       )}
-      {(phase === 'opened' || phase === 'leaving') && !isResults && (
-        <div className="mascotte-transition-center">
-          <div className="mascotte-transition-label">{current.label}</div>
-          <div className="mascotte-transition-sub">À vous de jouer !</div>
-        </div>
-      )}
-      {isResults && (phase === 'celebrate' || phase === 'leaving') && (
+      {(phase === 'celebrate' || phase === 'leaving') && (
         <div className="mascotte-transition-center">
           <div className="mascotte-transition-label">{current.label}</div>
           <div className="mascotte-transition-sub">C’est gagné ! Incroyable !</div>
@@ -514,7 +460,7 @@ export const MascotteTransitionOverlay: React.FC<{
       )}
       <div className="mascotte-transition-actor">
         {bubble && <span className="mascotte-bubble">{bubble}</span>}
-        <MascotteBody pose={pose} anim={anim} walking={walking} facing={phase === 'opened' ? -1 : 1} />
+        <MascotteBody pose={pose} anim={anim} walking={phase === 'run'} facing={1} />
       </div>
       <div className="mascotte-skip">Tap pour passer</div>
     </div>

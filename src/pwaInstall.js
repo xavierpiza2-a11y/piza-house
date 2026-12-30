@@ -98,7 +98,117 @@ function showHelp() {
   document.body.appendChild(overlay);
 }
 
+// ── Mise à jour du bundle ──────────────────────────────────────────
+// Un onglet ou une PWA gardé ouvert pendant un déploiement conserve
+// l'ancien JavaScript en mémoire : le service worker à jour ne le
+// remplace pas tant que la page n'est pas rechargée. Incident Survie
+// du 30 décembre 2026 : serveur et playlists à jour, Blind Test OK,
+// mais l'ancien bundle ne montait pas le lecteur Survie, silence.
+// On compare donc l'asset hashé chargé à celui du serveur au retour
+// au premier plan, et on recharge hors manche en cours (App pose
+// __pizaClientSafeToReload). Garde anti-boucle : un reload par 30 s.
+function currentClientAsset() {
+  const script = [...document.scripts].map((s) => s.src).find((src) => /\/assets\/index-[^/]+\.js/.test(src));
+  const match = script && script.match(/(index-[A-Za-z0-9_-]+\.js)/);
+  return match ? match[1] : null;
+}
+
+function reloadForUpdate() {
+  try {
+    const last = Number(sessionStorage.getItem("piza:client-reload-at") || 0);
+    if (Date.now() - last < 30000) return;
+    sessionStorage.setItem("piza:client-reload-at", String(Date.now()));
+  } catch (e) { /* recharger quand même */ }
+  window.location.reload();
+}
+
+let versionCheckRunning = false;
+async function checkClientVersion() {
+  if (versionCheckRunning || document.visibilityState === "hidden") return;
+  const current = currentClientAsset();
+  if (!current) return;
+  versionCheckRunning = true;
+  try {
+    const res = await fetch("/api/client-version", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    if (data.asset && data.asset !== current && window.__pizaClientSafeToReload !== false) {
+      reloadForUpdate();
+    }
+  } catch (e) { /* hors ligne : le prochain retour au premier plan réessaiera */ }
+  finally { versionCheckRunning = false; }
+}
+
+function initServiceWorkerAndUpdates() {
+  // Enregistrement toujours, y compris en PWA installée (standalone) :
+  // avant, le retour anticipé standalone empêchait aussi les mises à
+  // jour du service worker dans l'application installée.
+  if ("serviceWorker" in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // Nouveau service worker actif : le JavaScript en mémoire reste
+      // l'ancien, recharger hors manche en cours.
+      if (hadController && window.__pizaClientSafeToReload !== false) reloadForUpdate();
+    });
+    navigator.serviceWorker.register("/sw.js").then((registration) => {
+      const activateWaiting = () => {
+        if (registration.waiting) registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      };
+      const watchInstalling = () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener("statechange", () => {
+          if (installing.state === "installed") activateWaiting();
+        });
+      };
+      registration.addEventListener("updatefound", watchInstalling);
+      watchInstalling();
+      activateWaiting();
+      // Course possible : update() peut se résoudre avant que le
+      // nouveau worker soit « installed ». On redemande l'activation
+      // pendant la première minute, sinon il reste en attente avec
+      // l'ancien cache jusqu'à fermeture de l'onglet/PWA.
+      let activationTries = 0;
+      const activationTimer = window.setInterval(() => {
+        activationTries += 1;
+        watchInstalling();
+        activateWaiting();
+        if (activationTries >= 12 || (activationTries >= 6 && !registration.waiting && !registration.installing)) {
+          window.clearInterval(activationTimer);
+        }
+      }, 5000);
+      const update = () => {
+        registration.update().then(() => {
+          watchInstalling();
+          activateWaiting();
+          window.setTimeout(activateWaiting, 1000);
+          window.setTimeout(activateWaiting, 3000);
+        }).catch(() => {});
+      };
+      update();
+      window.addEventListener("focus", update);
+      window.addEventListener("online", update);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") update();
+      });
+      window.setInterval(update, 15 * 60 * 1000);
+    }).catch((error) => {
+      console.warn("Enregistrement du service worker impossible :", error);
+    });
+  }
+  window.addEventListener("focus", checkClientVersion);
+  window.addEventListener("online", checkClientVersion);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") checkClientVersion();
+  });
+  window.setInterval(checkClientVersion, 5 * 60 * 1000);
+  // Premier contrôle après le démarrage de l'app (elle pose le drapeau
+  // de sécurité de rechargement dès son premier rendu).
+  window.setTimeout(checkClientVersion, 2500);
+}
+
 function initPwaInstall() {
+  initServiceWorkerAndUpdates();
   if (isStandalone() || document.getElementById(BANNER_ID)) return;
 
   let installPrompt = null;
@@ -147,15 +257,6 @@ function initPwaInstall() {
   window.addEventListener("appinstalled", () => banner.remove());
 
   document.body.appendChild(banner);
-
-  // Enregistrement du service worker à la racine du domaine.
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw.js").catch((error) => {
-        console.warn("Enregistrement du service worker impossible :", error);
-      });
-    }, { once: true });
-  }
 
   // Si l’utilisateur ferme la bannière, elle reste fermée pendant cette visite.
   window.addEventListener("pagehide", () => {

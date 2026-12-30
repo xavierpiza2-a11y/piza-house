@@ -52,8 +52,11 @@ function bingoRoom(partial: Partial<Room> = {}): Room {
 }
 
 describe('synchronisation audio / compteur', () => {
-  test('jeux musicaux : blind test et bingos musicaux, pas Original ni quiz', () => {
+  test('jeux musicaux : blind test, survie et bingos musicaux, pas Original ni quiz', () => {
     expect(isMusicalGameType('blindtest')).toBe(true);
+    // Régression Légende solo sans son : sans blind_survie ici, le
+    // lecteur hôte ne se monte pas et aucun extrait Deezer ne part.
+    expect(isMusicalGameType('blind_survie')).toBe(true);
     expect(isMusicalGameType('bingo_classique')).toBe(true);
     expect(isMusicalGameType('bingo_express')).toBe(true);
     expect(isMusicalGameType('bingo_defi')).toBe(true);
@@ -77,6 +80,16 @@ describe('synchronisation audio / compteur', () => {
     // Un second signal pour la même manche ne redécale rien
     expect(applyAudioStarted(room, 0, T0 + 9000)).toBe(false);
     expect(room.musicStartedAt).toBe(T0 + 4500);
+  });
+
+  test('Blind Test Survie : compteur gelé avant le son, signal audible accepté', () => {
+    const room = bingoRoom({ gameType: 'blind_survie' as Room['gameType'] });
+    expect(audioSyncPending(room, T0 + 1000)).toBe(true);
+    expect(effectiveMusicStartedAt(room, T0 + 1000)).toBe(T0 + AUDIO_SYNC_GRACE_MS);
+    expect(applyAudioStarted(room, 0, T0 + 1200)).toBe(true);
+    expect(room.musicStartedAt).toBe(T0 + 1200);
+    expect(room.audioStartedRound).toBe(0);
+    expect(audioSyncPending(room, T0 + 1300)).toBe(false);
   });
 
   test('signal refusé : mauvaise manche, phase révélation, Original', () => {
@@ -115,8 +128,9 @@ describe('fondu de fin d’extrait bingo 30 s', () => {
     expect(previewFadeVolume('bingo_defi', 29.25, 30)).toBeCloseTo(0.5);
     expect(previewFadeVolume('bingo_classique', 30, 30)).toBe(0);
   });
-  test('Blind Test et Original : aucun fondu', () => {
+  test('Blind Test, Survie et Original : aucun fondu', () => {
     expect(previewFadeVolume('blindtest', 14.9, 30)).toBe(1);
+    expect(previewFadeVolume('blind_survie', 14.9, 30)).toBe(1);
     expect(previewFadeVolume('bingo_original', 29.9, 30)).toBe(1);
     expect(previewFadeVolume('bingo_classique', 29, NaN)).toBe(1);
   });
@@ -129,6 +143,10 @@ describe('lecteur hôte : extrait natif préchargé, widget en repli', () => {
     'utf8'
   );
   const indexHtml = readFileSync(join(import.meta.dir, '../index.html'), 'utf8');
+  const app = readFileSync(join(import.meta.dir, '../src/App.tsx'), 'utf8');
+  const audioLib = readFileSync(join(import.meta.dir, '../src/lib/audio.ts'), 'utf8');
+  const persistentTv = readFileSync(join(import.meta.dir, '../src/components/PersistentTv.tsx'), 'utf8');
+  const serviceWorker = readFileSync(join(import.meta.dir, '../public/sw.js'), 'utf8');
 
   test('audio natif masqué, préchargement lobby et manche suivante', () => {
     expect(player).toContain('<audio');
@@ -143,6 +161,26 @@ describe('lecteur hôte : extrait natif préchargé, widget en repli', () => {
     expect(player).toContain('widget.deezer.com');
     expect(bingoScreen).not.toContain('widget.deezer.com');
     expect(bingoScreen).not.toContain('<iframe');
+  });
+
+  test('geste Démarrer : voix et lecteur musical amorcés avant tout await', () => {
+    const start = app.slice(app.indexOf('const handleStartGame'));
+    const unlockAt = start.indexOf('void unlockSoundboard();');
+    const hostUnlockAt = start.indexOf('requestHostAudioUnlock();');
+    const awaitAt = start.indexOf('await dbSet');
+    expect(unlockAt).toBeGreaterThan(-1);
+    expect(hostUnlockAt).toBeGreaterThan(-1);
+    expect(unlockAt).toBeLessThan(awaitAt);
+    expect(hostUnlockAt).toBeLessThan(awaitAt);
+    expect(player).toContain('HOST_AUDIO_UNLOCK_EVENT');
+    expect(player).toContain('primePreview(endsAt)');
+    expect(persistentTv).toContain('requestHostAudioUnlock(true)');
+    // L'amorçage silencieux ne coupe jamais un son réel en cours,
+    // et un premier échec ne consomme pas le seul geste autorisé.
+    expect(audioLib).toContain("!player.paused && player.src && !player.src.startsWith('data:')");
+    expect(app).not.toContain("window.addEventListener('pointerdown', unlock, { once: true })");
+    // Nouveau cache statique : le téléphone récupère le bundle corrigé.
+    expect(serviceWorker).toContain('piza-house-static-v5');
   });
 
   test('preconnect aux domaines Deezer', () => {

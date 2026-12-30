@@ -4,7 +4,7 @@
 
 export type BadgeFamilyId =
   | 'parcours' | 'oreille' | 'rapidite' | 'victoires'
-  | 'bingo' | 'soiree' | 'collection' | 'evenements';
+  | 'bingo' | 'soiree' | 'collection' | 'evenements' | 'survie';
 export type BadgeTier = 'bronze' | 'argent' | 'or' | 'diamant';
 export type BadgeRarity = 'Commun' | 'Rare' | 'Épique' | 'Légendaire' | 'Événement';
 
@@ -29,6 +29,7 @@ export const BADGE_FAMILIES: { id: BadgeFamilyId; name: string; icon: string }[]
   { id: 'soiree', name: 'Soirée et famille', icon: '🎉' },
   { id: 'collection', name: 'Collection', icon: '🛍️' },
   { id: 'evenements', name: 'Événements', icon: '🎄' },
+  { id: 'survie', name: 'Blind Test Survie', icon: '❤️' },
 ];
 
 const B = (
@@ -59,7 +60,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('victory_1','victoires','🏆','Premier Champion','Terminer premier d’une partie.','wins',1,'bronze','Commun'),
   B('wins_5','victoires','👑','Habitué du podium','Gagner 8 parties.','wins',8,'argent','Rare'),
   B('wins_10','victoires','💎','Champion de la maison','Gagner 15 parties.','wins',15,'or','Épique'),
-  B('wins_all_games','victoires','🌈','Touche-à-tout','Gagner dans chacun des 7 jeux.','winGameTypes',7,'diamant','Légendaire'),
+  B('wins_all_games','victoires','🌈','Touche-à-tout','Gagner dans chacun des 8 jeux.','winGameTypes',8,'diamant','Légendaire'),
 
   B('quine_1','bingo','🎱','Première quine','Compléter 3 lignes de bingo.','quines',3,'bronze','Commun'),
   B('double_1','bingo','🎯','Double quine','Compléter 2 doubles lignes.','doubles',2,'argent','Rare'),
@@ -84,6 +85,15 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   B('joker_success','collection','🃏','Joker gagnant','Utiliser 3 jokers avec succès.','jokersSuccessful',3,'argent','Rare'),
   B('stars_earned_300','collection','🌌','Constellation','Gagner 600 étoiles au total.','starsEarnedTotal',600,'or','Épique'),
 
+
+  B('survie_first','survie','❤️','Premier survivant','Terminer une partie de Blind Test Survie.','survieGames',1,'bronze','Commun'),
+  B('survie_last_standing','survie','👑','Dernier debout','Gagner une partie de Blind Test Survie, dernier survivant.','survieWins',1,'argent','Rare'),
+  B('survie_flawless_lives','survie','💖','Trois vies intactes','Gagner en Habitué sans perdre une seule vie.','survieHabitueFlawlessWins',1,'or','Épique'),
+  B('survie_last_life','survie','💔','Dernier souffle','Gagner en Habitué avec une seule vie restante.','survieHabitueLastLifeWins',1,'or','Épique'),
+  B('survie_legende','survie','🏆','Légende vivante','Gagner en difficulté Légende, sans aucun joker.','survieWinsLegende',1,'diamant','Légendaire'),
+  B('survie_legende_10','survie','🎯','Sans faute légendaire','10 bonnes réponses dans une même partie Légende.','survieLegendeCorrectBest',10,'or','Épique'),
+  B('survie_themes_5','survie','🗺️','Maître des thèmes','Gagner une survie dans 5 catégories différentes.','survieWinCategories',5,'or','Épique'),
+  B('survie_podiums_5','survie','🔥','Série de survie','Finir 5 fois sur le podium en Blind Test Survie.','surviePodiums',5,'argent','Rare'),
   B('event_game_1','evenements','🎊','Première fête','Jouer 3 parties pendant un événement.','eventGames',3,'bronze','Événement'),
   B('event_win_1','evenements','🏅','Victoire de fête','Gagner 2 parties pendant un événement.','eventWins',2,'argent','Événement'),
   B('seasonal_purchase_1','evenements','🎁','Souvenir de saison','Acheter 2 articles saisonniers.','seasonalPurchases',2,'argent','Événement'),
@@ -302,6 +312,13 @@ export function profileMetrics(profile: {
     starsEarnedTotal: profile.progression?.starsEarnedTotal ?? profile.stars ?? 0,
     eventGames: stats.eventGames || 0, eventWins: stats.eventWins || 0,
     seasonalPurchases: stats.seasonalPurchases || 0,
+    survieGames: stats.survieGames || 0, survieWins: stats.survieWins || 0,
+    surviePodiums: stats.surviePodiums || 0,
+    survieWinsLegende: stats.survieWinsLegende || 0,
+    survieLegendeCorrectBest: stats.survieLegendeCorrectBest || 0,
+    survieWinCategories: Array.isArray(stats.survieWinCategories) ? stats.survieWinCategories.length : 0,
+    survieHabitueFlawlessWins: stats.survieHabitueFlawlessWins || 0,
+    survieHabitueLastLifeWins: stats.survieHabitueLastLifeWins || 0,
     noel2026Games: stats.noel2026Games || 0, saintValentinGames: stats.saintValentinGames || 0, paquesGames: stats.paquesGames || 0, halloweenGames: stats.halloweenGames || 0, eteGames: stats.eteGames || 0, anniversaireGames: stats.anniversaireGames || 0,
   };
 }

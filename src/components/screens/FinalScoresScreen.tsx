@@ -8,6 +8,7 @@ import { trophyGoldImg } from '../../assets/images';
 import { Icon3D } from '../Icon3D';
 import { BADGE_BY_ID } from '../../lib/progression';
 import { BadgeMedallion } from '../BadgeMedallion';
+import { survieRanking, survieStatusLabel, survieDifficultyLabel, isSurvieSolo } from '../../lib/survie';
 
 interface FinalScoresScreenProps {
   room: Room;
@@ -28,7 +29,10 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
   onHome,
 }) => {
   const players = Object.values(room.players || {});
-  const sorted = [...players].sort((a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0));
+  const isSurvie = room.gameType === 'blind_survie';
+  const sorted = isSurvie
+    ? survieRanking(room).map((id) => room.players[id]).filter(Boolean)
+    : [...players].sort((a, b) => (room.scores?.[b.id] || 0) - (room.scores?.[a.id] || 0));
 
   const podium = sorted.slice(0, 3);
   const order = [2, 0, 1]; // 2nd on left, 1st in center, 3rd on right
@@ -58,9 +62,16 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
           </div>
         )}
         <p className="text-white/70 text-xs font-bold mb-4">{room.title}</p>
+        {isSurvie && room.survie?.finished && winner && (
+          <div className="bingo-stage-stop" role="status" style={{ marginBottom: 12 }}>
+            {isSurvieSolo(room)
+              ? `👑 Solo Légende terminé : ${room.survie?.players[winner.id]?.correctCount || 0} bonne${(room.survie?.players[winner.id]?.correctCount || 0) > 1 ? 's' : ''} réponse${(room.survie?.players[winner.id]?.correctCount || 0) > 1 ? 's' : ''}, ${room.survie?.players[winner.id]?.survivedRounds || 0} manche${(room.survie?.players[winner.id]?.survivedRounds || 0) > 1 ? 's' : ''} survécue${(room.survie?.players[winner.id]?.survivedRounds || 0) > 1 ? 's' : ''} !`
+              : `👑 ${winner.name} est le dernier survivant en difficulté ${survieDifficultyLabel(room.survieDifficulty)} !`}
+          </div>
+        )}
         {room.finish && !room.finish.completed && (
           <div className="bingo-stage-stop" role="status" style={{ marginBottom: 12 }}>
-            Partie arrêtée à {room.finish.progress}/{room.finish.total} {room.finish.unit === 'numbers' ? 'numéro(s)' : 'manche(s)'} : réponses et actions réussies comptent, mais cette partie ne compte pas dans les badges de parties, victoires et événements.
+            Partie arrêtée à {room.finish.progress}{room.gameType === 'blind_survie' ? '' : `/${room.finish.total}`} {room.finish.unit === 'numbers' ? 'numéro(s)' : 'manche(s)'} : réponses et actions réussies comptent, mais cette partie ne compte pas dans les badges de parties, victoires et événements.
           </div>
         )}
 
@@ -138,6 +149,13 @@ export const FinalScoresScreen: React.FC<FinalScoresScreenProps> = ({
                 <div className="fr-comment">
                   {playerComments[p.id] ? `💬 ${playerComments[p.id]}` : '💬 …'}
                 </div>
+                {isSurvie && room.survie?.players[p.id] && (
+                  <div className="fr-comment">
+                    {survieStatusLabel(room, p.id)} · {room.survie.players[p.id].survivedRounds} manche{room.survie.players[p.id].survivedRounds > 1 ? 's' : ''} survécue{room.survie.players[p.id].survivedRounds > 1 ? 's' : ''}
+                    {room.survie.players[p.id].eliminatedRound !== undefined && (room.survie.winnerId !== p.id || isSurvieSolo(room))
+                      ? ` · ${isSurvieSolo(room) ? 'première erreur' : 'éliminé'} manche ${room.survie.players[p.id].eliminatedRound! + 1}` : ''}
+                  </div>
+                )}
                 {room.bingo && ((room.bingo.speedBonusTotals?.[p.id] || 0) > 0 || (room.bingo.firstBonusTotals?.[p.id] || 0) > 0) && (
                   <div className="fr-comment">
                     ⚡ Rapidité +{room.bingo.speedBonusTotals?.[p.id] || 0} pts

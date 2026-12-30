@@ -10,6 +10,7 @@ import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { lotoCardsPerPlayer, originalDrawIntervalSec } from '../../lib/bingo';
 import { Icon3D } from '../Icon3D';
 import { echelleThemePackLabel } from '../../lib/echelle';
+import { survieDifficultyLabel, survieMinPlayers } from '../../lib/survie';
 import { EchellePackTiles } from '../EchellePackTiles';
 import type { AppEvent } from '../../lib/events';
 
@@ -59,7 +60,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
         <div className="g-label">{room.title || g.name}</div>
         <div className="g-score">
           <span className="g-score-num text-sm">{room.gameType==='echelle_piza' ? n : (room.questions?.length || '—')}</span>
-          <span className="g-score-lbl">{isNumberGameType(room.gameType) ? 'numéros' : room.gameType.startsWith('bingo') ? 'titres' : 'manches'}</span>
+          <span className="g-score-lbl">{isNumberGameType(room.gameType) ? 'numéros' : room.gameType.startsWith('bingo') || room.gameType === 'blind_survie' ? 'titres' : 'manches'}</span>
         </div>
       </div>
 
@@ -123,7 +124,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           )}
 
           <div className="host-settings-grid">
-          {room.gameType === 'blindtest' && (
+          {(room.gameType === 'blindtest' || room.gameType === 'blind_survie') && (
             <div className="jokers-setting host-setting-card">
               <div className="jokers-setting-text">
                 <div className="jokers-setting-title">🎤 Je joue aussi</div>
@@ -149,13 +150,30 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
             </div>
           )}
 
+          {room.gameType === 'blind_survie' && (
+            <div className="jokers-setting host-setting-card"><div className="jokers-setting-text">
+              <div className="jokers-setting-title">❤️ Difficulté : {survieDifficultyLabel(room.survieDifficulty)}</div>
+              <div className="jokers-setting-sub">
+                {room.survieDifficulty === 'legende'
+                  ? 'Une erreur = éliminé, aucun joker. Jouable tout seul.'
+                  : room.survieDifficulty === 'debutant'
+                    ? 'Survie par points, élimination progressive. Minimum 3 joueurs.'
+                    : '3 vies en cœurs par joueur. Minimum 3 joueurs.'}
+                {room.gameType === 'blind_survie' && n < survieMinPlayers(room.survieDifficulty)
+                  ? ` Encore ${survieMinPlayers(room.survieDifficulty) - n} joueur${survieMinPlayers(room.survieDifficulty) - n > 1 ? 's' : ''} pour démarrer.` : ''}
+              </div>
+            </div></div>
+          )}
+
           <div className="jokers-setting host-setting-card">
             <div className="jokers-setting-text">
               <div className="jokers-setting-title">🃏 Autoriser les jokers</div>
               <div className="jokers-setting-sub">
-                {jokersEnabled
-                  ? 'Jusqu’à 3 par joueur, types différents.'
-                  : 'Désactivés pour cette partie.'}
+                {room.gameType === 'blind_survie' && room.survieDifficulty === 'legende'
+                  ? 'Aucun joker en Légende, sans exception.'
+                  : jokersEnabled
+                    ? 'Jusqu’à 3 par joueur, types différents.'
+                    : 'Désactivés pour cette partie.'}
               </div>
             </div>
             <button
@@ -163,7 +181,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
               role="switch"
               aria-checked={jokersEnabled}
               aria-label="Autoriser les jokers"
-              disabled={togglingJokers || !onToggleJokers}
+              disabled={togglingJokers || !onToggleJokers || (room.gameType === 'blind_survie' && room.survieDifficulty === 'legende')}
               className={`cfg-toggle ${jokersEnabled ? 'on' : ''}`}
               onClick={async () => {
                 if (!onToggleJokers || togglingJokers) return;
@@ -270,7 +288,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
         <button
           type="button"
           className="btn btn-primary"
-          style={{ opacity: n ? 1 : 0.5 }}
+          style={{ opacity: room.gameType === 'blind_survie' ? (n >= survieMinPlayers(room.survieDifficulty) ? 1 : 0.5) : n ? 1 : 0.5 }}
           onClick={onStartGame}
         >
           <Icon3D name="play" size={24} /> Démarrer !

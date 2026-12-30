@@ -29,11 +29,30 @@ export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
   'bingo_defi',
 ];
 
+
+// Blind Test Survie : 10 thèmes permanents seulement pour le moment
+// (pas de Disney, films, séries ni événements). Playlists longues
+// embarquées côté serveur, 5 par thème, 150 titres sans doublon.
+export const SURVIE_THEME_DEFS = [
+  { slug: 'tubes-ultra-connus', name: 'Tubes ultra connus', emoji: '🔥' },
+  { slug: 'annees-80', name: 'Années 80', emoji: '🪩' },
+  { slug: 'annees-90', name: 'Années 90', emoji: '📼' },
+  { slug: 'annees-2000', name: "Années 2000 à aujourd'hui", emoji: '📱' },
+  { slug: 'chanson-francaise', name: 'Chanson française', emoji: '🇫🇷' },
+  { slug: 'musique-du-moment', name: 'Musique du moment', emoji: '🔥' },
+  { slug: 'annees-60-70', name: 'Années 60-70', emoji: '🪩' },
+  { slug: 'rap-rnb-francais', name: 'Rap et R&B français', emoji: '🎤' },
+  { slug: 'rock-legende', name: 'Rock de légende', emoji: '🎸' },
+  { slug: 'duos-celebres', name: 'Duos célèbres', emoji: '🎙️' },
+] as const;
+export const SURVIE_THEME_SLUGS: string[] = SURVIE_THEME_DEFS.map((d) => d.slug);
+
 /** Slugs des catégories par défaut déjà semées dans une base existante. */
 export const DEFAULT_CATEGORY_SLUGS: string[] = DEFAULT_CATEGORY_DEFS.map((d) => d.slug);
 
 export const PLAYLIST_SIZES: Record<PlaylistGameType, number> = {
   blindtest: 20,
+  blind_survie: 150,
   bingo_classique: 40,
   bingo_express: 25,
   bingo_defi: 40,

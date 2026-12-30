@@ -25,7 +25,7 @@ describe('écran TV v3 : classement large, réponses carrées, fond statique', (
     expect(tv).toContain('Réponse ${CHOICE_LETTERS[answer.choice]');
     expect(tv).toContain('Case : ${cellLabel');
     expect(tv).toContain('Vrai n° ${r?.intensity');
-    expect(tv).toContain("label: '✅ a répondu'");
+    expect(tv).toContain("label: `✅ a répondu");
     expect(tv).toContain("label: '✅ a tenté'");
     // Le libellé complet n'est construit que si showResult.
     expect(tv.indexOf('if (!showResult) return')).toBeLessThan(tv.indexOf('Réponse ${CHOICE_LETTERS'));

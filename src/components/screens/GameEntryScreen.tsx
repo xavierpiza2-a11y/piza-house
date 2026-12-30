@@ -11,7 +11,7 @@ import { QrScanner, type QrScanResult } from '../QrScanner';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 
-export type EntryGameType = 'blindtest' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
+export type EntryGameType = 'blindtest' | 'blind_survie' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
 
 const GameEntryArt: React.FC<{ gameType: EntryGameType; label: string; activeEvent?: AppEvent | null }> = ({ gameType, label, activeEvent }) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);

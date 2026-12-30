@@ -9,7 +9,7 @@ describe('fond écran TV et événement', () => {
     const assets = read('src/lib/assets3d.ts');
     expect(assets).toContain('export function backgroundKindForTv');
     expect(assets).toContain("phase === 'lobby' || phase === 'waiting' || phase === 'pairing'");
-    expect(assets).toContain("if (gameType === 'blindtest') return 'blindtest'");
+    expect(assets).toContain("gameType === 'blind_survie') return 'blindtest'");
     expect(assets).toContain("gameType.startsWith('bingo_') || gameType==='echelle_piza') return 'quiz'");
     expect(assets).toContain("return 'arcade'");
     const persistent = read('src/components/PersistentTv.tsx');

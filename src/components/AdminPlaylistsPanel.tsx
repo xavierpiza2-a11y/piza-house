@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { PLAYLIST_GAME_TYPES, PlaylistGameType } from '../types';
+import { PLAYLIST_GAME_TYPES as ALL_PLAYLIST_GAME_TYPES, PlaylistGameType } from '../types';
+// Survie : playlists longues embarquées et vérifiées, hors génération admin.
+const PLAYLIST_GAME_TYPES = ALL_PLAYLIST_GAME_TYPES.filter((g) => g !== 'blind_survie');
 import { GAMES, ts } from '../lib/constants';
 import {
   categoryMoveImbalanceWarning,

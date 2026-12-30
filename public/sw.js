@@ -3,10 +3,19 @@
 // assets Vite hashés, audio soundboard versionné (?v=), icônes
 // versionnées par l'événement. Jamais de cache pour les pages, l'API,
 // les sessions, les salles ou les réponses.
-const CACHE_NAME = "piza-house-static-v2";
+const CACHE_NAME = "piza-house-static-v5";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
+});
+
+// Un service worker en attente (onglet/PWA gardé ouvert) peut être
+// activé tout de suite à la demande de la page : sinon l'ancien
+// cache et l'ancien bundle restent en place jusqu'à fermeture.
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("activate", (event) => {
