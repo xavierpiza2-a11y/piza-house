@@ -33,6 +33,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'Habitué : 3 vies en cœurs. Une erreur ou pas de réponse coûte une vie ; à 0 vie, tu deviens spectateur.',
       'Légende : une seule erreur, ou pas de réponse, et tu es éliminé. Aucun joker en Légende, sans exception. Jouable tout seul : la partie se termine à ta première erreur, ton score et tes manches survécues comptent.',
       'Jokers en Débutant et Habitué : Indice, +5 secondes, Bouclier de survie (protège d’une vie perdue ou d’une élimination programmée) et Étoiles doublées. Maximum 3 types différents.',
+      'Rythme défi : dès que tous les joueurs encore en vie ont répondu, la manche se termine immédiatement, révélation éclair de la bonne réponse, des vies et des éliminations, puis la musique suivante part directement, sans interlude. Si tu ne réponds pas, le temps va jusqu’au bout.',
       'Les éliminés restent spectateurs et voient les manches et le classement. Le dernier survivant gagne ; si tous tombent la même manche, le meilleur score de la manche départage.',
       'Playlists longues de 150 titres sans doublon, 10 thèmes permanents. Légende dès 1 joueur, Débutant et Habitué minimum 3 joueurs pour démarrer.',
     ],

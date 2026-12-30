@@ -12,7 +12,9 @@ import { missingOneCards, playerBingoCards } from './bingo';
 export function isInterludeEligible(gameType?: string): boolean {
   if (!gameType || isArcadeType(gameType)) return false;
   if (isNumberGameType(gameType)) return false;
-  return gameType === 'blindtest' || gameType === 'blind_survie' || gameType === 'quiz' || isBingoType(gameType);
+  // Survie = vrai défi : révélation éclair puis musique suivante,
+  // jamais d'interlude ni de commentaire qui ralentit l'enchaînement.
+  return gameType === 'blindtest' || gameType === 'quiz' || isBingoType(gameType);
 }
 
 export interface InterludeDecisionInput {

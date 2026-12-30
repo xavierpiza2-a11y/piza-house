@@ -282,6 +282,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
         room={room}
         roomCode={roomCode}
         tvMode
+        tvToken={token}
         listenEnabled={listenEnabled}
         onListenEnabledChange={setListenEnabled}
       />

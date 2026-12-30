@@ -286,6 +286,9 @@ export interface Room {
   // (catégorie puis difficulté), état public des vies/éliminations.
   survieDifficulty?: SurvieDifficulty;
   survie?: SurvieState;
+  // Rythme défi Survie : fin de la révélation éclair, échéance
+  // commune serveur pour enchaîner la musique suivante sans trou.
+  survieRevealEndsAt?: number | null;
   echelleInternal?: { intensities:Record<string,number>; assignments?:Record<string,number>; themeIds:string[]; captainOrder:string[]; currentTheme?:EchelleTheme; hint?:{playerId:string;range:string;round:number} };
   // Interne serveur uniquement : jamais renvoyé aux clients
   // (correspondance case -> index du pool / prédicat catégorie, justesse des tentatives)
@@ -380,7 +383,16 @@ export interface UserStats {
   survieGames?: number; survieWins?: number; surviePodiums?: number;
   survieGamesDebutant?: number; survieGamesHabitue?: number; survieGamesLegende?: number;
   survieWinsDebutant?: number; survieWinsHabitue?: number; survieWinsLegende?: number;
+  surviePointsDebutant?: number; surviePointsHabitue?: number; surviePointsLegende?: number;
+  surviePodiumsDebutant?: number; surviePodiumsHabitue?: number; surviePodiumsLegende?: number;
   survieRoundsSurvived?: number; survieBestStreak?: number;
+  survieRoundsSurvivedDebutant?: number; survieRoundsSurvivedHabitue?: number; survieRoundsSurvivedLegende?: number;
+  survieBestStreakDebutant?: number; survieBestStreakHabitue?: number; survieBestStreakLegende?: number;
+  // Points marqués pendant la meilleure série (rapidité comprise).
+  // Absent = série historique dont les points n'étaient pas
+  // enregistrés : jamais inventés, affichage honnête.
+  survieBestStreakPoints?: number;
+  survieBestStreakPointsDebutant?: number; survieBestStreakPointsHabitue?: number; survieBestStreakPointsLegende?: number;
   survieWinCategories?: string[]; survieLegendeCorrectBest?: number;
   survieHabitueFlawlessWins?: number; survieHabitueLastLifeWins?: number;
   // Classements : points des parties terminées par jeu + général.

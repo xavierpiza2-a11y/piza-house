@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Room } from '../types';
-import { effectiveMusicStartedAt, HOST_AUDIO_UNLOCK_EVENT, isMusicalGameType, previewFadeVolume } from '../lib/audioSync';
+import { audioPreviewIdentity, effectiveMusicStartedAt, HOST_AUDIO_UNLOCK_EVENT, isCurrentAudioPreview, isMusicalGameType, previewFadeVolume, type LoadedAudioPreview } from '../lib/audioSync';
 import { extractDeezerTrackId } from '../lib/deezer';
 import { ensurePlayablePreview, fetchTrackPreview, preloadNextPreview, reportAudioStarted } from '../lib/api';
 import { TvListenPill } from './TvListenPill';
@@ -25,17 +25,24 @@ export const HostAudioPlayer: React.FC<{
   room: Room;
   roomCode: string;
   tvMode?: boolean;
+  tvToken?: string | null;
   listenEnabled?: boolean;
   onListenEnabledChange?: (enabled: boolean) => void;
-}> = ({ room, roomCode, tvMode = false, listenEnabled: controlledListen, onListenEnabledChange }) => {
+}> = ({ room, roomCode, tvMode = false, tvToken = null, listenEnabled: controlledListen, onListenEnabledChange }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const loadedRef = useRef<{ roomCode: string; round: number; preview: string | null } | null>(null);
+  // Second lecteur Survie : la manche suivante se précharge pendant
+  // la manche en cours, sans couper la musique actuelle, puis bascule
+  // à la fin de la révélation éclair sans trou audible.
+  const nextAudioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedRef = useRef<LoadedAudioPreview | null>(null);
+  const nextLoadedRef = useRef<LoadedAudioPreview | null>(null);
+  const nextPrimedRef = useRef('');
   const signaledRef = useRef<Set<string>>(new Set());
   // Départ musical programmé à l'échéance du compte à rebours :
   // la musique part à « partez » sans attendre la diffusion de la
   // phase « music » (avant : GO affiché, puis bascule serveur,
   // diffusion, effet client, play() — décalage audible).
-  const scheduledRef = useRef<{ roomCode: string; round: number; timer: number } | null>(null);
+  const scheduledRef = useRef<{ roomCode: string; rematchCount: number; round: number; trackId: string | null; timer: number } | null>(null);
   const primedRef = useRef<string>('');
   const duckUntilRef = useRef(0);
   const pendingSignalRef = useRef<number | null>(null);
@@ -59,19 +66,23 @@ export const HostAudioPlayer: React.FC<{
   const currentTrackId = room.questions[currentQ]?.url
     ? extractDeezerTrackId(room.questions[currentQ].url)
     : null;
+  const rematchCount = room.rematchCount || 0;
+  const trackIdForRound = (round: number) => round === currentQ
+    ? currentTrackId
+    : room.questions[round]?.url ? extractDeezerTrackId(room.questions[round].url) : null;
 
   const signal = (round: number) => {
     // La TV écoute en spectatrice : seul l'hôte signale le début
     // audible qui démarre le compteur, sinon double signal.
     if (tvMode) return;
-    const signalKey = `${roomCode}:${round}`;
+    const signalKey = audioPreviewIdentity(roomCode, rematchCount, round);
     if (signaledRef.current.has(signalKey)) return;
     signaledRef.current.add(signalKey);
     void reportAudioStarted(roomCode, round);
   };
 
   const loadPreview = (round: number, preview: string | null) => {
-    loadedRef.current = { roomCode, round, preview };
+    loadedRef.current = { roomCode, rematchCount, round, trackId: trackIdForRound(round), preview };
     const audio = audioRef.current;
     if (!audio) return;
     if (preview) {
@@ -83,6 +94,43 @@ export const HostAudioPlayer: React.FC<{
       audio.removeAttribute('src');
       audio.load();
     }
+  };
+
+  const loadNextPreview = (round: number, preview: string | null) => {
+    nextLoadedRef.current = { roomCode, rematchCount, round, trackId: trackIdForRound(round), preview };
+    const audio = nextAudioRef.current;
+    if (!audio) return;
+    if (preview) {
+      if (audio.src !== preview) {
+        audio.src = preview;
+        audio.load();
+      }
+    } else {
+      audio.removeAttribute('src');
+      audio.load();
+    }
+  };
+
+  const primeNextPreview = () => {
+    const el = nextAudioRef.current;
+    if (!el || !isCurrentAudioPreview(nextLoadedRef.current, roomCode, rematchCount, nextLoadedRef.current?.round ?? -1)) return;
+    if (tvMode && !listenEnabled) return;
+    const key = `${audioPreviewIdentity(roomCode, rematchCount, nextLoadedRef.current!.round, nextLoadedRef.current!.trackId)}:${el.src}`;
+    if (nextPrimedRef.current === key) return;
+    nextPrimedRef.current = key;
+    el.muted = true;
+    void el.play().then(() => {
+      // Si la bascule a déjà eu lieu, ce lecteur est devenu principal :
+      // ne jamais le mettre en pause.
+      if (audioRef.current !== el) {
+        el.pause();
+        try { el.currentTime = 0; } catch { /* déjà fermé */ }
+      }
+      el.muted = false;
+    }).catch(() => {
+      if (nextPrimedRef.current === key) nextPrimedRef.current = '';
+      el.muted = false;
+    });
   };
 
   const playRound = (round: number, duckMs = 0) => {
@@ -110,6 +158,21 @@ export const HostAudioPlayer: React.FC<{
     }
   };
 
+  const playPreloadedNext = (round: number): boolean => {
+    if (!isCurrentAudioPreview(nextLoadedRef.current, roomCode, rematchCount, round, trackIdForRound(round))
+      || !nextAudioRef.current) return false;
+    const previous = audioRef.current;
+    const next = nextAudioRef.current;
+    audioRef.current = next;
+    nextAudioRef.current = previous;
+    loadedRef.current = nextLoadedRef.current;
+    nextLoadedRef.current = null;
+    nextPrimedRef.current = '';
+    previous?.pause();
+    playRound(round);
+    return true;
+  };
+
   // Amorçage muet du décodeur et déverrouillage du lecteur unique.
   // Appelé pendant le compte à rebours et, via l'événement
   // HOST_AUDIO_UNLOCK_EVENT, dans le geste même du tap Démarrer
@@ -120,8 +183,8 @@ export const HostAudioPlayer: React.FC<{
     const el = audioRef.current;
     if (!el || !musical) return;
     if (tvMode && !listenEnabled && !force) return;
-    if (!loadedRef.current?.preview || loadedRef.current.roomCode !== roomCode) return;
-    const primeKey = `${roomCode}:${loadedRef.current.round}:${el.src}`;
+    if (!isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, loadedRef.current?.round ?? -1, loadedRef.current?.trackId)) return;
+    const primeKey = `${audioPreviewIdentity(roomCode, rematchCount, loadedRef.current!.round, loadedRef.current!.trackId)}:${el.src}`;
     if (primedRef.current === primeKey) return;
     primedRef.current = primeKey;
     el.muted = true;
@@ -142,6 +205,31 @@ export const HostAudioPlayer: React.FC<{
     });
   };
 
+  // Nouvelle salle ou revanche : le lecteur est persistant, mais aucun
+  // extrait, préchargement, amorçage ni signal de l'ancienne partie ne
+  // doit survivre. Sans cela, la manche 0 de la revanche rejouait le
+  // titre précédent et les réponses restaient fermées jusqu'au délai
+  // de grâce, le signal audible de l'ancienne manche 0 étant déjà émis.
+  const audioIdentityRef = useRef(`${roomCode}:${rematchCount}`);
+  useEffect(() => {
+    const identity = `${roomCode}:${rematchCount}`;
+    if (audioIdentityRef.current === identity) return;
+    audioIdentityRef.current = identity;
+    if (scheduledRef.current) window.clearTimeout(scheduledRef.current.timer);
+    scheduledRef.current = null;
+    audioRef.current?.pause();
+    nextAudioRef.current?.pause();
+    loadedRef.current = null;
+    nextLoadedRef.current = null;
+    primedRef.current = '';
+    nextPrimedRef.current = '';
+    pendingSignalRef.current = null;
+    lastActionRef.current = '';
+    setFallback(null);
+    setBlockedRound(null);
+    setUnavailableRound(null);
+  }, [roomCode, rematchCount]);
+
   useEffect(() => {
     if (!musical) return;
     const onUnlock = (event: Event) => {
@@ -155,6 +243,54 @@ export const HostAudioPlayer: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [musical, phase, roomCode, currentQ, room.countdownEndsAt, listenEnabled]);
 
+  // Survie rythme défi : précharger la manche suivante dès la manche
+  // en cours (hôte et TV appairée), puis la lancer exactement à la fin
+  // de la révélation éclair, sans attendre la diffusion de la phase.
+  useEffect(() => {
+    if (!musical || room.gameType !== 'blind_survie') return;
+    if (phase !== 'music' && phase !== 'reveal') return;
+    if (room.survie?.finished) return;
+    const nextRound = currentQ + 1;
+    if (nextRound >= room.questions.length) return;
+    let cancelled = false;
+    let timer: number | null = null;
+    const schedule = () => {
+      if (phase !== 'reveal' || !room.survieRevealEndsAt || room.pausedAt) return;
+      if (tvMode && !listenEnabled) return;
+      timer = window.setTimeout(() => {
+        if (!playPreloadedNext(nextRound)
+          && isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, nextRound)) {
+          playRound(nextRound);
+        }
+      }, Math.max(0, room.survieRevealEndsAt - Date.now()));
+    };
+    if (isCurrentAudioPreview(nextLoadedRef.current, roomCode, rematchCount, nextRound)) {
+      primeNextPreview();
+      schedule();
+    } else if (!isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, nextRound)) {
+      void preloadNextPreview(roomCode, tvToken).then(async ({ round, preview }) => {
+        if (cancelled || round !== nextRound) return;
+        if (!preview && !tvMode) {
+          const ensured = await ensurePlayablePreview(roomCode, nextRound);
+          if (cancelled || ensured.swapped) return;
+          loadNextPreview(nextRound, ensured.preview);
+        } else {
+          loadNextPreview(nextRound, preview);
+        }
+        primeNextPreview();
+        schedule();
+      });
+    } else {
+      schedule();
+    }
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [musical, phase, currentQ, roomCode, room.gameType, room.questions.length,
+    room.survie?.finished, room.survieRevealEndsAt, room.pausedAt, tvMode, tvToken, listenEnabled, rematchCount]);
+
   useEffect(() => {
     if (!musical) return;
     const audio = audioRef.current;
@@ -163,9 +299,17 @@ export const HostAudioPlayer: React.FC<{
 
     if (phase === 'scores') {
       audio.pause();
+      nextAudioRef.current?.pause();
+      // Partie terminée : l'extrait de la dernière manche et le
+      // préchargement suivant ne doivent jamais servir à la revanche.
+      loadedRef.current = null;
+      nextLoadedRef.current = null;
+      primedRef.current = '';
+      nextPrimedRef.current = '';
+      pendingSignalRef.current = null;
       setFallback(null);
       setBlockedRound(null);
-      lastActionRef.current = 'scores';
+      lastActionRef.current = `scores:${roomCode}:${rematchCount}`;
       return;
     }
 
@@ -176,7 +320,7 @@ export const HostAudioPlayer: React.FC<{
     // sans attendre la diffusion de la phase « music ».
     if (phase === 'lobby' || phase === 'countdown') {
       const endsAt = phase === 'countdown' ? room.countdownEndsAt : null;
-      const key = `${phase}:${roomCode}:${currentQ}:${currentTrackId || ''}:${endsAt || ''}:${listenEnabled ? 'on' : 'off'}`;
+      const key = `${phase}:${audioPreviewIdentity(roomCode, rematchCount, currentQ, currentTrackId)}:${endsAt || ''}:${listenEnabled ? 'on' : 'off'}`;
       if (lastActionRef.current === key) return;
       lastActionRef.current = key;
       if (scheduledRef.current) {
@@ -186,7 +330,7 @@ export const HostAudioPlayer: React.FC<{
       audio.pause();
       setFallback(null);
       const ensurePreview = async (): Promise<boolean> => {
-        if (loadedRef.current?.roomCode === roomCode && loadedRef.current?.round === currentQ && loadedRef.current.preview) {
+        if (isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) {
           return true;
         }
         if (!currentTrackId) return false;
@@ -220,12 +364,12 @@ export const HostAudioPlayer: React.FC<{
             scheduledRef.current = null;
             playRound(currentQ, 650);
           }, delay);
-          scheduledRef.current = { roomCode, round: currentQ, timer };
+          scheduledRef.current = { roomCode, rematchCount, round: currentQ, trackId: currentTrackId, timer };
         }
       });
       return () => {
         cancelled = true;
-        if (scheduledRef.current?.roomCode === roomCode && scheduledRef.current?.round === currentQ) {
+        if (scheduledRef.current?.roomCode === roomCode && scheduledRef.current?.rematchCount === rematchCount && scheduledRef.current?.round === currentQ) {
           window.clearTimeout(scheduledRef.current.timer);
           scheduledRef.current = null;
         }
@@ -237,13 +381,13 @@ export const HostAudioPlayer: React.FC<{
     if (phase === 'reveal' || phase === 'interlude') {
       const baseRound = phase === 'interlude' ? (room.interludeRound ?? currentQ) : currentQ;
       const nextRound = baseRound + 1;
-      const key = `${phase}:${roomCode}:${baseRound}`;
+      const key = `${phase}:${audioPreviewIdentity(roomCode, rematchCount, baseRound)}`;
       if (lastActionRef.current === key) return;
       lastActionRef.current = key;
       audio.pause();
       setFallback(null);
       setBlockedRound(null);
-      if (!tvMode && nextRound < room.questions.length && (loadedRef.current?.roomCode !== roomCode || loadedRef.current?.round !== nextRound)) {
+      if (room.gameType !== 'blind_survie' && !tvMode && nextRound < room.questions.length && !isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, nextRound)) {
         void preloadNextPreview(roomCode).then(async ({ round, preview }) => {
           if (cancelled || round !== nextRound) return;
           if (!preview) {
@@ -259,21 +403,26 @@ export const HostAudioPlayer: React.FC<{
     }
 
     if (phase !== 'music') return;
-    const key = `music:${roomCode}:${currentQ}:${currentTrackId || ''}:${listenEnabled ? 'on' : 'off'}`;
+    const key = `music:${audioPreviewIdentity(roomCode, rematchCount, currentQ, currentTrackId)}:${listenEnabled ? 'on' : 'off'}`;
     if (lastActionRef.current === key) return;
     lastActionRef.current = key;
     setUnavailableRound(null);
     // Lecture déjà programmée/partie à « partez » : ne pas la
     // relancer, signaler le début audible maintenant que le serveur
     // est en phase music.
-    if (!audio.paused && loadedRef.current?.roomCode === roomCode && loadedRef.current?.round === currentQ && loadedRef.current.preview) {
+    if (!audio.paused && isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) {
       setFallback(null);
       signal(currentQ);
       return;
     }
 
+    if (playPreloadedNext(currentQ)) {
+      setFallback(null);
+      return;
+    }
+
     // Extrait déjà préchargé pour cette manche : lecture quasi immédiate.
-    if (loadedRef.current?.roomCode === roomCode && loadedRef.current?.roomCode === roomCode && loadedRef.current?.round === currentQ && loadedRef.current.preview) {
+    if (isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) {
       setFallback(null);
       playRound(currentQ);
       return;
@@ -306,7 +455,7 @@ export const HostAudioPlayer: React.FC<{
           return;
         }
       }
-      loadedRef.current = { roomCode, round: currentQ, preview: null };
+      loadedRef.current = { roomCode, rematchCount, round: currentQ, trackId: currentTrackId, preview: null };
       setFallback({ round: currentQ, trackId: currentTrackId });
     });
 
@@ -315,7 +464,7 @@ export const HostAudioPlayer: React.FC<{
     };
     // room.questions / interludeRound lus via les valeurs dérivées ci-dessus
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [musical, phase, currentQ, currentTrackId, roomCode, room.interludeRound, room.questions.length, room.countdownEndsAt, listenEnabled]);
+  }, [musical, phase, currentQ, currentTrackId, roomCode, room.interludeRound, room.questions.length, room.countdownEndsAt, listenEnabled, rematchCount]);
 
   // Chien de garde audible : si, manche lancée, le lecteur est en
   // pause, muet ou n'avance pas (amorçage tardif, autoplay refusé
@@ -327,7 +476,7 @@ export const HostAudioPlayer: React.FC<{
     let retried = false;
     const check = () => {
       const audio = audioRef.current;
-      if (!audio || !loadedRef.current?.preview || loadedRef.current.round !== currentQ) return;
+      if (!audio || !isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) return;
       const audible = !audio.paused && !audio.muted && audio.volume > 0 && audio.currentTime > 0.05;
       if (audible) return;
       if (!retried) {
@@ -343,7 +492,7 @@ export const HostAudioPlayer: React.FC<{
     const second = window.setTimeout(check, 3500);
     return () => { window.clearTimeout(first); window.clearTimeout(second); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [musical, phase, currentQ, listenEnabled, fallback]);
+  }, [musical, phase, currentQ, listenEnabled, fallback, roomCode, rematchCount, currentTrackId]);
 
   if (!musical) return null;
 
@@ -360,7 +509,7 @@ export const HostAudioPlayer: React.FC<{
             el.volume = previewFadeVolume(room.gameType, el.currentTime, el.duration) * duck;
           }}
           onPlaying={() => {
-            if (loadedRef.current?.roomCode !== roomCode || loadedRef.current?.round !== currentQ) return;
+            if (!isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) return;
             if (phase === 'music') {
               setBlockedRound(null);
               signal(currentQ);
@@ -369,6 +518,27 @@ export const HostAudioPlayer: React.FC<{
               // phase music : signal émis dès la bascule (effet
               // ci-dessus), le compteur part sur l'audible réel.
               pendingSignalRef.current = currentQ;
+            }
+          }}
+        />
+        <audio
+          ref={nextAudioRef}
+          preload="auto"
+          tabIndex={-1}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            if (audioRef.current !== el) return;
+            const duck = Date.now() < duckUntilRef.current ? 0.25 : 1;
+            el.volume = previewFadeVolume(room.gameType, el.currentTime, el.duration) * duck;
+          }}
+          onPlaying={(e) => {
+            if (audioRef.current !== e.currentTarget) return;
+            if (!isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) return;
+            if (phase === 'music') {
+              setBlockedRound(null);
+              signal(currentQ);
+            } else if (phase === 'reveal') {
+              pendingSignalRef.current = currentQ + 1;
             }
           }}
         />
@@ -400,7 +570,7 @@ export const HostAudioPlayer: React.FC<{
             setListenEnabled(true);
             const audio = audioRef.current;
             if (phase === 'music') {
-              if (loadedRef.current?.roomCode === roomCode && loadedRef.current?.roomCode === roomCode && loadedRef.current?.round === currentQ && loadedRef.current.preview) {
+              if (isCurrentAudioPreview(loadedRef.current, roomCode, rematchCount, currentQ, currentTrackId)) {
                 // Lecture dans le geste du tap, calée sur la manche.
                 const elapsed = Math.max(0, (Date.now() - effectiveMusicStartedAt(room, Date.now())) / 1000);
                 if (audio) {

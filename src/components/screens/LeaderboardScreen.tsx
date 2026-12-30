@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SurvieDifficulty } from '../../types';
 import { getGameLeaderboard, LeaderboardEntry } from '../../lib/api';
 import { levelFor, MEDALS } from '../../lib/constants';
@@ -35,19 +35,28 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
   const [board, setBoard] = useState('general');
   const [difficulty, setDifficulty] = useState<SurvieDifficulty | ''>('');
   const [list, setList] = useState<LeaderboardEntry[]>([]);
+  const [legacyUnallocated, setLegacyUnallocated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isRestricted, setIsRestricted] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [survieOpen, setSurvieOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const currentButtonRef = useRef<HTMLButtonElement>(null);
+  const menuItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     const fetchLeaderboard = async () => {
       setLoading(true);
       try {
-        const entries = await getGameLeaderboard(
+        const result = await getGameLeaderboard(
           board,
           board === 'blind_survie' && difficulty ? difficulty : undefined,
         );
-        if (!cancelled) setList(entries);
+        if (!cancelled) {
+          setList(result.entries);
+          setLegacyUnallocated(!!result.legacyUnallocated);
+        }
       } catch (e) {
         if (!cancelled && !currentUid) setIsRestricted(true);
       } finally {
@@ -58,56 +67,189 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
     return () => { cancelled = true; };
   }, [currentUid, board, difficulty]);
 
-  const boardName = BOARDS.find((b) => b.id === board)?.name || 'Général';
+  const currentBoard = BOARDS.find((b) => b.id === board) || BOARDS[0];
+  const boardName = currentBoard.name;
+  const difficultyName = difficulty
+    ? SURVIE_DIFFICULTIES.find((d) => d.id === difficulty)?.name
+    : 'Toutes difficultés';
+  const currentLabel = board === 'blind_survie'
+    ? `${boardName} · ${difficultyName}`
+    : boardName;
+
+  const closeMenu = (restoreFocus = false) => {
+    setMenuOpen(false);
+    setSurvieOpen(false);
+    if (restoreFocus) currentButtonRef.current?.focus();
+  };
+
+  const chooseBoard = (id: string) => {
+    if (id === 'blind_survie') {
+      setBoard(id);
+      setSurvieOpen((open) => board !== 'blind_survie' || !open);
+      return;
+    }
+    setBoard(id);
+    setDifficulty('');
+    closeMenu(true);
+  };
+
+  const chooseDifficulty = (id: SurvieDifficulty | '') => {
+    setBoard('blind_survie');
+    setDifficulty(id);
+    closeMenu(true);
+  };
+
+  // Menu déroulant : fermeture au tap extérieur et à Échap, sans
+  // perdre le classement affiché ni la liste des joueurs.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) closeMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : event.key === 'ArrowDown' ? (current + 1) % items.length
+          : (current - 1 + items.length) % items.length;
+    items[next]?.focus();
+  };
 
   return (
     <div className="wrap">
       <div className="app-header">
         <div className="hdr-info">
           <div className="hdr-name hdr-name-icon"><Icon3D name="leaderboard" size={30} /> Classements</div>
-          <div className="hdr-hi">{boardName} · points des parties terminées, victoires et podiums</div>
+          <div className="hdr-hi">{board === 'blind_survie'
+            ? `${boardName} · meilleure série d'abord, puis points de cette série`
+            : `${boardName} · points des parties terminées, victoires et podiums`}</div>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Choisir un classement">
-        {BOARDS.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            role="tab"
-            aria-selected={board === b.id}
-            className={`btn btn-sm ${board === b.id ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => { setBoard(b.id); if (b.id !== 'blind_survie') setDifficulty(''); }}
+      <div className="leaderboard-picker" ref={pickerRef}>
+        <button
+          ref={currentButtonRef}
+          type="button"
+          className="leaderboard-current"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-controls="leaderboard-menu"
+          aria-label={`Classement actuel : ${currentLabel}. Changer de classement`}
+          onClick={() => {
+            setMenuOpen((open) => !open);
+            if (menuOpen) setSurvieOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && !menuOpen) {
+              event.preventDefault();
+              setMenuOpen(true);
+              window.setTimeout(() => menuItemRefs.current[0]?.focus(), 0);
+            }
+          }}
+        >
+          <span className="leaderboard-current-text">
+            <span className="leaderboard-current-kicker">Classement actuel</span>
+            <span className="leaderboard-current-name">
+              <span className="leaderboard-choice-icon" aria-hidden="true">{currentBoard.emoji}</span>
+              {currentLabel}
+            </span>
+          </span>
+          <span className="leaderboard-current-action">
+            Changer <span className={`leaderboard-chevron ${menuOpen ? 'open' : ''}`} aria-hidden="true">▾</span>
+          </span>
+        </button>
+
+        {menuOpen && (
+          <div
+            id="leaderboard-menu"
+            className="leaderboard-menu"
+            role="menu"
+            aria-label="Choisir un classement"
+            onKeyDown={onMenuKeyDown}
           >
-            {b.emoji} {b.name}
-          </button>
-        ))}
+            <div className="leaderboard-menu-title">🏆 Choisis ton classement</div>
+            <div className="leaderboard-choice-grid">
+              {BOARDS.map((b, index) => (
+                <React.Fragment key={b.id}>
+                  <button
+                    ref={(el) => {
+                      // Ordre clavier = ordre à l'écran : les difficultés
+                      // s'insèrent juste après la case Blind Test Survie.
+                      const refIndex = index <= 2 ? index : index + (survieOpen ? 4 : 0);
+                      menuItemRefs.current[refIndex] = el;
+                    }}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={board === b.id}
+                    aria-expanded={b.id === 'blind_survie' ? survieOpen : undefined}
+                    className={`leaderboard-choice ${board === b.id ? 'selected' : ''}`}
+                    onClick={() => chooseBoard(b.id)}
+                  >
+                    <span className="leaderboard-choice-icon" aria-hidden="true">{b.emoji}</span>
+                    <span className="leaderboard-choice-name">{b.name}</span>
+                    {b.id === 'blind_survie' && (
+                      <span className={`leaderboard-choice-chevron ${survieOpen ? 'open' : ''}`} aria-hidden="true">▾</span>
+                    )}
+                  </button>
+
+                  {b.id === 'blind_survie' && survieOpen && (
+                    <div className="leaderboard-difficulties" role="group" aria-label="Difficulté du Blind Test Survie">
+                      <div className="leaderboard-menu-subtitle">❤️ Difficulté Survie</div>
+                      <div className="leaderboard-choice-grid">
+                        <button
+                          ref={(el) => { menuItemRefs.current[3] = el; }}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={difficulty === ''}
+                          className={`leaderboard-choice ${difficulty === '' ? 'selected' : ''}`}
+                          onClick={() => chooseDifficulty('')}
+                        >
+                          <span className="leaderboard-choice-icon" aria-hidden="true">❤️</span>
+                          <span className="leaderboard-choice-name">Toutes difficultés</span>
+                        </button>
+                        {SURVIE_DIFFICULTIES.map((d, difficultyIndex) => (
+                          <button
+                            key={d.id}
+                            ref={(el) => { menuItemRefs.current[4 + difficultyIndex] = el; }}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={difficulty === d.id}
+                            className={`leaderboard-choice ${difficulty === d.id ? 'selected' : ''}`}
+                            onClick={() => chooseDifficulty(d.id)}
+                          >
+                            <span className="leaderboard-choice-icon" aria-hidden="true">{d.emoji}</span>
+                            <span className="leaderboard-choice-name">{d.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {board === 'blind_survie' && (
-        <div className="flex flex-wrap gap-2 mb-3" role="tablist" aria-label="Difficulté survie">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={difficulty === ''}
-            className={`btn btn-sm ${difficulty === '' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setDifficulty('')}
-          >
-            ❤️ Toutes difficultés
-          </button>
-          {SURVIE_DIFFICULTIES.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              role="tab"
-              aria-selected={difficulty === d.id}
-              className={`btn btn-sm ${difficulty === d.id ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setDifficulty(d.id)}
-            >
-              {d.emoji} {d.name}
-            </button>
-          ))}
-        </div>
+      {board === 'blind_survie' && difficulty && legacyUnallocated && !loading && (
+        <p className="leaderboard-legacy-note">
+          Certains anciens totaux restent dans « Toutes difficultés » : leur difficulté n’était pas enregistrée.
+        </p>
       )}
 
       {loading ? (
@@ -151,8 +293,10 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                     {lv.icon} {lv.name} · Niv. {lv.level} · {u.games} partie{u.games > 1 ? 's' : ''}
                     {u.wins > 0 ? ` · 🏆 ${u.wins} victoire${u.wins > 1 ? 's' : ''}` : ''}
                     {u.podiums > 0 ? ` · 🥉 ${u.podiums} podium${u.podiums > 1 ? 's' : ''}` : ''}
-                    {board === 'blind_survie' && u.roundsSurvived
-                      ? ` · ❤️ ${u.roundsSurvived} manches survécues · 🔥 série ${u.bestStreak || 0}`
+                    {board === 'blind_survie'
+                      ? ` · 🔥 série ${u.bestStreak || 0}${u.bestStreakPoints != null
+                        ? ` · ${u.bestStreakPoints} pts sur la série`
+                        : (u.bestStreak || 0) > 0 ? ' · points de série non enregistrés' : ''} · ❤️ ${u.roundsSurvived || 0} manches survécues`
                       : ''}
                   </div>
                   {(u.progression?.favoriteBadges || []).length > 0 && (
@@ -163,7 +307,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                     </div>
                   )}
                 </div>
-                <div className="rank-xp">{u.points} pts</div>
+                <div className="rank-xp">{board === 'blind_survie'
+                  ? `🔥 ${u.bestStreak || 0}`
+                  : `${u.points} pts`}</div>
               </div>
             );
           })}

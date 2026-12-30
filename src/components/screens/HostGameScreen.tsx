@@ -37,10 +37,11 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
 
   const answers = room.answers?.[room.currentQ] || {};
   const players = Object.values(room.players || {});
-  const ansCount = Object.keys(answers).length;
   const isReveal = room.phase === 'reveal';
   const isLast = room.currentQ + 1 >= room.questions.length;
   const isSurvie = room.gameType === 'blind_survie';
+  const aliveIds = isSurvie ? survieAliveIds(room) : players.map((p) => p.id);
+  const ansCount = aliveIds.filter((id) => answers[id]).length;
   const survieFinished = isSurvie && !!room.survie?.finished;
   const aliveCount = isSurvie ? survieAliveIds(room).length : players.length;
 
@@ -77,7 +78,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
         </div>
         <div className="g-score">
           <span className="g-score-num text-base">
-            {ansCount}/{players.length}
+            {ansCount}/{aliveCount}
           </span>
           <span className="g-score-lbl">réponses</span>
         </div>
@@ -183,7 +184,13 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
 
       {/* Actions */}
       <div className="p-4 pb-[calc(20px+env(safe-area-inset-bottom))] shrink-0 max-w-[440px] w-full mx-auto">
-        {!isReveal ? (
+        {isSurvie ? (
+          <button type="button" className="btn btn-dark" disabled>
+            {isReveal
+              ? (survieFinished || isLast ? '🏆 Classement final…' : '⚡ Révélation éclair, musique suivante…')
+              : `⚡ ${ansCount}/${aliveCount} en vie ont répondu`}
+          </button>
+        ) : !isReveal ? (
           <button
             type="button"
             className="btn btn-primary"
@@ -197,7 +204,7 @@ export const HostGameScreen: React.FC<HostGameScreenProps> = ({
             className="btn btn-dark"
             onClick={onNextRound}
           >
-            {survieFinished || isLast ? '🏆 Classement final !' : '➡️ Manche suivante'}
+            {isLast ? '🏆 Classement final !' : '➡️ Manche suivante'}
           </button>
         )}
       </div>

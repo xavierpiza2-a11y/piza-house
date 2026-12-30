@@ -282,19 +282,29 @@ export interface LeaderboardEntry extends UserProfile {
   games: number;
   roundsSurvived?: number;
   bestStreak?: number;
+  // null = points de la meilleure série historique non enregistrés.
+  bestStreakPoints?: number | null;
 }
 
 /** Classement général ou spécifique à un jeu (Survie par difficulté). */
+export interface GameLeaderboardResult {
+  entries: LeaderboardEntry[];
+  legacyUnallocated?: boolean;
+}
+
 export async function getGameLeaderboard(
   game: string,
   difficulty?: string,
-): Promise<LeaderboardEntry[]> {
+): Promise<GameLeaderboardResult> {
   const qs = new URLSearchParams({ game });
   if (difficulty) qs.set('difficulty', difficulty);
   const res = await apiFetch(`${API_BASE}/leaderboard?${qs.toString()}`);
-  if (!res.ok) return [];
+  if (!res.ok) return { entries: [] };
   const data = await res.json();
-  return Array.isArray(data?.entries) ? data.entries : [];
+  return {
+    entries: Array.isArray(data?.entries) ? data.entries : [],
+    legacyUnallocated: data?.legacyUnallocated === true,
+  };
 }
 
 // ── LOCAL STORAGE HELPERS ──
@@ -1067,12 +1077,17 @@ export async function fetchTrackPreview(trackId: string): Promise<string | null>
 // Extrait de la manche suivante, préchargé pendant révélation/interlude
 // (réservé à l'hôte côté serveur, URL seule sans titre)
 export async function preloadNextPreview(
-  code: string
+  code: string,
+  tvToken?: string | null
 ): Promise<{ round: number | null; preview: string | null }> {
   try {
     const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/preload-next`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...hostTokenHeaders(code) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...hostTokenHeaders(code),
+        ...(tvToken ? { Authorization: `Bearer ${tvToken}` } : {}),
+      },
       body: JSON.stringify({}),
     });
     if (!res.ok) return { round: null, preview: null };

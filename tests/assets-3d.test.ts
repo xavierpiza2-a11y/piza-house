@@ -9,13 +9,13 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('253 images optimisées présentes (dont tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
+  test('278 images optimisées présentes (dont 25 médaillons de titres, tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(253);
+    expect(files).toHaveLength(278);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
-    // Budget relevé de 12,5 à 12,8 Mo pour les 4 pastilles des nouveaux jokers musicaux (384 px, ~18 Ko chacune).
-    expect(total).toBeLessThan(13_300_000);
+    // Budget relevé pour les 25 médaillons de titres (256 px, ~17 Ko chacun, chargement paresseux).
+    expect(total).toBeLessThan(13_800_000);
     for (const f of files) {
       expect(fs.statSync(path.join(dir, f)).size).toBeLessThan(f.startsWith('bg-') ? 180_000 : 90_000);
     }
@@ -40,6 +40,7 @@ describe('images 3D Piza-House', () => {
     expect(byPrefix('logo-')).toBe(14);
     expect(byPrefix('icon-')).toBe(20);
     expect(byPrefix('bg-')).toBe(25);
+    expect(byPrefix('title-')).toBe(25);
   });
 
   test('nouveaux tampons au catalogue avec prix validés', () => {

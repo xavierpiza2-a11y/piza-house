@@ -80,6 +80,15 @@ export function survieAliveIds(room: Room): string[] {
   return room.survie.startedPlayerIds.filter((id) => room.survie!.players[id]?.alive);
 }
 
+export const SURVIE_REVEAL_FLASH_MS = 1800;
+
+/** Tous les joueurs encore en vie ont répondu (spectateurs exclus). */
+export function survieAllAliveAnswered(room: Room): boolean {
+  if (room.gameType !== 'blind_survie' || !room.survie || room.phase !== 'music') return false;
+  const alive = survieAliveIds(room);
+  return alive.length > 0 && alive.every((id) => !!room.answers?.[room.currentQ]?.[id]);
+}
+
 export function isSurvieAlive(room: Room, playerId: string): boolean {
   if (room.gameType !== 'blind_survie' || !room.survie) return true;
   return !!room.survie.players[playerId]?.alive;

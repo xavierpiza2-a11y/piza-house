@@ -4,6 +4,8 @@ import { join } from 'path';
 import {
   AUDIO_SYNC_GRACE_MS,
   applyAudioStarted,
+  audioPreviewIdentity,
+  isCurrentAudioPreview,
   audioSyncPending,
   effectiveMusicStartedAt,
   isMusicalGameType,
@@ -90,6 +92,26 @@ describe('synchronisation audio / compteur', () => {
     expect(room.musicStartedAt).toBe(T0 + 1200);
     expect(room.audioStartedRound).toBe(0);
     expect(audioSyncPending(room, T0 + 1300)).toBe(false);
+  });
+
+  test('revanche Survie : ancien extrait manche 0 et ancien signal ne sont pas réutilisés', () => {
+    const oldLoaded = {
+      roomCode: 'SURV1', rematchCount: 0, round: 0, trackId: '111', preview: 'old.mp3',
+    };
+    // Même salle et même manche 0 après revanche, mais nouvelle partie
+    // et nouveau titre : l'ancien extrait doit être rejeté.
+    expect(isCurrentAudioPreview(oldLoaded, 'SURV1', 1, 0, '222')).toBe(false);
+    expect(isCurrentAudioPreview(oldLoaded, 'SURV1', 0, 0, '222')).toBe(false);
+    expect(isCurrentAudioPreview(oldLoaded, 'SURV1', 0, 0, '111')).toBe(true);
+    expect(audioPreviewIdentity('SURV1', 0, 0, '111')).not.toBe(
+      audioPreviewIdentity('SURV1', 1, 0, '222'),
+    );
+    const player = readFileSync(join(import.meta.dir, '../src/components/HostAudioPlayer.tsx'), 'utf8');
+    expect(player).toContain('room.rematchCount');
+    expect(player).toContain('isCurrentAudioPreview');
+    const routes = readFileSync(join(import.meta.dir, '../src/server/routes.ts'), 'utf8');
+    const rematch = routes.slice(routes.indexOf("apiRouter.post('/rooms/:code/rematch'"));
+    expect(rematch.slice(0, 3000)).toContain('room.audioStartedRound = null;');
   });
 
   test('signal refusé : mauvaise manche, phase révélation, Original', () => {
@@ -180,7 +202,7 @@ describe('lecteur hôte : extrait natif préchargé, widget en repli', () => {
     expect(audioLib).toContain("!player.paused && player.src && !player.src.startsWith('data:')");
     expect(app).not.toContain("window.addEventListener('pointerdown', unlock, { once: true })");
     // Nouveau cache statique : le téléphone récupère le bundle corrigé.
-    expect(serviceWorker).toContain('piza-house-static-v5');
+    expect(serviceWorker).toContain('piza-house-static-v19');
   });
 
   test('preconnect aux domaines Deezer', () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { SHOP_COSMETICS } from '../lib/shop';
-import { DEFAULT_STAMP_IMAGE, FRAME_IMAGES, JOKER_IMAGES, STAMP_IMAGES, VICTORY_IMAGES } from '../lib/assets3d';
+import { DEFAULT_STAMP_IMAGE, FRAME_IMAGES, JOKER_IMAGES, STAMP_IMAGES, TITLE_IMAGES, VICTORY_IMAGES } from '../lib/assets3d';
 
 // Helpers d'affichage boutique / cosmétiques / jokers.
 // Le catalogue et les prix viennent de src/lib/shop.ts (backend) ; ces
@@ -224,6 +224,38 @@ export const jokerImage = (jokerId?: string | null): string | null =>
 export const victoryImage = (effectId?: string | null): string | null =>
   (effectId && VICTORY_IMAGES[effectId]) || null;
 
+export const titleImage = (titleId?: string | null): string | null =>
+  (titleId && TITLE_IMAGES[titleId]) || null;
+
+/** Médaillon 3D d'un titre ; repli emoji si l'image ne charge pas. */
+export const TitleArt: React.FC<{
+  titleId?: string | null;
+  className?: string;
+  decorative?: boolean;
+}> = ({ titleId, className = '', decorative = true }) => {
+  const [broken, setBroken] = React.useState(false);
+  const img = titleImage(titleId);
+  if (!img || broken) {
+    return (
+      <span className={`title-art-fallback ${className}`} aria-hidden="true">
+        {titleId ? itemEmoji({ id: titleId }) : '👑'}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={img}
+      alt={decorative ? '' : titleLabel(titleId) || ''}
+      aria-hidden={decorative || undefined}
+      draggable={false}
+      loading="lazy"
+      decoding="async"
+      onError={() => setBroken(true)}
+      className={`title-art-img ${className}`}
+    />
+  );
+};
+
 /** Gros tampon 3D plein case ; repli emoji si l'image ne charge pas. */
 export const StampArt: React.FC<{ stampId?: string | null; className?: string }> = ({
   stampId,
@@ -264,7 +296,14 @@ export const PlayerTitle: React.FC<{
   titleId?: string | null;
   className?: string;
 }> = ({ player, titleId, className = '' }) => {
-  const label = titleLabel(titleId ?? equippedId(player, 'title'));
-  if (!label) return null;
-  return <span className={`player-title ${className}`}>{label}</span>;
+  const resolvedId = titleId ?? equippedId(player, 'title');
+  const item = resolvedId ? SHOP_COSMETICS.find((c) => c.id === resolvedId) : undefined;
+  const label = item?.name || titleLabel(resolvedId)?.replace(/^\S+\s+/, '');
+  if (!label || !resolvedId) return null;
+  return (
+    <span className={`player-title ${className}`}>
+      <TitleArt titleId={resolvedId} className="player-title-art" />
+      <span className="player-title-text">{label}</span>
+    </span>
+  );
 };

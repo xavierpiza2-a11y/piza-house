@@ -3,6 +3,32 @@
 // en 512×512 WebP dans src/assets/images/3d ; les cadres ont un centre
 // et un extérieur transparents pour se poser autour des avatars.
 
+import titleBlindKing from '../assets/images/3d/title-blind-king.webp';
+import titleBingoQueen from '../assets/images/3d/title-bingo-queen.webp';
+import titleGoldenEar from '../assets/images/3d/title-golden-ear.webp';
+import titleLotoTerror from '../assets/images/3d/title-loto-terror.webp';
+import titlePizaLegend from '../assets/images/3d/title-piza-legend.webp';
+import titleNoelKing from '../assets/images/3d/title-noel-king.webp';
+import titleNoelQueen from '../assets/images/3d/title-noel-queen.webp';
+import titleNoelSleigh from '../assets/images/3d/title-noel-sleigh.webp';
+import titleValentinKing from '../assets/images/3d/title-valentin-king.webp';
+import titleValentinQueen from '../assets/images/3d/title-valentin-queen.webp';
+import titleValentinTerror from '../assets/images/3d/title-valentin-terror.webp';
+import titlePaquesKing from '../assets/images/3d/title-paques-king.webp';
+import titlePaquesQueen from '../assets/images/3d/title-paques-queen.webp';
+import titlePaquesTerror from '../assets/images/3d/title-paques-terror.webp';
+import titleHalloweenKing from '../assets/images/3d/title-halloween-king.webp';
+import titleHalloweenQueen from '../assets/images/3d/title-halloween-queen.webp';
+import titleHalloweenTerror from '../assets/images/3d/title-halloween-terror.webp';
+import titleEteKing from '../assets/images/3d/title-ete-king.webp';
+import titleEteQueen from '../assets/images/3d/title-ete-queen.webp';
+import titleEteTerror from '../assets/images/3d/title-ete-terror.webp';
+import titleAnniversaireKing from '../assets/images/3d/title-anniversaire-king.webp';
+import titleAnniversaireQueen from '../assets/images/3d/title-anniversaire-queen.webp';
+import titleAnniversaireTerror from '../assets/images/3d/title-anniversaire-terror.webp';
+import titleLevel10 from '../assets/images/3d/title-level10.webp';
+import titleLevel30 from '../assets/images/3d/title-level30.webp';
+
 import stampPizza from '../assets/images/3d/stamp-pizza.webp';
 import stampStar from '../assets/images/3d/stamp-star.webp';
 import stampMicro from '../assets/images/3d/stamp-micro.webp';
@@ -381,6 +407,36 @@ export const STAMP_IMAGES: Record<string, string> = {
   stamp_noel_gift: stampNoelGift,
   stamp_noel_snowflake: stampNoelSnowflake,
   stamp_noel_hat: stampNoelHat, stamp_valentin_heart:stampValentinHeart, stamp_valentin_rose:stampValentinRose, stamp_valentin_cupidon:stampValentinCupidon, stamp_valentin_letter:stampValentinLetter, stamp_paques_egg:stampPaquesEgg, stamp_paques_chick:stampPaquesChick, stamp_paques_bunny:stampPaquesBunny, stamp_paques_carrot:stampPaquesCarrot, stamp_halloween_pumpkin:stampHalloweenPumpkin, stamp_halloween_ghost:stampHalloweenGhost, stamp_halloween_bat:stampHalloweenBat, stamp_halloween_candy:stampHalloweenCandy, stamp_ete_sun:stampEteSun, stamp_ete_icecream:stampEteIcecream, stamp_ete_buoy:stampEteBuoy, stamp_ete_palm:stampEtePalm, stamp_anniversaire_cake:stampAnniversaireCake, stamp_anniversaire_candle:stampAnniversaireCandle, stamp_anniversaire_balloon:stampAnniversaireBalloon, stamp_anniversaire_gift:stampAnniversaireGift,
+};
+
+
+/** Médaillons 3D des 25 titres (256×256 WebP, symbole sans texte). */
+export const TITLE_IMAGES: Record<string, string> = {
+  title_blind_king: titleBlindKing,
+  title_bingo_queen: titleBingoQueen,
+  title_golden_ear: titleGoldenEar,
+  title_loto_terror: titleLotoTerror,
+  title_piza_legend: titlePizaLegend,
+  title_noel_king: titleNoelKing,
+  title_noel_queen: titleNoelQueen,
+  title_noel_sleigh: titleNoelSleigh,
+  title_valentin_king: titleValentinKing,
+  title_valentin_queen: titleValentinQueen,
+  title_valentin_terror: titleValentinTerror,
+  title_paques_king: titlePaquesKing,
+  title_paques_queen: titlePaquesQueen,
+  title_paques_terror: titlePaquesTerror,
+  title_halloween_king: titleHalloweenKing,
+  title_halloween_queen: titleHalloweenQueen,
+  title_halloween_terror: titleHalloweenTerror,
+  title_ete_king: titleEteKing,
+  title_ete_queen: titleEteQueen,
+  title_ete_terror: titleEteTerror,
+  title_anniversaire_king: titleAnniversaireKing,
+  title_anniversaire_queen: titleAnniversaireQueen,
+  title_anniversaire_terror: titleAnniversaireTerror,
+  title_level10: titleLevel10,
+  title_level30: titleLevel30,
 };
 
 /** Tampon par défaut, lui aussi plein case. */

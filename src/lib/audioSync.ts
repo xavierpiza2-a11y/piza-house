@@ -102,3 +102,46 @@ export function previewFadeVolume(
   if (remaining >= 1.5) return 1;
   return Math.max(0, Math.min(1, remaining / 1.5));
 }
+
+// Identité complète d'un extrait chargé dans le lecteur persistant.
+// Une revanche réutilise la même salle et repart à la manche 0 avec
+// les questions remélangées : roomCode + round seuls désignaient
+// encore l'ancien titre, et le signal « audio démarré » déjà émis
+// pour la manche 0 bloquait les réponses jusqu'au délai de grâce.
+// La partie (rematchCount), la manche et le titre font donc partie
+// de l'identité, jamais la salle seule.
+export interface LoadedAudioPreview {
+  roomCode: string;
+  rematchCount: number;
+  round: number;
+  trackId: string | null;
+  preview: string | null;
+}
+
+export function audioPreviewIdentity(
+  roomCode: string,
+  rematchCount: number | null | undefined,
+  round: number,
+  trackId?: string | null,
+): string {
+  return `${roomCode}:${rematchCount || 0}:${round}:${trackId || ''}`;
+}
+
+export function isCurrentAudioPreview(
+  loaded: LoadedAudioPreview | null | undefined,
+  roomCode: string,
+  rematchCount: number | null | undefined,
+  round: number,
+  trackId?: string | null,
+): boolean {
+  if (!loaded?.preview) return false;
+  if (loaded.roomCode !== roomCode) return false;
+  if ((loaded.rematchCount || 0) !== (rematchCount || 0)) return false;
+  if (loaded.round !== round) return false;
+  // Titre courant connu et extrait identifié : un autre titre est
+  // périmé, même dans la même partie (échange de question, revanche).
+  // Un préchargement de manche future arrive sans titre exposé :
+  // partie + manche suffisent alors, la revanche l'invalide.
+  if (trackId && loaded.trackId && loaded.trackId !== trackId) return false;
+  return true;
+}

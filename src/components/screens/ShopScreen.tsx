@@ -11,8 +11,8 @@ import {
   CosmeticKindUi,
   JOKER_FALLBACK,
   JOKER_ORDER,
-  PlayerTitle,
   StampArt,
+  TitleArt,
   VICTORY_ICONS,
   cosmeticKindOf,
   equippedId,
@@ -81,9 +81,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   if (!profile) {
     return (
       <div className="wrap">
-        <div className="app-header">
+        <div className="app-header shop-app-header">
           <div className="hdr-info">
-            <div className="hdr-name hdr-name-icon"><Icon3D name="shop" size={30} /> Boutique Piza-House</div>
+            <div className="hdr-name hdr-name-icon shop-header-title"><Icon3D name="shop" size={30} /> <span>Boutique Piza-House</span></div>
             <div className="hdr-hi">Avatars, style et jokers</div>
           </div>
         </div>
@@ -140,9 +140,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         return <AvatarDisplay player={profile} size={48} frame={id} />;
       case 'title':
         return (
-          <span className="shop-title-preview">
-            <span className="shop-title-preview-name">{profile.name}</span>
-            <PlayerTitle titleId={id} />
+          <span className="shop-title-preview" aria-hidden="true">
+            <TitleArt titleId={id} className="shop-title-art" />
           </span>
         );
       case 'stamp':
@@ -173,9 +172,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
 
   return (
     <div className="wrap">
-      <div className="app-header">
+      <div className="app-header shop-app-header">
         <div className="hdr-info">
-          <div className="hdr-name hdr-name-icon"><Icon3D name="shop" size={30} /> Boutique Piza-House</div>
+          <div className="hdr-name hdr-name-icon shop-header-title"><Icon3D name="shop" size={30} /> <span>Boutique Piza-House</span></div>
           <div className="hdr-hi">Avatars, style et jokers</div>
         </div>
         <div className="stars-badge"><Icon3D name="star" size={26} /> {stars}</div>

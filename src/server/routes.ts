@@ -130,7 +130,8 @@ import { buildInterludeContext } from '../lib/interlude';
 import { applyAudioStarted, audioSyncPending, effectiveMusicStartedAt, isMusicalGameType } from '../lib/audioSync';
 import { COUNTDOWN_LEAD_MS, COUNTDOWN_TOTAL_MS } from '../lib/countdown';
 import {
-  applySurvieReveal, initSurvieState, isSurvieDifficulty, survieMinPlayers,
+  applySurvieReveal, initSurvieState, isSurvieDifficulty, survieAllAliveAnswered,
+  survieAliveIds, survieMinPlayers, SURVIE_REVEAL_FLASH_MS,
 } from '../lib/survie';
 import { pickSurviePlaylist, survieCategoriesPayload, survieThemeByCategoryId } from './surviePlaylists';
 import { CLIENT_ASSET_HEADER, CLIENT_OUTDATED_CODE, isClientOutdated } from '../lib/clientVersion';
@@ -266,7 +267,12 @@ const STAT_COUNT_KEYS = [
   'eventGames','eventWins','noel2026Games','saintValentinGames','paquesGames','halloweenGames','eteGames','anniversaireGames','purchases','avatarPurchases',
   'cosmeticPurchases','jokerPurchases','seasonalPurchases','jokersSuccessful',
   'survieGames','survieWins','surviePodiums','survieGamesDebutant','survieGamesHabitue','survieGamesLegende',
-  'survieWinsDebutant','survieWinsHabitue','survieWinsLegende','survieRoundsSurvived','survieBestStreak',
+  'survieWinsDebutant','survieWinsHabitue','survieWinsLegende',
+  'surviePointsDebutant','surviePointsHabitue','surviePointsLegende',
+  'surviePodiumsDebutant','surviePodiumsHabitue','surviePodiumsLegende',
+  'survieRoundsSurvived','survieBestStreak',
+  'survieRoundsSurvivedDebutant','survieRoundsSurvivedHabitue','survieRoundsSurvivedLegende',
+  'survieBestStreakDebutant','survieBestStreakHabitue','survieBestStreakLegende',
   'survieLegendeCorrectBest','survieHabitueFlawlessWins','survieHabitueLastLifeWins','totalPoints',
 ] as const;
 const STAT_GAME_TYPES = ['blindtest','blind_survie','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel','echelle_piza'];
@@ -286,10 +292,37 @@ function cleanStats(value: unknown): NonNullable<UserProfile['stats']> {
     cartonByType: cleanStatMap(s.cartonByType),
   };
   for (const key of STAT_COUNT_KEYS) (out as any)[key] = cleanProgressCount(s[key]);
+  // Points de la meilleure série Survie : absent reste absent
+  // (historique inconnu), jamais transformé en 0 inventé.
+  for (const key of ['survieBestStreakPoints','survieBestStreakPointsDebutant','survieBestStreakPointsHabitue','survieBestStreakPointsLegende']) {
+    if (s[key] !== undefined && s[key] !== null) (out as any)[key] = cleanProgressCount(s[key]);
+  }
   out.pointsByType = cleanStatMap(s.pointsByType);
   out.survieWinCategories = Array.isArray(s.survieWinCategories)
     ? Array.from(new Set(s.survieWinCategories.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{1,60}$/.test(x)))).slice(0, 20)
     : [];
+  // Historique Survie antérieur à la ventilation par difficulté :
+  // points, podiums, manches et série n'existaient qu'en total. On ne
+  // répartit jamais au hasard. En revanche, si toutes les parties
+  // comptées appartiennent à une seule difficulté, le total lui
+  // appartient forcément : reprise exacte, sans passé inventé. Si
+  // plusieurs difficultés ont été jouées avant la ventilation, le
+  // reliquat reste visible uniquement dans « Toutes difficultés ».
+  const survieCaps = ['Debutant', 'Habitue', 'Legende'] as const;
+  const playedCaps = survieCaps.filter((cap) => ((out as any)[`survieGames${cap}`] || 0) > 0);
+  if (playedCaps.length === 1 && (out.survieGames || 0) === ((out as any)[`survieGames${playedCaps[0]}`] || 0)) {
+    const cap = playedCaps[0];
+    const legacy: [string, number][] = [
+      ['surviePoints', out.pointsByType?.blind_survie || 0],
+      ['surviePodiums', out.surviePodiums || 0],
+      ['survieRoundsSurvived', out.survieRoundsSurvived || 0],
+      ['survieBestStreak', out.survieBestStreak || 0],
+    ];
+    for (const [prefix, total] of legacy) {
+      const alreadySplit = survieCaps.some((c) => ((out as any)[`${prefix}${c}`] || 0) > 0);
+      if (!alreadySplit && total > 0) (out as any)[`${prefix}${cap}`] = total;
+    }
+  }
   return out;
 }
 
@@ -1265,11 +1298,25 @@ apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Difficulté invalide pour ce classement.' });
     }
     const cap = difficulty ? difficulty[0].toUpperCase() + difficulty.slice(1) : '';
+    let legacyUnallocated = false;
     const entries = base.map(({ u, stats }) => {
       const isSurvie = game === 'blind_survie';
       const points = game === 'general'
         ? (stats.totalPoints || 0)
-        : (stats.pointsByType?.[game] || 0);
+        : isSurvie && difficulty
+          ? ((stats as any)[`surviePoints${cap}`] || 0)
+          : (stats.pointsByType?.[game] || 0);
+      if (isSurvie && difficulty) {
+        const caps = ['Debutant', 'Habitue', 'Legende'];
+        const splitPoints = caps.reduce((sum, c) => sum + ((stats as any)[`surviePoints${c}`] || 0), 0);
+        const splitPodiums = caps.reduce((sum, c) => sum + ((stats as any)[`surviePodiums${c}`] || 0), 0);
+        const splitRounds = caps.reduce((sum, c) => sum + ((stats as any)[`survieRoundsSurvived${c}`] || 0), 0);
+        const splitStreak = Math.max(0, ...caps.map((c) => (stats as any)[`survieBestStreak${c}`] || 0));
+        if ((stats.pointsByType?.blind_survie || 0) > splitPoints
+          || (stats.surviePodiums || 0) > splitPodiums
+          || (stats.survieRoundsSurvived || 0) > splitRounds
+          || (stats.survieBestStreak || 0) > splitStreak) legacyUnallocated = true;
+      }
       const wins = isSurvie
         ? (difficulty ? ((stats as any)[`survieWins${cap}`] || 0) : (stats.survieWins || 0))
         : game === 'general' ? (stats.wins || 0) : (stats.winsByType?.[game] || 0);
@@ -1281,19 +1328,41 @@ apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
         xp: u.xp || 0, equippedCosmetics: u.equippedCosmetics,
         progression: u.progression,
         points, wins, games,
-        podiums: isSurvie ? (stats.surviePodiums || 0) : game === 'general' ? (stats.podiums || 0) : 0,
+        podiums: isSurvie
+          ? (difficulty ? ((stats as any)[`surviePodiums${cap}`] || 0) : (stats.surviePodiums || 0))
+          : game === 'general' ? (stats.podiums || 0) : 0,
         ...(isSurvie ? {
-          roundsSurvived: stats.survieRoundsSurvived || 0,
-          bestStreak: stats.survieBestStreak || 0,
+          roundsSurvived: difficulty
+            ? ((stats as any)[`survieRoundsSurvived${cap}`] || 0)
+            : (stats.survieRoundsSurvived || 0),
+          bestStreak: difficulty
+            ? ((stats as any)[`survieBestStreak${cap}`] || 0)
+            : (stats.survieBestStreak || 0),
+          // Points marqués pendant cette meilleure série. null =
+          // série historique sans points enregistrés, pas un zéro.
+          bestStreakPoints: (() => {
+            const value = difficulty
+              ? (stats as any)[`survieBestStreakPoints${cap}`]
+              : stats.survieBestStreakPoints;
+            return typeof value === 'number' ? value : null;
+          })(),
         } : {}),
       };
     })
       .filter((e) => e.games > 0 || e.points > 0 || e.wins > 0)
-      .sort((a, b) =>
-        b.points - a.points || b.wins - a.wins || b.podiums - a.podiums
-        || (b as any).roundsSurvived - (a as any).roundsSurvived || b.xp - a.xp)
+      .sort((a, b) => game === 'blind_survie'
+        // Survie, toutes difficultés : d'abord la meilleure série
+        // (palier atteint), puis les points marqués pendant cette
+        // série (rapidité comprise ; historique inconnu après les
+        // points prouvés), puis manches survécues et victoires.
+        ? ((b as any).bestStreak || 0) - ((a as any).bestStreak || 0)
+          || ((b as any).bestStreakPoints ?? -1) - ((a as any).bestStreakPoints ?? -1)
+          || ((b as any).roundsSurvived || 0) - ((a as any).roundsSurvived || 0)
+          || b.wins - a.wins || b.points - a.points || b.xp - a.xp
+        : b.points - a.points || b.wins - a.wins || b.podiums - a.podiums
+          || ((b as any).roundsSurvived || 0) - ((a as any).roundsSurvived || 0) || b.xp - a.xp)
       .slice(0, 20);
-    res.json({ game, ...(difficulty ? { difficulty } : {}), entries });
+    res.json({ game, ...(difficulty ? { difficulty } : {}), ...(legacyUnallocated ? { legacyUnallocated: true } : {}), entries });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch leaderboard' });
   }
@@ -2007,6 +2076,139 @@ function applySurvieRevealWithShield(room: Room, round: number): void {
   applySurvieReveal(room, round, survieShieldHooks(room));
 }
 
+// ── Rythme défi Blind Test Survie ──
+// Dès que tous les joueurs encore en vie ont répondu, la manche se
+// termine immédiatement : révélation éclair (bonne réponse, vies,
+// éliminations), puis musique suivante directe. Aucun interlude, aucun
+// commentaire entre manches. Les spectateurs ne bloquent jamais. Si un
+// survivant ne répond pas, l'échéance normale s'applique, prolongée
+// seulement par son propre joker +5 s en Débutant/Habitué.
+function survieRevealFlashMs(): number {
+  const raw = Number(process.env.PIZA_SURVIE_REVEAL_MS);
+  if (Number.isFinite(raw) && raw > 0) return Math.min(10_000, Math.max(10, Math.floor(raw)));
+  return SURVIE_REVEAL_FLASH_MS;
+}
+
+function enterSurvieReveal(room: Room, now = Date.now()): boolean {
+  if (room.gameType !== 'blind_survie' || room.phase !== 'music') return false;
+  applySurvieRevealWithShield(room, room.currentQ);
+  room.phase = 'reveal';
+  room.interludeComment = null;
+  room.survieRevealEndsAt = now + survieRevealFlashMs();
+  return true;
+}
+
+function advanceSurvieAfterReveal(room: Room, now = Date.now()): boolean {
+  if (room.gameType !== 'blind_survie' || room.phase !== 'reveal') return false;
+  const revealedRound = room.currentQ;
+  const endsAt = room.survieRevealEndsAt || now;
+  room.survieRevealEndsAt = null;
+  room.interludeComment = null;
+  if (room.survie?.finished || revealedRound + 1 >= room.questions.length) {
+    room.phase = 'scores';
+    markRoomFinished(room, room.survie?.finished ? 'natural' : 'host_stopped', {
+      completed: !!room.survie?.finished,
+      progress: Math.min(room.questions.length, revealedRound + 1),
+      now,
+    });
+    return true;
+  }
+  room.currentQ = revealedRound + 1;
+  room.phase = 'music';
+  // L'audio hôte/TV est programmé à l'échéance de révélation : aligner
+  // l'horloge serveur dessus, le signal audible l'ajustera au réel.
+  room.musicStartedAt = Math.min(now, endsAt);
+  room.audioStartedRound = null;
+  room.pausedAt = null;
+  return true;
+}
+
+function survieAutoDeadline(room: Room, now = Date.now()): number | null {
+  if (room.gameType !== 'blind_survie' || room.pausedAt) return null;
+  if (room.phase === 'reveal') return room.survieRevealEndsAt || now;
+  if (room.phase !== 'music' || !room.survie) return null;
+  if (survieAllAliveAnswered(room)) return now;
+  let deadline = roundDeadline(room, now);
+  for (const id of survieAliveIds(room)) {
+    if (room.answers?.[room.currentQ]?.[id]) continue;
+    const state = room.players?.[id]?.jokerState;
+    if (state?.timeRound === room.currentQ && state.timeBonusUntil) {
+      deadline = Math.max(deadline, state.timeBonusUntil);
+    }
+  }
+  return deadline + ANSWER_GRACE_SEC * 1000;
+}
+
+const survieAutoTimers = new Map<string, { key: string; timer: ReturnType<typeof setTimeout> }>();
+
+function cancelSurvieAutoTimer(code: string): void {
+  const entry = survieAutoTimers.get(code.toUpperCase());
+  if (entry) clearTimeout(entry.timer);
+  survieAutoTimers.delete(code.toUpperCase());
+}
+
+function scheduleSurvieAuto(code: string, room: Room | null | undefined): void {
+  const normalized = code.toUpperCase();
+  if (!room || room.gameType !== 'blind_survie') { cancelSurvieAutoTimer(normalized); return; }
+  const deadline = survieAutoDeadline(room);
+  if (deadline === null) { cancelSurvieAutoTimer(normalized); return; }
+  const key = `${room.phase}:${room.currentQ}:${deadline}:${room.musicStartedAt || 0}:${room.audioStartedRound ?? ''}`;
+  if (survieAutoTimers.get(normalized)?.key === key) return;
+  cancelSurvieAutoTimer(normalized);
+  const timer = setTimeout(() => void runSurvieAuto(normalized), Math.max(0, deadline - Date.now()));
+  (timer as any).unref?.();
+  survieAutoTimers.set(normalized, { key, timer });
+}
+
+async function runSurvieAuto(code: string): Promise<void> {
+  const normalized = code.toUpperCase();
+  cancelSurvieAutoTimer(normalized);
+  const current = await getRoom(normalized).catch(() => null);
+  if (!current || current.gameType !== 'blind_survie' || current.pausedAt) return;
+  const deadline = survieAutoDeadline(current);
+  if (deadline !== null && Date.now() < deadline - 25) {
+    scheduleSurvieAuto(normalized, current);
+    return;
+  }
+  const updated = await updateRoom(normalized, (room) => {
+    if (room.gameType !== 'blind_survie' || room.pausedAt) return null;
+    const due = survieAutoDeadline(room);
+    if (due !== null && Date.now() < due - 25) return null;
+    if (room.phase === 'music') return enterSurvieReveal(room) ? room : null;
+    if (room.phase === 'reveal') return advanceSurvieAfterReveal(room) ? room : null;
+    return null;
+  });
+  if (updated) {
+    broadcastToRoom(normalized, 'room:update', updated);
+    if (updated.phase === 'scores') await recordFinishedRoom(normalized, updated);
+    scheduleSurvieAuto(normalized, updated);
+  } else {
+    const fresh = await getRoom(normalized).catch(() => null);
+    scheduleSurvieAuto(normalized, fresh);
+  }
+}
+
+// Filet de récupération après redémarrage serveur : les échéances sont
+// dans la salle, ce balayage reprogramme les minuteurs orphelins.
+let survieAutoSweepRunning = false;
+const survieAutoSweep = setInterval(async () => {
+  if (survieAutoSweepRunning) return;
+  survieAutoSweepRunning = true;
+  try {
+    const rooms = await getAllRooms();
+    for (const [code, room] of Object.entries(rooms)) {
+      if (room.gameType === 'blind_survie' && (room.phase === 'music' || room.phase === 'reveal')) {
+        scheduleSurvieAuto(code, room);
+      }
+    }
+  } catch {
+    // Le prochain balayage réessaiera.
+  } finally {
+    survieAutoSweepRunning = false;
+  }
+}, 500);
+(survieAutoSweep as any).unref?.();
+
 // ── Révélation différée par le joker temps ──
 // Si l'hôte demande à quitter la manche (révélation, interlude, manche
 // suivante, scores) pendant l'extension +5 s d'un joueur qui n'a pas
@@ -2047,6 +2249,19 @@ async function applyDeferredTransition(code: string): Promise<void> {
       applySurvieRevealWithShield(r, deferred.fromQ);
     }
     r.phase = deferred.phase;
+    if (r.gameType === 'blind_survie') {
+      r.interludeComment = null;
+      if (r.phase === 'interlude') {
+        // Ancien client : jamais d'interlude en Survie, enchaînement direct.
+        if (r.survie?.finished || deferred.fromQ + 1 >= r.questions.length) {
+          r.phase = 'scores';
+        } else {
+          r.phase = 'music';
+          r.currentQ = deferred.fromQ + 1;
+        }
+      }
+      r.survieRevealEndsAt = r.phase === 'reveal' ? Date.now() + survieRevealFlashMs() : null;
+    }
     if (deferred.phase === 'scores') {
       const survieDone = r.gameType === 'blind_survie' && !!r.survie?.finished;
       markRoomFinished(r, survieDone ? 'natural' : 'host_stopped', {
@@ -2067,6 +2282,7 @@ async function applyDeferredTransition(code: string): Promise<void> {
   if (updated) {
     broadcastToRoom(code, 'room:update', updated);
     if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
+    scheduleSurvieAuto(code, updated);
   } else {
     // Extension apparue entre-temps : reprogrammer.
     const fresh = await getRoom(code).catch(() => null);
@@ -2213,7 +2429,10 @@ async function completeCountdown(code: string, id: string): Promise<void> {
     return room;
   });
   cancelCountdownTimer(normalized);
-  if (updated) broadcastToRoom(normalized, 'room:update', updated);
+  if (updated) {
+    broadcastToRoom(normalized, 'room:update', updated);
+    scheduleSurvieAuto(normalized, updated);
+  }
 }
 
 // Filet de récupération : si le serveur redémarre pendant un compte
@@ -2422,10 +2641,29 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       if (room.gameType === 'blind_survie' && prevPhase === 'music' && (room.phase !== 'music' || room.currentQ !== prevQ)) {
         applySurvieRevealWithShield(room, prevQ);
       }
+      if (room.gameType === 'blind_survie') {
+        room.interludeComment = null;
+        if (room.phase === 'interlude' && prevPhase !== 'lobby') {
+          // Ancien client : jamais d'interlude en Survie.
+          if (room.survie?.finished || prevQ + 1 >= room.questions.length) {
+            room.phase = 'scores';
+            room.currentQ = prevQ;
+          } else {
+            room.phase = 'music';
+            room.currentQ = prevQ + 1;
+          }
+        }
+        if (room.phase === 'reveal' && prevPhase === 'music') {
+          room.survieRevealEndsAt = Date.now() + survieRevealFlashMs();
+        } else if (room.phase !== 'reveal') {
+          room.survieRevealEndsAt = null;
+        }
+      }
       if (room.gameType === 'blind_survie' && room.survie?.finished
-        && (room.phase === 'music' || room.phase === 'interlude') && prevPhase !== 'lobby') {
+        && room.phase === 'music' && prevPhase !== 'lobby') {
         room.phase = 'scores';
         room.currentQ = prevQ;
+        room.survieRevealEndsAt = null;
       }
       if(room.gameType==='echelle_piza' && prevPhase==='lobby' && room.phase==='music'){
         const count=Object.keys(room.players||{}).length;
@@ -2505,6 +2743,7 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       cancelCountdownTimer(code);
     }
     broadcastToRoom(code, 'room:update', updated);
+    scheduleSurvieAuto(code, updated);
     if (updated.phase === 'scores') await recordFinishedRoom(code, updated);
     // Pack rejoué terminé : meilleur score + compteur dans son dossier
     if (updated.phase === 'scores' && roomFinish(updated)?.completed && updated.packId && !updated.packRecorded) {
@@ -2653,12 +2892,24 @@ apiRouter.post('/rooms/:code/preload-next', async (req: AuthedRequest, res: Resp
     const room = await getRoom(code);
     if (!room) return res.status(404).json({ error: 'Room not found' });
     if (room.hostTokenHash && !isRoomHost(req, room)) {
-      return res.status(403).json({ error: "Seul l'hôte peut précharger l'audio." });
+      // TV appairée sur cette salle : même droit de préchargement,
+      // URL d'extrait seule, aucun titre ni réponse.
+      const header = req.headers.authorization || '';
+      const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+      const resolved = token
+        ? await mutateTv((state) => ({ state, result: resolveTvState(state, token) }))
+        : null;
+      if (!resolved || resolved.roomCode !== code) {
+        return res.status(403).json({ error: "Seul l'hôte peut précharger l'audio." });
+      }
     }
     if (!isMusicalGameType(room.gameType)) return res.json({ round: null, preview: null });
     const baseRound = room.phase === 'interlude' ? (room.interludeRound ?? room.currentQ) : room.currentQ;
     const nextRound = room.phase === 'lobby' ? room.currentQ : baseRound + 1;
-    if (!['lobby', 'reveal', 'interlude'].includes(room.phase) || nextRound >= room.questions.length) {
+    const preloadPhases = room.gameType === 'blind_survie'
+      ? ['lobby', 'music', 'reveal']
+      : ['lobby', 'reveal', 'interlude'];
+    if (!preloadPhases.includes(room.phase) || nextRound >= room.questions.length) {
       return res.json({ round: null, preview: null });
     }
     const url = room.questions[nextRound]?.url || '';
@@ -2805,7 +3056,10 @@ apiRouter.post('/rooms/:code/audio-started', async (req: AuthedRequest, res: Res
       if (applied && room.musicStartedAt) shiftTimeBonuses(room, room.musicStartedAt - prevEffectiveStart);
       return room;
     });
-    if (updated && applied) broadcastToRoom(code, 'room:update', updated);
+    if (updated && applied) {
+      broadcastToRoom(code, 'room:update', updated);
+      scheduleSurvieAuto(code, updated);
+    }
     res.json({ applied });
   } catch (err) {
     console.error('[AUDIO] audio-started error:', err);
@@ -3145,6 +3399,8 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
     let fastCount = 0;
     let currentStreak = 0;
     let maxStreak = 0;
+    let currentStreakPoints = 0;
+    let maxStreakPoints = 0;
     let fastestTime = 99;
     // Survie : manches réellement jouées, pas les 150 titres.
     const nQ = room.gameType === 'blind_survie' && room.survie
@@ -3159,7 +3415,12 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         if (a.choice === room.questions[i].answer) {
           correct++;
           currentStreak++;
-          if (currentStreak > maxStreak) maxStreak = currentStreak;
+          currentStreakPoints += Math.max(0, a.points || 0);
+          if (currentStreak > maxStreak
+            || (currentStreak === maxStreak && currentStreakPoints > maxStreakPoints)) {
+            maxStreak = currentStreak;
+            maxStreakPoints = currentStreakPoints;
+          }
           const timeTaken = a.time || 0;
           if (timeTaken > 0 && timeTaken < 3) {
             fastCount++;
@@ -3175,9 +3436,11 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
           continue;
         } else {
           currentStreak = 0;
+          currentStreakPoints = 0;
         }
       } else {
         currentStreak = 0;
+        currentStreakPoints = 0;
       }
     }
     const survieRank = room.gameType === 'blind_survie' ? room.survie?.players[myId]?.rank : undefined;
@@ -3268,9 +3531,35 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         const capDiff = diff[0].toUpperCase() + diff.slice(1);
         stats.survieGames = (stats.survieGames || 0) + 1;
         (stats as any)[`survieGames${capDiff}`] = ((stats as any)[`survieGames${capDiff}`] || 0) + 1;
+        (stats as any)[`surviePoints${capDiff}`] =
+          ((stats as any)[`surviePoints${capDiff}`] || 0) + (room.scores?.[myId] || 0);
         stats.survieRoundsSurvived = (stats.survieRoundsSurvived || 0) + (survieMe?.survivedRounds || 0);
-        stats.survieBestStreak = Math.max(stats.survieBestStreak || 0, maxStreak);
-        if (countedRanking && rank >= 0 && rank <= 2) stats.surviePodiums = (stats.surviePodiums || 0) + 1;
+        (stats as any)[`survieRoundsSurvived${capDiff}`] =
+          ((stats as any)[`survieRoundsSurvived${capDiff}`] || 0) + (survieMe?.survivedRounds || 0);
+        // Record de série : une série plus longue remplace le
+        // record et ses points ; à longueur égale, seuls des points
+        // de série supérieurs et prouvés remplacent les anciens.
+        // Une série inférieure ne remplace jamais rien. Si les
+        // points du record historique sont inconnus, ils le restent
+        // jusqu'à une série strictement plus longue.
+        const updateStreakRecord = (streakKey: string, pointsKey: string) => {
+          const storedStreak = (stats as any)[streakKey] || 0;
+          const storedPoints = (stats as any)[pointsKey];
+          if (maxStreak > storedStreak) {
+            (stats as any)[streakKey] = maxStreak;
+            (stats as any)[pointsKey] = maxStreakPoints;
+          } else if (maxStreak === storedStreak && maxStreak > 0
+            && typeof storedPoints === 'number' && maxStreakPoints > storedPoints) {
+            (stats as any)[pointsKey] = maxStreakPoints;
+          }
+        };
+        updateStreakRecord('survieBestStreak', 'survieBestStreakPoints');
+        updateStreakRecord(`survieBestStreak${capDiff}`, `survieBestStreakPoints${capDiff}`);
+        if (countedRanking && rank >= 0 && rank <= 2) {
+          stats.surviePodiums = (stats.surviePodiums || 0) + 1;
+          (stats as any)[`surviePodiums${capDiff}`] =
+            ((stats as any)[`surviePodiums${capDiff}`] || 0) + 1;
+        }
         if (diff === 'legende') {
           stats.survieLegendeCorrectBest = Math.max(stats.survieLegendeCorrectBest || 0, correct);
         }
@@ -3481,6 +3770,7 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.answers = {};
       room.scores = {};
       room.musicStartedAt = null;
+      room.audioStartedRound = null;
       room.pausedAt = null;
       room.interludeComment = null;
       room.finalComments = null;
@@ -3497,10 +3787,11 @@ apiRouter.post('/rooms/:code/rematch', async (req: AuthedRequest, res: Response)
       room.packRecorded = false;
       // Revanche survie : mêmes thème et difficulté, vies réinitialisées
       // au prochain GO, questions remélangées sans doublon.
-      if (room.gameType === 'blind_survie') delete room.survie;
+      if (room.gameType === 'blind_survie') { delete room.survie; room.survieRevealEndsAt = null; }
       return room;
     });
     cancelCountdownTimer(code);
+    cancelSurvieAutoTimer(code);
     broadcastToRoom(code, 'room:update', updated);
     res.json(sanitizeRoom(updated));
   } catch (err) {
@@ -3522,10 +3813,15 @@ apiRouter.post('/rooms/:code/host-ping', async (req: AuthedRequest, res: Respons
     hostLastSeen.set(code, Date.now());
     if (existing.pausedAt) {
       const updated = await updateRoom(code, (room) => {
-        if (room.pausedAt && room.musicStartedAt) {
+        if (room.pausedAt) {
           const shift = Date.now() - room.pausedAt;
-          room.musicStartedAt += shift;
-          shiftTimeBonuses(room, shift);
+          if (room.phase === 'music' && room.musicStartedAt) {
+            room.musicStartedAt += shift;
+            shiftTimeBonuses(room, shift);
+          }
+          if (room.phase === 'reveal' && room.survieRevealEndsAt) {
+            room.survieRevealEndsAt += shift;
+          }
         }
         // Bingo Original : aucun numéro tiré en l'absence de l'hôte ;
         // le compte à rebours repart décalé ci-dessus, sans saut.
@@ -3534,12 +3830,14 @@ apiRouter.post('/rooms/:code/host-ping', async (req: AuthedRequest, res: Respons
         return room;
       });
       broadcastToRoom(code, 'room:update', updated);
+      scheduleSurvieAuto(code, updated);
     } else if (existing.hostConnected === false) {
       const updated = await updateRoom(code, (room) => {
         room.hostConnected = true;
         return room;
       });
       broadcastToRoom(code, 'room:update', updated);
+      scheduleSurvieAuto(code, updated);
     }
     res.json({ success: true });
   } catch (err) {
@@ -3568,14 +3866,19 @@ setInterval(async () => {
     if (now - seen < staleMs) continue;
     const pausable = isOriginal
       ? ['music', 'reveal', 'interlude'].includes(room.phase)
-      : room.phase === 'music';
+      : room.gameType === 'blind_survie'
+        ? ['music', 'reveal'].includes(room.phase)
+        : room.phase === 'music';
     if (pausable && !room.pausedAt) {
       const updated = await updateRoom(code, (r) => {
         r.pausedAt = now;
         r.hostConnected = false;
         return r;
       });
-      if (updated) broadcastToRoom(code, 'room:update', updated);
+      if (updated) {
+        broadcastToRoom(code, 'room:update', updated);
+        scheduleSurvieAuto(code, updated);
+      }
     }
   }
 }, 1000);
@@ -3854,11 +4157,15 @@ apiRouter.post('/rooms/:code/answer', async (req: Request, res: Response) => {
       markShieldProtection(r, playerId, r.currentQ, choiceIdx === q.answer);
       if (!r.scores) r.scores = {};
       r.scores[playerId] = (r.scores[playerId] || 0) + points;
+      // Rythme défi : dernier survivant ayant répondu = fin immédiate,
+      // révélation éclair puis musique suivante automatique.
+      if (survieAllAliveAnswered(r)) enterSurvieReveal(r, now);
       return r;
     });
     if (failure) return res.status(failure.status).json({ error: failure.error });
     if (!room) return res.status(404).json({ error: 'Room not found' });
     broadcastToRoom(code, 'room:update', room);
+    scheduleSurvieAuto(code, room);
     if (room.phase === 'scores') await recordFinishedRoom(code, room);
     maybeApplyDeferredTransition(code);
     // Accusé léger : l'état arrive par le correctif SSE regroupé,
@@ -4132,6 +4439,7 @@ apiRouter.post('/rooms/:code/use-joker', requireAuth, async (req: AuthedRequest,
     }
 
     broadcastToRoom(code, 'room:update', room);
+    scheduleSurvieAuto(code, room);
     res.json({
       ok: true,
       jokerId,

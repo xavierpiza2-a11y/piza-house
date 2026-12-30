@@ -496,7 +496,7 @@ describe('administration — interface', () => {
     expect(app).not.toContain("setAdminReturnTab('home'); setScreen('admin')");
     expect(app).toContain("setAdminReturnTab('profile'); setScreen('admin')");
     const profile = read('src/components/screens/ProfileScreen.tsx');
-    expect(profile).toContain('profile.isAdmin');
+    expect(profile).toContain('profile?.isAdmin');
     expect(profile).toContain('Panneau Admin');
     const shop = read('src/components/screens/ShopScreen.tsx');
     expect(shop).toContain('getShopCollections');

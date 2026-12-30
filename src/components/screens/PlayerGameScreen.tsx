@@ -5,7 +5,7 @@ import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
 import { JokerBar, useMyJoker } from '../JokerBar';
 import { audioSyncPending, effectiveMusicStartedAt } from '../../lib/audioSync';
-import { survieStatusLabel, survieDifficultyLabel, isSurvieSolo } from '../../lib/survie';
+import { survieStatusLabel, survieDifficultyLabel, isSurvieSolo, survieAliveIds } from '../../lib/survie';
 
 interface PlayerGameScreenProps {
   room: Room;
@@ -57,9 +57,10 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
   const isReveal = room.phase === 'reveal';
   const myChoice = isReveal ? myAns?.choice : localChoice?.round === room.currentQ ? localChoice.choice : undefined;
   const players = Object.values(room.players || {});
-  const ansCount = Object.keys(answers).length;
   const isLast = room.currentQ + 1 >= room.questions.length;
   const isSurvie = room.gameType === 'blind_survie';
+  const aliveIds = isSurvie ? survieAliveIds(room) : players.map((p) => p.id);
+  const ansCount = aliveIds.filter((id) => answers[id]).length;
   const mySurvie = isSurvie ? room.survie?.players[player.id] : undefined;
   const iAmEliminated = isSurvie && !!room.survie && !mySurvie?.alive;
   const survieFinished = isSurvie && !!room.survie?.finished;
@@ -190,7 +191,7 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
             <div className="ans-bar-label">
               <span>Réponses</span>
               <span>
-                {ansCount} / {players.length}
+                {ansCount} / {aliveIds.length}
               </span>
             </div>
             <div>
@@ -325,11 +326,13 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
           {!isReveal ? (
             <>
               <div className="fab-info">
-                👑 {ansCount}/{players.length} ont répondu
+                👑 {ansCount}/{aliveIds.length} en vie ont répondu
               </div>
-              <button type="button" className="fab-btn" onClick={onHostReveal}>
-                ⏹ Révéler
-              </button>
+              {!isSurvie && (
+                <button type="button" className="fab-btn" onClick={onHostReveal}>
+                  ⏹ Révéler
+                </button>
+              )}
               <button
                 type="button"
                 className="fab-btn-icon"
@@ -341,9 +344,15 @@ export const PlayerGameScreen: React.FC<PlayerGameScreenProps> = ({
             </>
           ) : (
             <>
-              <button type="button" className="fab-btn" onClick={onHostNextRound}>
-                {survieFinished || isLast ? '🏆 Scores finals' : '⏭ Manche suivante'}
-              </button>
+              {isSurvie ? (
+                <span className="fab-info">
+                  {survieFinished || isLast ? '🏆 Scores finals…' : '⚡ Musique suivante…'}
+                </span>
+              ) : (
+                <button type="button" className="fab-btn" onClick={onHostNextRound}>
+                  {isLast ? '🏆 Scores finals' : '⏭ Manche suivante'}
+                </button>
+              )}
               <button
                 type="button"
                 className="fab-btn-icon"

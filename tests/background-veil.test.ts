@@ -9,10 +9,11 @@ describe('voile verre sur les fonds', () => {
     expect(css).not.toContain('rgba(13, 15, 29, 0.55) 0%, rgba(8, 10, 20, 0.85) 100%');
   });
 
-  test('les cartes et la navigation sont plus transparentes mais lisibles', () => {
-    expect(css).toContain('--darkcard: rgba(16, 18, 36, 0.58)');
-    expect(css).toContain('--darkcard: rgba(7, 26, 18, 0.62)');
-    expect(css).toContain('background: rgba(14, 16, 32, 0.76)');
+  test('les cartes téléphone sont lavande légèrement transparentes à halo doré, fond visible dans les marges', () => {
+    const theme = css.slice(css.indexOf('CADRES LAVANDE CLAIR LÉGÈREMENT TRANSPARENTS'));
+    expect(theme).toContain('--darkcard: var(--lav-bg)');
+    expect(theme).toContain('--whitecard: var(--lav-bg)');
+    expect(theme).toContain('background: #0e1326');
     expect(css).toContain('text-shadow: 0 1px 8px rgba(0,0,0,.85)');
   });
 
