@@ -282,6 +282,16 @@ function cleanStatMap(value: unknown): Record<string, number> {
   for (const key of STAT_GAME_TYPES) if (cleanProgressCount(raw[key])) out[key] = cleanProgressCount(raw[key]);
   return out;
 }
+function cleanBestScoreMap(value: unknown): Record<string, number> {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  // Un meilleur score de 0 prouvé par une partie terminée reste
+  // présent : seule une clé absente signifie historique inconnu.
+  for (const key of STAT_GAME_TYPES) {
+    if (raw[key] !== undefined && raw[key] !== null) out[key] = cleanProgressCount(raw[key]);
+  }
+  return out;
+}
 function cleanStats(value: unknown): NonNullable<UserProfile['stats']> {
   const s = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const out: NonNullable<UserProfile['stats']> = {
@@ -298,6 +308,8 @@ function cleanStats(value: unknown): NonNullable<UserProfile['stats']> {
     if (s[key] !== undefined && s[key] !== null) (out as any)[key] = cleanProgressCount(s[key]);
   }
   out.pointsByType = cleanStatMap(s.pointsByType);
+  out.bestScoreByType = cleanBestScoreMap(s.bestScoreByType);
+  out.podiumsByType = cleanStatMap(s.podiumsByType);
   out.survieWinCategories = Array.isArray(s.survieWinCategories)
     ? Array.from(new Set(s.survieWinCategories.filter((x): x is string => typeof x === 'string' && /^[a-z0-9-]{1,60}$/.test(x)))).slice(0, 20)
     : [];
@@ -1266,9 +1278,11 @@ apiRouter.get('/auth/me', requireAuth, async (req: AuthedRequest, res: Response)
 // Sans paramètre : ancien format (top XP), compatibilité clients.
 // ?game=general|blindtest|blind_survie|bingo_*|loto_traditionnel|echelle_piza
 // ?difficulty=debutant|habitue|legende (Survie uniquement).
-// Points = points des parties terminées (comptabilisées depuis la
-// mise en place des classements, aucun passé inventé) ; victoires et
-// podiums comptent à partir de 3 joueurs, parties arrêtées exclues.
+// Général : niveau puis XP, égalité victoires puis podiums.
+// Autres jeux sauf Survie : meilleur score d'une partie terminée,
+// égalité victoires, podiums puis points du jeu. Survie : meilleure
+// série puis points de cette série. Aucun historique inventé ;
+// victoires et podiums à partir de 3 joueurs, parties arrêtées exclues.
 const LEADERBOARD_GAMES = ['general','blindtest','blind_survie','bingo_classique','bingo_express','bingo_defi','bingo_original','loto_traditionnel','echelle_piza'];
 apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
   try {
@@ -1327,10 +1341,14 @@ apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
         uid: u.uid, name: u.name, avatar: u.avatar, color: u.color,
         xp: u.xp || 0, equippedCosmetics: u.equippedCosmetics,
         progression: u.progression,
+        level: levelForXp30(u.xp || 0, cleanProgression(u.progression, u.xp || 0, u.stars || 0).levelFloor).level,
         points, wins, games,
+        bestScore: game === 'general' || isSurvie
+          ? null
+          : (typeof stats.bestScoreByType?.[game] === 'number' ? stats.bestScoreByType[game] : null),
         podiums: isSurvie
           ? (difficulty ? ((stats as any)[`surviePodiums${cap}`] || 0) : (stats.surviePodiums || 0))
-          : game === 'general' ? (stats.podiums || 0) : 0,
+          : game === 'general' ? (stats.podiums || 0) : (stats.podiumsByType?.[game] || 0),
         ...(isSurvie ? {
           roundsSurvived: difficulty
             ? ((stats as any)[`survieRoundsSurvived${cap}`] || 0)
@@ -1349,7 +1367,7 @@ apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
         } : {}),
       };
     })
-      .filter((e) => e.games > 0 || e.points > 0 || e.wins > 0)
+      .filter((e) => e.games > 0 || e.points > 0 || e.wins > 0 || (game === 'general' && e.xp > 0) || e.bestScore != null)
       .sort((a, b) => game === 'blind_survie'
         // Survie, toutes difficultés : d'abord la meilleure série
         // (palier atteint), puis les points marqués pendant cette
@@ -1359,8 +1377,10 @@ apiRouter.get('/leaderboard', async (req: Request, res: Response) => {
           || ((b as any).bestStreakPoints ?? -1) - ((a as any).bestStreakPoints ?? -1)
           || ((b as any).roundsSurvived || 0) - ((a as any).roundsSurvived || 0)
           || b.wins - a.wins || b.points - a.points || b.xp - a.xp
-        : b.points - a.points || b.wins - a.wins || b.podiums - a.podiums
-          || ((b as any).roundsSurvived || 0) - ((a as any).roundsSurvived || 0) || b.xp - a.xp)
+        : game === 'general'
+          ? b.level - a.level || b.xp - a.xp || b.wins - a.wins || b.podiums - a.podiums || b.points - a.points
+          : (b.bestScore ?? -1) - (a.bestScore ?? -1)
+            || b.wins - a.wins || b.podiums - a.podiums || b.points - a.points || b.xp - a.xp)
       .slice(0, 20);
     res.json({ game, ...(difficulty ? { difficulty } : {}), ...(legacyUnallocated ? { legacyUnallocated: true } : {}), entries });
   } catch (err) {
@@ -3525,6 +3545,11 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         stats.pointsByType = stats.pointsByType || {};
         stats.pointsByType[gameType] = (stats.pointsByType[gameType] || 0) + (room.scores?.[myId] || 0);
         stats.totalPoints = (stats.totalPoints || 0) + (room.scores?.[myId] || 0);
+        stats.bestScoreByType = stats.bestScoreByType || {};
+        stats.bestScoreByType[gameType] = Math.max(
+          stats.bestScoreByType[gameType] ?? -1,
+          room.scores?.[myId] || 0,
+        );
       }
       if (completed && gameType === 'blind_survie') {
         const diff = room.survieDifficulty || 'habitue';
@@ -3585,7 +3610,13 @@ apiRouter.post('/rooms/:code/award', requireAuth, async (req: AuthedRequest, res
         if (gameType === 'bingo_original') stats.originalWins = (stats.originalWins || 0) + 1;
         if (gameType === 'loto_traditionnel') stats.lotoWins = (stats.lotoWins || 0) + 1;
       }
-      if (countedRanking && rank >= 0 && rank <= 2) stats.podiums = (stats.podiums || 0) + 1;
+      if (countedRanking && rank >= 0 && rank <= 2) {
+        stats.podiums = (stats.podiums || 0) + 1;
+        stats.podiumsByType = stats.podiumsByType || {};
+        if (STAT_GAME_TYPES.includes(gameType)) {
+          stats.podiumsByType[gameType] = (stats.podiumsByType[gameType] || 0) + 1;
+        }
+      }
       if (completed && answered >= Math.ceil(nQ / 2) && answered > 0 && correct === answered) stats.perfectGames = (stats.perfectGames || 0) + 1;
       stats.bestStreak = Math.max(stats.bestStreak || 0, maxStreak);
       stats.fastAnswers = (stats.fastAnswers || 0) + fastCount;

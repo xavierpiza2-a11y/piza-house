@@ -284,6 +284,9 @@ export interface LeaderboardEntry extends UserProfile {
   bestStreak?: number;
   // null = points de la meilleure série historique non enregistrés.
   bestStreakPoints?: number | null;
+  level?: number;
+  // null = meilleur score historique non enregistré.
+  bestScore?: number | null;
 }
 
 /** Classement général ou spécifique à un jeu (Survie par difficulté). */

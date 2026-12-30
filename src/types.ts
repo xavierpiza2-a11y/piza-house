@@ -397,6 +397,10 @@ export interface UserStats {
   survieHabitueFlawlessWins?: number; survieHabitueLastLifeWins?: number;
   // Classements : points des parties terminées par jeu + général.
   pointsByType?: Record<string, number>; totalPoints?: number;
+  // Meilleur score d'une partie terminée, par jeu. Clé absente =
+  // historique antérieur non enregistré, jamais inventé.
+  bestScoreByType?: Record<string, number>;
+  podiumsByType?: Record<string, number>;
 }
 
 export interface UserProfile {

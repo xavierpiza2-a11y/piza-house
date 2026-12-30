@@ -14,11 +14,9 @@ interface LeaderboardScreenProps {
   onOpenLogin: () => void;
 }
 
-// Classement général Piza-House + classement spécifique à chaque jeu.
-// Blind Test Survie : sous-classement par difficulté. Points des
-// parties terminées, victoires et podiums à partir de 3 joueurs,
-// parties arrêtées exclues. Les classements démarrent à la mise en
-// place : aucun passé inventé.
+// Général : niveau puis XP. Autres jeux sauf Survie : meilleur
+// score d'une partie terminée. Survie : meilleure série puis points
+// de cette série, par difficulté. Aucun passé inventé.
 const BOARDS: { id: string; name: string; emoji: string }[] = [
   { id: 'general', name: 'Général', emoji: '🏆' },
   { id: 'blindtest', name: 'Blind Test', emoji: '🎤' },
@@ -137,7 +135,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
           <div className="hdr-name hdr-name-icon"><Icon3D name="leaderboard" size={30} /> Classements</div>
           <div className="hdr-hi">{board === 'blind_survie'
             ? `${boardName} · meilleure série d'abord, puis points de cette série`
-            : `${boardName} · points des parties terminées, victoires et podiums`}</div>
+            : board === 'general'
+              ? 'Général · niveau d’abord, puis XP'
+              : `${boardName} · meilleur score d’une partie terminée`}</div>
         </div>
       </div>
 
@@ -273,7 +273,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
         <div className="placeholder">
           <div className="ph-icon"><Icon3D name="trophy" size={72} /></div>
           <h3>Classement vide pour le moment</h3>
-          <p>Les points comptent dès les parties terminées : sois le premier à y figurer !</p>
+          <p>Le classement se remplit dès les premières parties terminées : sois le premier à y figurer !</p>
         </div>
       ) : (
         <div>
@@ -297,7 +297,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                       ? ` · 🔥 série ${u.bestStreak || 0}${u.bestStreakPoints != null
                         ? ` · ${u.bestStreakPoints} pts sur la série`
                         : (u.bestStreak || 0) > 0 ? ' · points de série non enregistrés' : ''} · ❤️ ${u.roundsSurvived || 0} manches survécues`
-                      : ''}
+                      : board === 'general'
+                        ? ` · ${u.xp || 0} XP`
+                        : u.bestScore != null
+                          ? ` · meilleur score ${u.bestScore} pts · ${u.points} pts au total`
+                          : ' · meilleur score non enregistré'}
                   </div>
                   {(u.progression?.favoriteBadges || []).length > 0 && (
                     <div className="rank-favorite-badges" aria-label="Badges favoris">
@@ -309,7 +313,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({ currentUid
                 </div>
                 <div className="rank-xp">{board === 'blind_survie'
                   ? `🔥 ${u.bestStreak || 0}`
-                  : `${u.points} pts`}</div>
+                  : board === 'general'
+                    ? `Niv. ${u.level ?? lv.level}`
+                    : u.bestScore != null ? `${u.bestScore} pts` : '—'}</div>
               </div>
             );
           })}
