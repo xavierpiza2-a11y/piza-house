@@ -561,13 +561,13 @@ export const TvBoulierScreen: React.FC<{
             )}
           </section>
           <aside className="boulier-tv-side">
-            <h2>Derniers sortis</h2>
+            <h2 className="boulier-tv-side-title">Derniers sortis</h2>
             <div className="boulier-tv-recent">
               {previous.length ? previous.map((n) => (
                 <BoulierBall key={n} number={n} className="boulier-ball-tv-recent" />
               )) : <span>—</span>}
             </div>
-            <h2>Numéros sortis</h2>
+            <h2 className="boulier-tv-side-title boulier-tv-grid-title">Numéros sortis</h2>
             <BoulierGrid state={state} compact />
           </aside>
         </main>

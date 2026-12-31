@@ -222,7 +222,7 @@ describe('Boulier seul — intégration interface', () => {
     expect(read('src/components/screens/HomeScreen.tsx')).not.toContain('Boulier seul');
   });
 
-  test('écran plein écran, boules 3D, grille accordéon, TV et cache v24', () => {
+  test('écran plein écran, boules 3D, grille accordéon, TV et cache v25', () => {
     const component = read('src/components/Boulier.tsx');
     for (const label of ['Démarrer le tirage', 'Tirer maintenant', 'Répéter', 'Automatique', 'Manuel', 'Quine', 'Double quine', 'Carton plein', 'Numéros sortis', 'TvBoulierScreen']) {
       expect(component).toContain(label);
@@ -231,7 +231,7 @@ describe('Boulier seul — intégration interface', () => {
     expect(css).toContain('.boulier-ball.is-gold');
     expect(css).toContain('.boulier-ball-disc');
     expect(css).toContain('.boulier-tv-stage');
-    expect(read('public/sw.js')).toContain('piza-house-static-v24');
+    expect(read('public/sw.js')).toContain('piza-house-static-v25');
   });
 
 
@@ -249,6 +249,19 @@ describe('Boulier seul — intégration interface', () => {
     expect(css).toContain('.boulier-ball-big { --ball-size: min(44vw, 184px);');
     expect(css).toContain('.boulier-stage-buttons { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }');
     expect(css).not.toContain('.boulier-stage-buttons { grid-template-columns: 1fr; }');
+  });
+
+  test('TV Panasonic : panneau entier, grille 1 à 90 bornée en hauteur, libellés et voix sans recouvrement', () => {
+    const component = read('src/components/Boulier.tsx');
+    expect(component).toContain('boulier-tv-side-title');
+    expect(component).toContain('boulier-tv-grid-title');
+    const css = read('src/index.css');
+    expect(css).toContain('grid-template-rows: auto auto auto minmax(0, 1fr);');
+    expect(css).toContain('grid-template-rows: repeat(9, minmax(0, 1fr));');
+    expect(css).toContain('width: min(100%, calc(var(--u) * 3.15));');
+    expect(css).toContain('.boulier-ball-tv-recent { --ball-size: calc(var(--u) * 4.6); }');
+    expect(css).toContain('padding-right: calc(var(--u) * 5.4);');
+    expect(css).toContain('overflow: hidden;');
   });
 
   test('aucun XP, badge, classement ni historique dans le moteur Boulier', () => {
