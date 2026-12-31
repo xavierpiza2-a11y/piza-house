@@ -76,12 +76,17 @@ export interface TvSessionRecord {
   expiresAt: number;
   pairedVia: 'code' | 'auto';
   lastSeenAt?: number;
+  /** Écoute TV signalée par l'écran appairé (source vocale unique du Boulier). */
+  listenEnabled?: boolean;
+  listenUpdatedAt?: number;
 }
 
 export interface HostPresenceRecord {
   presenceId: string;
   /** Salle actuellement ouverte par l'hôte, `null` s'il n'y en a pas. */
   roomCode: string | null;
+  /** Session « Boulier seul » à afficher, absente hors de ce mode. */
+  boulierSessionId?: string | null;
   updatedAt: number;
 }
 
@@ -466,12 +471,17 @@ export function updateHostPresence(
   // Présence chaude : même salle signalée en boucle par l'hôte, on ne
   // réécrit pas l'état TV à chaque ping. Un battement toutes les
   // 30 s suffit pour l'admin et la purge.
-  if (existing && existing.roomCode === normalizedRoomCode && now - existing.updatedAt < 30_000) {
+  if (existing && existing.roomCode === normalizedRoomCode
+    && (!normalizedRoomCode || !existing.boulierSessionId)
+    && now - existing.updatedAt < 30_000) {
     return { state: pruned, presence: existing };
   }
   const record: HostPresenceRecord = {
     presenceId: presence,
     roomCode: normalizedRoomCode,
+    // Une salle publiée remplace le Boulier sur la TV ; un simple
+    // battement sans salle ne doit pas effacer un Boulier en cours.
+    ...(normalizedRoomCode ? {} : existing?.boulierSessionId ? { boulierSessionId: existing.boulierSessionId } : {}),
     updatedAt: now,
   };
   return {
@@ -483,12 +493,93 @@ export function updateHostPresence(
   };
 }
 
+/** Publie (ou retire) la session Boulier suivie par les TV de cette présence. */
+export function updateHostBoulierPresence(
+  state: TvPairingState,
+  presenceId: string,
+  boulierSessionId: string | null,
+  options: TvPairingOptions = {}
+): UpdateHostPresenceResult {
+  const now = options.now ?? Date.now();
+  const presence = requirePresenceId(presenceId);
+  const pruned = pruneExpired(state, now).state;
+  const existing = pruned.hostPresence[presence];
+  const normalized = typeof boulierSessionId === 'string' && boulierSessionId.trim()
+    ? boulierSessionId.trim()
+    : null;
+  if (existing && (existing.boulierSessionId || null) === normalized
+    && (!normalized || !existing.roomCode)
+    && now - existing.updatedAt < 30_000) {
+    return { state: pruned, presence: existing };
+  }
+  const record: HostPresenceRecord = {
+    presenceId: presence,
+    roomCode: normalized ? null : existing?.roomCode || null,
+    ...(normalized ? { boulierSessionId: normalized } : {}),
+    updatedAt: now,
+  };
+  return {
+    state: {
+      ...pruned,
+      hostPresence: { ...pruned.hostPresence, [presence]: record },
+    },
+    presence: record,
+  };
+}
+
+export const TV_LISTEN_FRESH_MS = 30_000;
+
+/** Signale l'écoute d'un écran TV appairé, pour la source vocale unique. */
+export function setTvListenEnabled(
+  state: TvPairingState,
+  token: string,
+  listenEnabled: boolean,
+  options: TvPairingOptions = {}
+): { state: TvPairingState; ok: boolean } {
+  const now = options.now ?? Date.now();
+  const info = validateTvToken(state, token, options);
+  if (!info) return { state, ok: false };
+  const session = state.sessions[info.sessionId];
+  if (!session) return { state, ok: false };
+  if (session.listenEnabled === !!listenEnabled
+    && session.listenUpdatedAt && now - session.listenUpdatedAt < 10_000) {
+    return { state, ok: true };
+  }
+  return {
+    state: {
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [session.id]: { ...session, listenEnabled: !!listenEnabled, listenUpdatedAt: now, lastSeenAt: now },
+      },
+    },
+    ok: true,
+  };
+}
+
+/** Au moins un écran TV appairé écoute-t-il, signal frais à l'appui ? */
+export function tvListenEnabledForPresence(
+  state: TvPairingState,
+  presenceId: string,
+  options: TvPairingOptions = {}
+): boolean {
+  const now = options.now ?? Date.now();
+  return Object.values(state.sessions).some((session) => (
+    session.presenceId === presenceId
+    && session.expiresAt > now
+    && session.listenEnabled === true
+    && !!session.listenUpdatedAt
+    && now - session.listenUpdatedAt <= TV_LISTEN_FRESH_MS
+  ));
+}
+
 // ── Résolution de l'état TV ──
 
 export interface TvResolvedState {
   presenceId: string;
   /** Salle à afficher, ou `null` si l'hôte n'a pas de salle ouverte. */
   roomCode: string | null;
+  boulierSessionId?: string | null;
   scope: typeof TV_READ_SCOPE;
   sessionExpiresAt: number;
 }
@@ -509,6 +600,7 @@ export function resolveTvState(
   return {
     presenceId: info.presenceId,
     roomCode: presence ? presence.roomCode : null,
+    ...(presence?.boulierSessionId ? { boulierSessionId: presence.boulierSessionId } : {}),
     scope: info.scope,
     sessionExpiresAt: info.expiresAt,
   };
@@ -902,6 +994,8 @@ function asSessionRecord(value: unknown): TvSessionRecord | null {
     expiresAt: raw.expiresAt,
     pairedVia: raw.pairedVia,
     lastSeenAt: isFiniteNumber(raw.lastSeenAt) ? raw.lastSeenAt : undefined,
+    listenEnabled: typeof raw.listenEnabled === 'boolean' ? raw.listenEnabled : undefined,
+    listenUpdatedAt: isFiniteNumber(raw.listenUpdatedAt) ? raw.listenUpdatedAt : undefined,
   };
 }
 
@@ -914,6 +1008,9 @@ function asPresenceRecord(value: unknown): HostPresenceRecord | null {
   return {
     presenceId: raw.presenceId,
     roomCode: normalizeRoomCode((raw.roomCode as string | null | undefined) ?? null),
+    ...(typeof raw.boulierSessionId === 'string' && raw.boulierSessionId.trim()
+      ? { boulierSessionId: raw.boulierSessionId.trim() }
+      : {}),
     updatedAt: raw.updatedAt,
   };
 }

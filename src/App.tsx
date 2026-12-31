@@ -88,6 +88,7 @@ import { PersistentTv } from './components/PersistentTv';
 import { ArcadeGameScreen } from './components/screens/ArcadeGameScreen';
 import { EchelleGameScreen } from './components/screens/EchelleGameScreen';
 import { BingoGameScreen } from './components/screens/BingoGameScreen';
+import { BoulierScreen } from './components/Boulier';
 import { isArcadeType } from './lib/arcade';
 import { survieMinPlayers } from './lib/survie';
 import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
@@ -1315,9 +1316,15 @@ export const App: React.FC = () => {
           }}
           onCreate={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onBoulier={() => setScreen('boulier')}
           activeEvent={activeEvent}
         />
       );
+    }
+
+    // Boulier seul : cartons papier, session légère sans joueurs.
+    if (screen === 'boulier') {
+      return <BoulierScreen onBack={() => setScreen('game-entry')} />;
     }
 
     // Lien d'invitation direct : entrée directe dans la salle invitée.
@@ -1444,7 +1451,7 @@ export const App: React.FC = () => {
   const showGameSessionBar = !tvMode && screen === 'game' && !!room && !!roomCode && (isGameLaunched || isPlayerLobby);
   const canActInGameSession = !!room && (['countdown', 'music', 'round', 'reveal', 'interlude'].includes(room.phase) || isPlayerLobby);
 
-  let currentBgKind: BackgroundKind = 'menu';
+  let currentBgKind: BackgroundKind = screen === 'boulier' ? 'quiz' : 'menu';
   if (isGameLaunched && room) {
     const activeType = room.gameType || gameType;
     if (activeType === 'blindtest') currentBgKind = 'blindtest';

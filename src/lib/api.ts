@@ -6,6 +6,8 @@ export type { ShopCollectionState } from './events';
 import { LEGAL_VERSION } from './legal';
 import { CLIENT_ASSET_HEADER, CURRENT_CLIENT_ASSET, isClientOutdated } from './clientVersion';
 import { applyRoomPatch, type RoomPatchEvent } from './realtimePatch';
+import type { BoulierAction, BoulierPublicState } from './boulier';
+export type { BoulierPublicState } from './boulier';
 export type { AppEvent, EventStatus } from './events';
 
 export type { AdminPlaylistSummary } from './admin';
@@ -1470,7 +1472,7 @@ export async function autoPairTvFromThisBrowser(): Promise<{ token: string; expi
 }
 
 export type TvStateResult =
-  | { status: 'ok'; roomCode: string | null; room: any | null; version: number | null; changed: boolean; expiresAt: number }
+  | { status: 'ok'; activity?: 'room' | 'boulier' | null; roomCode: string | null; room: any | null; boulier?: BoulierPublicState | null; version: number | null; changed: boolean; expiresAt: number }
   | { status: 'invalid' }
   | { status: 'error' };
 
@@ -1493,8 +1495,10 @@ export async function getTvState(
     const data = await res.json();
     return {
       status: 'ok',
+      activity: data.activity ?? null,
       roomCode: data.roomCode ?? null,
       room: data.room ?? null,
+      boulier: data.boulier ?? null,
       version: typeof data.version === 'number' ? data.version : null,
       changed: data.changed !== false,
       expiresAt: data.expiresAt,
@@ -1536,6 +1540,112 @@ export async function revokeTvScreens(): Promise<boolean> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ presenceId: getHostPresenceId() }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+
+// ── Mode « Boulier seul » ──
+// Session légère sans joueurs : le téléphone contrôle, la TV appairée
+// affiche. Aucun compte requis, aucun XP, badge ou classement.
+export interface BoulierSessionOpen {
+  controllerToken: string;
+  resumed: boolean;
+  boulier: BoulierPublicState;
+}
+
+export async function openBoulierSession(): Promise<BoulierSessionOpen | null> {
+  try {
+    const res = await fetch(`${API_BASE}/boulier/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ presenceId: getHostPresenceId() }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      controllerToken: data.controllerToken,
+      resumed: !!data.resumed,
+      boulier: data.boulier as BoulierPublicState,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getBoulierSession(
+  sessionId: string,
+  controllerToken: string,
+): Promise<BoulierPublicState | null> {
+  try {
+    const res = await fetch(`${API_BASE}/boulier/session/${encodeURIComponent(sessionId)}`, {
+      headers: {
+        'x-presence-id': getHostPresenceId(),
+        'x-boulier-token': controllerToken,
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.boulier as BoulierPublicState;
+  } catch {
+    return null;
+  }
+}
+
+export async function boulierAction(
+  sessionId: string,
+  controllerToken: string,
+  action: BoulierAction,
+): Promise<BoulierPublicState | null> {
+  try {
+    const res = await fetch(`${API_BASE}/boulier/session/${encodeURIComponent(sessionId)}/action`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-boulier-token': controllerToken,
+      },
+      body: JSON.stringify({ presenceId: getHostPresenceId(), action }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.boulier as BoulierPublicState;
+  } catch {
+    return null;
+  }
+}
+
+export async function closeBoulierSession(
+  sessionId: string,
+  controllerToken: string,
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/boulier/session/${encodeURIComponent(sessionId)}/close`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-boulier-token': controllerToken,
+      },
+      body: JSON.stringify({ presenceId: getHostPresenceId() }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Signale l'écoute de cet écran TV pour la source vocale unique du Boulier. */
+export async function reportTvListen(token: string, enabled: boolean): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/tv/listen`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ enabled }),
     });
     return res.ok;
   } catch {

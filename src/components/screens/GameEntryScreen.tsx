@@ -10,6 +10,7 @@ import { Icon3D } from '../Icon3D';
 import { QrScanner, type QrScanResult } from '../QrScanner';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { PlayerTitle } from '../Cosmetics';
+import { BoulierBall } from '../Boulier';
 
 export type EntryGameType = 'blindtest' | 'blind_survie' | 'bingo_classique' | 'bingo_express' | 'bingo_defi' | 'bingo_original' | 'loto_traditionnel' | 'echelle_piza';
 
@@ -130,6 +131,7 @@ interface GameEntryScreenProps {
   onBack: () => void;
   onCreate: () => void;
   onJoinRoom: (name: string, code: string) => void;
+  onBoulier?: () => void;
   activeEvent?: AppEvent | null;
 }
 
@@ -144,6 +146,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
   onBack,
   onCreate,
   onJoinRoom,
+  onBoulier,
   activeEvent,
 }) => {
   const [mode, setMode] = useState<'choice' | 'join'>('choice');
@@ -182,6 +185,13 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
               <span className="game-entry-pill-title">Rejoindre une partie</span>
               <span className="game-entry-pill-sub">Scanne le QR code de la salle pour entrer directement.</span>
             </button>
+            {entryGame === 'loto_traditionnel' && onBoulier && (
+              <button type="button" className="game-entry-pill boulier" onClick={onBoulier}>
+                <BoulierBall number={88} gold className="boulier-ball-entry" />
+                <span className="game-entry-pill-title">Boulier seul</span>
+                <span className="game-entry-pill-sub">Cartons papier · voix · TV possible, sans joueurs dans l’application.</span>
+              </button>
+            )}
           </div>
         </>
       ) : (

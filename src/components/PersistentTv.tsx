@@ -5,11 +5,14 @@ import {
   autoPairTvFromThisBrowser,
   dbOn,
   getTvState,
+  reportTvListen,
   startTvPairing,
   tvPairingStatus,
   type SoundboardTrigger,
 } from '../lib/api';
 import { TvScreen } from './screens/TvScreen';
+import { TvBoulierScreen } from './Boulier';
+import type { BoulierPublicState } from '../lib/boulier';
 import { HostAudioPlayer } from './HostAudioPlayer';
 import { OriginalNumberVoice } from './OriginalNumberVoice';
 import { TvListenPill } from './TvListenPill';
@@ -41,6 +44,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [roomCode, setRoomCode] = useState<string | null>(legacyRoomCode || null);
   const [room, setRoom] = useState<Room | null>(null);
+  const [boulier, setBoulier] = useState<BoulierPublicState | null>(null);
   const [status, setStatus] = useState('');
   const [listenEnabled, setListenEnabled] = useState(false);
   // Son TV : rien d'encombrant par défaut (musique et voix restent
@@ -69,6 +73,15 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
     setRoom(next);
   }, []);
   useEffect(() => { listenEnabledRef.current = listenEnabled; }, [listenEnabled]);
+
+  // Source vocale unique du Boulier : cet écran signale son écoute au
+  // serveur, qui fait alors parler la TV au lieu du téléphone.
+  useEffect(() => {
+    if (!token || legacyRoomCode) return;
+    void reportTvListen(token, listenEnabled);
+    const timer = window.setInterval(() => void reportTvListen(token, listenEnabledRef.current), 10_000);
+    return () => window.clearInterval(timer);
+  }, [token, legacyRoomCode, listenEnabled]);
 
   // Compte à rebours de départ : bips et GO sur la TV seulement si
   // son écoute est activée, comme la soundboard et la musique.
@@ -157,6 +170,7 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
         try { localStorage.setItem(AUTO_DISABLED_KEY, '1'); } catch { /* ignore */ }
         storeToken(null);
         setRoomIfChanged(null);
+        setBoulier(null);
         roomCodeRef.current = null;
         setRoomCode(null);
         setStatus('Écran TV déconnecté ou expiré. Scanne le nouveau QR code pour le reconnecter.');
@@ -167,9 +181,16 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       if (result.status === 'ok') {
         roomCodeRef.current = result.roomCode;
         setRoomCode(result.roomCode);
-        if (!result.roomCode) setRoomIfChanged(null);
-        else if (result.changed && result.room) setRoomIfChanged(result.room as Room);
-        delay = result.roomCode ? 5000 : 1200;
+        if (result.activity === 'boulier' && result.boulier) {
+          setRoomIfChanged(null);
+          setBoulier(result.boulier);
+          delay = 1000;
+        } else {
+          setBoulier(null);
+          if (!result.roomCode) setRoomIfChanged(null);
+          else if (result.changed && result.room) setRoomIfChanged(result.room as Room);
+          delay = result.roomCode ? 5000 : 1200;
+        }
       }
       timer = window.setTimeout(() => void poll(), delay);
     };
@@ -295,6 +316,15 @@ export const PersistentTv: React.FC<{ legacyRoomCode?: string | null; activeEven
       />
     </>
   ) : null;
+
+  if (boulier) {
+    return (
+      <>
+        <TvBoulierScreen state={boulier} listenEnabled={listenEnabled} />
+        {listenButton}
+      </>
+    );
+  }
 
   if (room && roomCode) {
     return (

@@ -141,13 +141,13 @@ describe('statistiques complètes du profil', () => {
     expect(loto.blocks[0].cards[0].value).toBe('1');
   });
 
-  test('mini-cartes de même longueur, lavande halo doré, cache v22', () => {
+  test('mini-cartes de même longueur, lavande halo doré, cache v24', () => {
     expect(css).toContain('.profile-stat-mini-grid {');
     expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
     expect(css).toContain('.profile-stat-mini {');
     expect(css).toContain('height: 92px;');
     expect(css).toContain('background: var(--lav-bg);');
     expect(css).toContain('rgba(250,204,21,.78)');
-    expect(sw).toContain('piza-house-static-v22');
+    expect(sw).toContain('piza-house-static-v24');
   });
 });

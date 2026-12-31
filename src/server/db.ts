@@ -20,6 +20,7 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const CATEGORIES_FILE = path.join(DATA_DIR, 'playlist-categories.json');
 const TV_FILE = path.join(DATA_DIR, 'tv-sessions.json');
+const BOULIER_FILE = path.join(DATA_DIR, 'boulier-sessions.json');
 const ADMIN_STATE_FILE = path.join(DATA_DIR, 'admin-state.json');
 
 // Mutex par fichier : lecture-modification-écriture sérialisées,
@@ -194,6 +195,9 @@ export async function initDatabase(): Promise<void> {
   }
   if (!fs.existsSync(TV_FILE)) {
     await atomicWriteJson(TV_FILE, { pairings: {}, sessions: {}, hostPresence: {} });
+  }
+  if (!fs.existsSync(BOULIER_FILE)) {
+    await atomicWriteJson(BOULIER_FILE, { sessions: {} });
   }
   if (!fs.existsSync(STATS_FILE)) {
     await atomicWriteJson(STATS_FILE, { totalGames: 0, totalAnswers: 0, updatedAt: Date.now() });
@@ -498,6 +502,24 @@ export async function mutateTvState<R>(fn: (state: any) => R | null): Promise<R 
     // attente : aucune réécriture du fichier TV.
     if (result !== null && JSON.stringify(state) !== before) {
       await writeJsonUnlocked(TV_FILE, state);
+    }
+    return result;
+  });
+}
+
+// Mode « Boulier seul » : sessions légères sans joueurs, séparées des
+// salles pour ne jamais alimenter XP, badges, classements ou historique.
+// L'ordre futur du tirage y reste côté serveur, fichier en 0600.
+export async function mutateBoulierState<R>(fn: (state: any) => R | null): Promise<R | null> {
+  return withFileLock(BOULIER_FILE, async () => {
+    const raw = await readJsonFile<any>(BOULIER_FILE, null);
+    const state = raw && typeof raw === 'object' && raw.sessions && typeof raw.sessions === 'object'
+      ? raw
+      : { sessions: {} };
+    const before = JSON.stringify(state);
+    const result = fn(state);
+    if (result !== null && JSON.stringify(state) !== before) {
+      await writeJsonUnlocked(BOULIER_FILE, state);
     }
     return result;
   });

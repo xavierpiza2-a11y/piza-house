@@ -150,6 +150,6 @@ describe('critères de classement validés par Xavier', () => {
     expect(screen).toContain('meilleur score d’une partie terminée');
     expect(screen).toContain('meilleur score non enregistré');
     expect(screen).toContain('`Niv. ${u.level');
-    expect(fs.readFileSync('public/sw.js', 'utf8')).toContain('piza-house-static-v22');
+    expect(fs.readFileSync('public/sw.js', 'utf8')).toContain('piza-house-static-v24');
   });
 });

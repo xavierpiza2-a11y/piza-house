@@ -14,6 +14,7 @@ import {
   getRoom,
   getUser,
   mutateSavedGame,
+  mutateBoulierState,
   mutateTvState,
   mutateUser,
   peekAllSavedGames,
@@ -44,9 +45,24 @@ import {
   revokeTvPairingById,
   revokeTvSessionById,
   revokeTvSessionsForPresence,
+  setTvListenEnabled,
   touchTvSession,
+  tvListenEnabledForPresence,
+  updateHostBoulierPresence,
   updateHostPresence as updateTvHostPresence,
 } from './tvPairing';
+import {
+  advanceBoulierAuto,
+  applyBoulierAction,
+  authorizeBoulierController,
+  closeBoulierSession,
+  findBoulierSession,
+  normalizeBoulierState,
+  openBoulierSession,
+  publicBoulierState,
+  type BoulierAction,
+  type BoulierSessionRecord,
+} from './boulier';
 import {
   AuthedRequest,
   clientIp,
@@ -4772,6 +4788,20 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
       };
     });
     if (!resolved) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
+    if (resolved.boulierSessionId) {
+      const boulier = await boulierPublicForTv(resolved.presenceId, resolved.boulierSessionId);
+      if (boulier) {
+        return res.json({
+          activity: 'boulier',
+          roomCode: null,
+          room: null,
+          boulier,
+          version: boulier.version,
+          changed: true,
+          expiresAt: resolved.sessionExpiresAt,
+        });
+      }
+    }
     const knownRoomCode = typeof req.query.roomCode === 'string' ? req.query.roomCode.toUpperCase() : null;
     const knownVersion = Number(req.query.version);
     // Poll léger : même salle et même version temps réel que ce que
@@ -4780,6 +4810,7 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
       const version = roomRealtimeVersion(resolved.roomCode);
       if (version !== null && version === knownVersion) {
         return res.json({
+          activity: 'room',
           roomCode: resolved.roomCode,
           room: null,
           version,
@@ -4794,6 +4825,7 @@ apiRouter.get('/tv/state', async (req: Request, res: Response) => {
     }
     const snapshot = room ? roomSnapshot(resolved.roomCode!, room) : null;
     res.json({
+      activity: room ? 'room' : null,
       roomCode: room ? resolved.roomCode : null,
       room: snapshot,
       version: snapshot?.realtimeVersion ?? null,
@@ -4839,6 +4871,217 @@ apiRouter.post('/tv/revoke', async (req: Request, res: Response) => {
     res.json({ ok: true, ...revoked });
   } catch {
     res.status(500).json({ error: 'Révocation TV impossible pour le moment.' });
+  }
+});
+
+
+// ── Mode « Boulier seul » ──
+// Session légère sans joueurs : le téléphone contrôle, la TV appairée
+// affiche, aucun XP, badge, classement ni historique n'est alimenté.
+const boulierTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+async function mutateBoulier<T>(
+  fn: (state: ReturnType<typeof normalizeBoulierState>) => { state: ReturnType<typeof normalizeBoulierState>; result: T },
+): Promise<T> {
+  const result = await mutateBoulierState((raw) => {
+    const outcome = fn(normalizeBoulierState(raw));
+    raw.sessions = outcome.state.sessions;
+    return outcome.result;
+  });
+  return result as T;
+}
+
+async function tvListenForPresence(presenceKey: string): Promise<boolean> {
+  return mutateTv((state) => ({
+    state,
+    result: tvListenEnabledForPresence(state, presenceKey),
+  }));
+}
+
+function scheduleBoulierAuto(session: BoulierSessionRecord | null): void {
+  if (!session) return;
+  const existing = boulierTimers.get(session.id);
+  if (existing) clearTimeout(existing);
+  boulierTimers.delete(session.id);
+  if (session.status !== 'running' || session.mode !== 'auto' || !session.nextDrawAt) return;
+  const delay = Math.max(200, Math.min(25_000, session.nextDrawAt - Date.now()));
+  const timer = setTimeout(() => {
+    boulierTimers.delete(session.id);
+    void (async () => {
+      const tvListenEnabled = await tvListenForPresence(session.presenceHash);
+      const advanced = await mutateBoulier((state) => {
+        const outcome = advanceBoulierAuto(state, session.id, { tvListenEnabled });
+        return outcome
+          ? { state: outcome.state, result: outcome.session }
+          : { state, result: null };
+      });
+      scheduleBoulierAuto(advanced);
+    })().catch((err) => console.warn('[Boulier] tirage automatique impossible', err));
+  }, delay);
+  if (typeof (timer as any).unref === 'function') (timer as any).unref();
+  boulierTimers.set(session.id, timer);
+}
+
+async function boulierSessionAfterDue(
+  presenceKey: string,
+  sessionId: string,
+): Promise<{ session: BoulierSessionRecord; tvListenEnabled: boolean } | null> {
+  const tvListenEnabled = await tvListenForPresence(presenceKey);
+  const session = await mutateBoulier((state) => {
+    const outcome = advanceBoulierAuto(state, sessionId, { tvListenEnabled });
+    return outcome
+      ? { state: outcome.state, result: outcome.session }
+      : { state, result: null };
+  });
+  scheduleBoulierAuto(session);
+  return session ? { session, tvListenEnabled } : null;
+}
+
+async function boulierPublicForTv(presenceKey: string, sessionId: string) {
+  const found = await boulierSessionAfterDue(presenceKey, sessionId);
+  return found ? publicBoulierState(found.session, { tvListenEnabled: found.tvListenEnabled }) : null;
+}
+
+function boulierControllerFromRequest(req: Request): { presenceKey: string; token: string } | null {
+  const presenceSecret = typeof req.body?.presenceId === 'string'
+    ? req.body.presenceId
+    : String(req.headers['x-presence-id'] || '');
+  const presenceKey = tvPresenceKey(presenceSecret);
+  const token = String(req.headers['x-boulier-token'] || '');
+  return presenceKey ? { presenceKey, token } : null;
+}
+
+apiRouter.post('/boulier/session', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`boulier-open:${clientIp(req)}`, 60, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop d’ouvertures du Boulier. Réessaie plus tard.' });
+    }
+    const presenceKey = tvPresenceKey(req.body?.presenceId);
+    if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const tvListenEnabled = await tvListenForPresence(presenceKey);
+    const opened = await mutateBoulier((state) => {
+      const outcome = openBoulierSession(state, presenceKey, { tvListenEnabled });
+      return {
+        state: outcome.state,
+        result: {
+          session: outcome.session,
+          controllerToken: outcome.controllerToken,
+          resumed: outcome.resumed,
+        },
+      };
+    });
+    await mutateTv((state) => {
+      const result = updateHostBoulierPresence(state, presenceKey, opened.session.id);
+      return { state: result.state, result: true };
+    });
+    scheduleBoulierAuto(opened.session);
+    res.json({
+      ok: true,
+      resumed: opened.resumed,
+      controllerToken: opened.controllerToken,
+      boulier: publicBoulierState(opened.session, { tvListenEnabled }),
+    });
+  } catch {
+    res.status(500).json({ error: 'Boulier impossible pour le moment.' });
+  }
+});
+
+apiRouter.get('/boulier/session/:id', async (req: Request, res: Response) => {
+  try {
+    const controller = boulierControllerFromRequest(req);
+    if (!controller) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const sessionId = getParam(req.params.id);
+    const found = await boulierSessionAfterDue(controller.presenceKey, sessionId);
+    if (!found || !authorizeBoulierController(found.session, controller.presenceKey, controller.token)) {
+      return res.status(404).json({ error: 'Session Boulier introuvable ou expirée.' });
+    }
+    res.json({
+      ok: true,
+      boulier: publicBoulierState(found.session, { tvListenEnabled: found.tvListenEnabled }),
+    });
+  } catch {
+    res.status(500).json({ error: 'Boulier impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/boulier/session/:id/action', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`boulier-action:${clientIp(req)}`, 600, 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop d’actions Boulier.' });
+    }
+    const controller = boulierControllerFromRequest(req);
+    if (!controller) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const sessionId = getParam(req.params.id);
+    const rawAction = req.body?.action;
+    if (!rawAction || typeof rawAction.type !== 'string') {
+      return res.status(400).json({ error: 'Action Boulier invalide.' });
+    }
+    const tvListenEnabled = await tvListenForPresence(controller.presenceKey);
+    const outcome = await mutateBoulier((state) => {
+      const current = findBoulierSession(state, sessionId);
+      if (!current || !authorizeBoulierController(current, controller.presenceKey, controller.token)) {
+        return { state, result: null };
+      }
+      const applied = applyBoulierAction(state, sessionId, rawAction as BoulierAction, { tvListenEnabled });
+      return applied
+        ? { state: applied.state, result: applied.session }
+        : { state, result: null };
+    });
+    if (!outcome) return res.status(404).json({ error: 'Session Boulier introuvable ou expirée.' });
+    scheduleBoulierAuto(outcome);
+    res.json({
+      ok: true,
+      boulier: publicBoulierState(outcome, { tvListenEnabled }),
+    });
+  } catch {
+    res.status(500).json({ error: 'Boulier impossible pour le moment.' });
+  }
+});
+
+apiRouter.post('/boulier/session/:id/close', async (req: Request, res: Response) => {
+  try {
+    const controller = boulierControllerFromRequest(req);
+    if (!controller) return res.status(400).json({ error: 'Présence hôte invalide.' });
+    const sessionId = getParam(req.params.id);
+    const closed = await mutateBoulier((state) => {
+      const current = findBoulierSession(state, sessionId);
+      if (!current || !authorizeBoulierController(current, controller.presenceKey, controller.token)) {
+        return { state, result: false };
+      }
+      return { state: closeBoulierSession(state, sessionId), result: true };
+    });
+    if (!closed) return res.status(404).json({ error: 'Session Boulier introuvable ou expirée.' });
+    const timer = boulierTimers.get(sessionId);
+    if (timer) clearTimeout(timer);
+    boulierTimers.delete(sessionId);
+    await mutateTv((state) => {
+      const result = updateHostBoulierPresence(state, controller.presenceKey, null);
+      return { state: result.state, result: true };
+    });
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Boulier impossible pour le moment.' });
+  }
+});
+
+// Écoute TV signalée par l'écran appairé : si elle est active, la voix
+// du Boulier part uniquement de la TV, sinon uniquement du téléphone.
+apiRouter.post('/tv/listen', async (req: Request, res: Response) => {
+  try {
+    if (!rateLimit(`tv-listen:${clientIp(req)}`, 240, 60 * 1000)) {
+      return res.status(429).json({ error: 'Trop de requêtes TV.' });
+    }
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
+    if (!token) return res.status(401).json({ error: 'Écran TV non appairé.' });
+    const outcome = await mutateTv((state) => {
+      const result = setTvListenEnabled(state, token, req.body?.enabled === true);
+      return { state: result.state, result: result.ok };
+    });
+    if (!outcome) return res.status(401).json({ error: 'Écran TV expiré ou déconnecté.' });
+    res.json({ ok: true, enabled: req.body?.enabled === true });
+  } catch {
+    res.status(500).json({ error: 'Écoute TV impossible pour le moment.' });
   }
 });
 
