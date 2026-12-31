@@ -469,7 +469,7 @@ describe('administration — interface', () => {
   test('onglet Boutique : collection saisonnière et catalogue en lecture seule', () => {
     const admin = read('src/components/screens/AdminScreen.tsx');
     expect(admin).toContain("id: 'shop'");
-    expect(admin).toContain('Boutique</span>');
+    expect(admin).toContain("name: 'Boutique'");
     expect(admin).toContain("tab === 'shop'");
     expect(admin).toContain('Collection saisonnière Noël');
     expect(admin).toContain("'Forcer l’activation de la collection Noël'");

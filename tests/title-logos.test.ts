@@ -34,6 +34,6 @@ describe('logos des 25 titres', () => {
     expect(css).toContain('.shop-title-preview');
     expect(css).toContain('rgba(250, 204, 21, .8)');
     expect(css).toContain('.player-title-art');
-    expect(read('public/sw.js')).toContain('piza-house-static-v21');
+    expect(read('public/sw.js')).toContain('piza-house-static-v22');
   });
 });

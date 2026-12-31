@@ -49,7 +49,7 @@ describe('bundle périmé : jamais de partie musicale silencieuse', () => {
     expect(pwa).toContain('/api/client-version');
     expect(pwa).toContain('SKIP_WAITING');
     expect(pwa).toContain('activationTimer');
-    expect(read('public/sw.js')).toContain('piza-house-static-v21');
+    expect(read('public/sw.js')).toContain('piza-house-static-v22');
     expect(read('public/sw.js')).toContain('SKIP_WAITING');
   });
 

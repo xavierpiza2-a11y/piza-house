@@ -11,6 +11,7 @@ import {
 } from '../lib/api';
 import { AppEvent, EVENT_PREVIEW_KEY, EVENT_REFRESH_EVENT, EVENT_THEMES, EventManualMode, EventTheme, eventStateSentence, eventThemeMeta } from '../lib/events';
 import { backgroundImageForEvent, gameImageForEvent, logoImageForEvent } from '../lib/assets3d';
+import { AdminAccordion } from './AdminAccordion';
 
 const statusLabel: Record<string, string> = {
   active: '🟢 Actif maintenant',
@@ -221,8 +222,14 @@ export const AdminEventsPanel: React.FC = () => {
       </div>
 
       {draft && (
-        <div className="admin-section">
-          <div className="admin-section-title">{draft.id ? '✏️ Modifier l’événement' : '＋ Nouvel événement'}</div>
+        <div className="admin-accordions">
+        <AdminAccordion
+          key={draft.id || 'nouvel-evenement'}
+          defaultOpen
+          icon={draft.id ? '✏️' : '＋'}
+          title={draft.id ? 'Modifier l’événement' : 'Nouvel événement'}
+          detail="Dates, activation, priorité et éléments activés"
+        >
           <label className="text-xs font-black">Nom
             <input className="inp" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Ex. Noël, Halloween…" />
           </label>
@@ -270,6 +277,7 @@ export const AdminEventsPanel: React.FC = () => {
             <button type="button" className="btn btn-primary btn-sm" disabled={busy || !draft.name.trim()} onClick={saveDraft}>💾 Enregistrer</button>
             <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setDraft(null)}>Annuler</button>
           </div>
+        </AdminAccordion>
         </div>
       )}
     </div>

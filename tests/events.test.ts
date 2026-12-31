@@ -144,12 +144,12 @@ describe('moteur événements — résolution', () => {
     expect(read('src/components/AdminEventsPanel.tsx')).toContain('écran d’accueil Android/iOS');
     const admin = read('src/components/screens/AdminScreen.tsx');
     expect(admin).toContain("import { AdminEventsPanel }");
-    expect(admin).toContain("{ id: 'events', label: '🎉 Événements' }");
+    expect(admin).toContain("{ id: 'events', name: 'Événements', icon: '🎉' }");
     expect(admin.indexOf("'events'")).toBeLessThan(admin.indexOf("'rooms'"));
     expect(admin).toContain("tab === 'events'");
     expect(admin).toContain('<AdminEventsPanel />');
-    expect(css).toContain('.admin-tabs {\n  display: grid;');
-    expect(css).not.toContain('.admin-tabs::-webkit-scrollbar');
+    expect(css).toContain('.admin-choice-grid {\n  display: grid;');
+    expect(css).not.toContain('.admin-tabs');
     expect(read('README.md')).toContain("écran d'accueil");
   });
 });

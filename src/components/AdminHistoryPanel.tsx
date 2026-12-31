@@ -6,6 +6,7 @@ import {
 } from '../lib/api';
 import { normalizeAdminSearch } from '../lib/admin';
 import { GAMES } from '../lib/constants';
+import { AdminAccordion } from './AdminAccordion';
 
 export const AdminHistoryPanel: React.FC = () => {
   const [history, setHistory] = useState<AdminHistoryEntryClient[]>([]);
@@ -51,6 +52,8 @@ export const AdminHistoryPanel: React.FC = () => {
 
   return (
     <div>
+      <div className="admin-accordions">
+        <AdminAccordion icon="⬇️" title="Exports téléchargeables" detail="Playlists et comptes, sans mot de passe ni secret">
       <section className="admin-section">
         <div className="admin-section-title">Exports téléchargeables</div>
         <p className="text-sm text-white/75">
@@ -77,6 +80,8 @@ export const AdminHistoryPanel: React.FC = () => {
         {error && <div className="admin-alert admin-alert-error">{error}</div>}
         {message && <div className="admin-alert admin-alert-ok">{message}</div>}
       </section>
+        </AdminAccordion>
+      </div>
 
       <section className="admin-section">
         <div className="flex flex-wrap items-center justify-between gap-2">

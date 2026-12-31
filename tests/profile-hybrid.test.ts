@@ -83,6 +83,6 @@ describe('profil accordéons directs sans section actuelle ni accès rapide', ()
     expect(css).toContain('background: var(--lav-bg);');
     expect(css).toContain('rgba(250,204,21,.78)');
     expect(css).toContain('.profile-screen .profile-jokers');
-    expect(sw).toContain('piza-house-static-v21');
+    expect(sw).toContain('piza-house-static-v22');
   });
 });

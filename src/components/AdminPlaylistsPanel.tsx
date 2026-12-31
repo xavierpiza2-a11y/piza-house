@@ -37,6 +37,7 @@ import { generatePack } from '../lib/packGeneration';
 import { normalizeStudioConfig } from '../lib/aiStudio';
 import { AdminPlaylistDetailModal } from './AdminPlaylistDetailModal';
 import { AdminQualityPanel } from './AdminQualityPanel';
+import { AdminAccordion } from './AdminAccordion';
 
 // Bibliothèque admin : visibilité des catégories, génération IA,
 // recherche/filtres/tris sur toutes les playlists.
@@ -208,6 +209,8 @@ export const AdminPlaylistsPanel: React.FC = () => {
         ))}
       </div>
 
+      <div className="admin-accordions">
+        <AdminAccordion icon="👁️" title="Visibilité des catégories" detail={`${GAMES[gameType].name} · ${categories.length} catégories`}>
       <div className="admin-section admin-visibility-section">
         <div className="admin-visibility-head">
           <div>
@@ -272,7 +275,11 @@ export const AdminPlaylistsPanel: React.FC = () => {
           );
         })}
       </div>
-      <AdminQualityPanel onOpenPlaylist={setDetailPlaylistId} />
+        </AdminAccordion>
+        <AdminAccordion icon="🔎" title="Contrôle qualité des playlists" detail="Extraits, doublons, noms et tailles, sans modification automatique">
+          <AdminQualityPanel onOpenPlaylist={setDetailPlaylistId} />
+        </AdminAccordion>
+        <AdminAccordion icon="✨" title={`Générer une playlist (${PLAYLIST_SIZES[gameType]} titres)`} detail="Catégorie et thème de génération">
       <div className="admin-section">
         <div className="admin-section-title">✨ Générer une playlist ({PLAYLIST_SIZES[gameType]} titres)</div>
         <div className="flex flex-col gap-2">
@@ -288,6 +295,8 @@ export const AdminPlaylistsPanel: React.FC = () => {
             {busy && busy !== 'cat' ? `⏳ ${busy}` : '✨ Générer et ranger dans la catégorie'}
           </button>
         </div>
+      </div>
+        </AdminAccordion>
       </div>
 
       {/* Recherche / filtres / tri sur toute la bibliothèque */}

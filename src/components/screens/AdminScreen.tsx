@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppConfig, Room, UserProfile } from '../../types';
 import {
   AdminDashboard,
@@ -36,6 +36,7 @@ import { AdminHistoryPanel } from '../AdminHistoryPanel';
 import { AdminTvPanel } from '../AdminTvPanel';
 import { AdminEventsPanel } from '../AdminEventsPanel';
 import { Icon3D } from '../Icon3D';
+import { AdminAccordion } from '../AdminAccordion';
 import { EVENT_REFRESH_EVENT } from '../../lib/events';
 
 interface AdminScreenProps {
@@ -75,6 +76,10 @@ function promptExactName(action: string, expected: string, extra = ''): string |
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack, onEditPlayer }) => {
   const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const currentButtonRef = useRef<HTMLButtonElement>(null);
+  const menuItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
 
@@ -150,6 +155,48 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     }),
     [profiles, playerQuery, playerSort, playerFilter]
   );
+
+  const closeMenu = (restoreFocus = false) => {
+    setMenuOpen(false);
+    if (restoreFocus) currentButtonRef.current?.focus();
+  };
+
+  const chooseSection = (id: AdminTab) => {
+    setTab(id);
+    closeMenu(true);
+  };
+
+  // Menu déroulant de section : fermé au départ, tableau de bord
+  // affiché par défaut, une seule section visible à la fois.
+  // Fermeture à la sélection, au tap extérieur et à Échap.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) closeMenu();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeMenu(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = menuItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : event.key === 'ArrowDown' ? (current + 1) % items.length
+          : (current - 1 + items.length) % items.length;
+    items[next]?.focus();
+  };
 
   // Salles : confirmation simple en un tap, aucune saisie de code/nom
   // (demande Xavier du 23 décembre 2026). Le serveur exige toujours
@@ -280,27 +327,19 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   const phaseLabel = (p: string) =>
     p === 'lobby' ? '🕐 Lobby' : p === 'countdown' ? '🚦 Départ' : p === 'scores' ? '🏁 Terminée' : p === 'interlude' ? '🎙️ Interlude' : '🎵 En jeu';
 
-  const tabs: { id: AdminTab; label: React.ReactNode }[] = [
-    { id: 'dashboard', label: '📊 Tableau de bord' },
-    { id: 'events', label: '🎉 Événements' },
-    { id: 'rooms', label: '🗂️ Salles' },
-    {
-      id: 'profiles',
-      label: <span className="admin-tab-icon"><Icon3D name="friends" size={22} /> Joueurs</span>,
-    },
-    { id: 'playlists', label: '🎵 Playlists' },
-    {
-      id: 'shop',
-      label: <span className="admin-tab-icon"><Icon3D name="shop" size={22} /> Boutique</span>,
-    },
-    { id: 'history', label: '🏁 Historique' },
-    { id: 'tv', label: '📺 Écrans TV' },
-    { id: 'trash', label: '🗑️ Corbeille' },
-    {
-      id: 'config',
-      label: <span className="admin-tab-icon"><Icon3D name="settings" size={22} /> Config</span>,
-    },
+  const sections: { id: AdminTab; name: string; icon: React.ReactNode }[] = [
+    { id: 'dashboard', name: 'Tableau de bord', icon: '📊' },
+    { id: 'events', name: 'Événements', icon: '🎉' },
+    { id: 'rooms', name: 'Salles', icon: '🗂️' },
+    { id: 'profiles', name: 'Joueurs', icon: <Icon3D name="friends" size={24} /> },
+    { id: 'playlists', name: 'Playlists', icon: '🎵' },
+    { id: 'shop', name: 'Boutique', icon: <Icon3D name="shop" size={24} /> },
+    { id: 'history', name: 'Historique', icon: '🏁' },
+    { id: 'tv', name: 'Écrans TV', icon: '📺' },
+    { id: 'trash', name: 'Corbeille', icon: '🗑️' },
+    { id: 'config', name: 'Config', icon: <Icon3D name="settings" size={24} /> },
   ];
+  const currentSection = sections.find((section) => section.id === tab) || sections[0];
 
   const shopFamilies = [
     {
@@ -349,22 +388,66 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
         </div>
       </div>
 
-      <div className="admin-tabs" role="tablist" aria-label="Administration">
-        {tabs.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            className={`admin-tab ${tab === id ? 'active' : ''}`}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       <div className="admin-content">
+        <div className="admin-picker" ref={pickerRef}>
+          <button
+            ref={currentButtonRef}
+            type="button"
+            className="admin-current"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls="admin-section-menu"
+            aria-label={`Section actuelle : ${currentSection.name}. Changer de section`}
+            onClick={() => setMenuOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' && !menuOpen) {
+                event.preventDefault();
+                setMenuOpen(true);
+                window.setTimeout(() => menuItemRefs.current[0]?.focus(), 0);
+              }
+            }}
+          >
+            <span className="admin-current-text">
+              <span className="admin-current-kicker">Section actuelle</span>
+              <span className="admin-current-name">
+                <span className="admin-choice-icon" aria-hidden="true">{currentSection.icon}</span>
+                {currentSection.name}
+              </span>
+            </span>
+            <span className="admin-current-action">
+              Changer <span className={`admin-chevron ${menuOpen ? 'open' : ''}`} aria-hidden="true">▾</span>
+            </span>
+          </button>
+
+          {menuOpen && (
+            <div
+              id="admin-section-menu"
+              className="admin-menu"
+              role="menu"
+              aria-label="Choisir une section admin"
+              onKeyDown={onMenuKeyDown}
+            >
+              <div className="admin-menu-title">⚙️ Choisis ta section</div>
+              <div className="admin-choice-grid">
+                {sections.map((section, index) => (
+                  <button
+                    key={section.id}
+                    ref={(el) => { menuItemRefs.current[index] = el; }}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={tab === section.id}
+                    className={`admin-choice ${tab === section.id ? 'selected' : ''}`}
+                    onClick={() => chooseSection(section.id)}
+                  >
+                    <span className="admin-choice-icon" aria-hidden="true">{section.icon}</span>
+                    <span className="admin-choice-name">{section.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         {loading && tab !== 'events' && tab !== 'playlists' && tab !== 'history' && tab !== 'tv' ? (
           <div className="spin-load"><span className="spin-icon">⏳</span></div>
         ) : tab === 'dashboard' ? (
@@ -377,18 +460,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                   {statCard('Salles actives', dashboard.rooms.active, `${dashboard.rooms.total} au total · ${dashboard.rooms.finished} terminée(s)`)}
                   {statCard('Catégories', dashboard.library.categories, `${dashboard.library.visibleCategories} visible(s) · ${dashboard.library.hiddenCategories} masquée(s)`)}
                   {statCard('Playlists', dashboard.library.playlists, `${dashboard.library.tracks} titres`)}
+                  {statCard('🗑️ Corbeille', dashboard.trash.users + dashboard.trash.playlists, `${dashboard.trash.users} joueur(s) · ${dashboard.trash.playlists} playlist(s)${dashboard.trash.expiringWithin7Days ? ` · ⚠️ ${dashboard.trash.expiringWithin7Days} expire(nt) sous 7 jours` : ''}`)}
+                </div>
+              </div>
+
+              <div className="admin-accordions">
+                <AdminAccordion icon="🎉" title="Bibliothèque des événements" detail="6 événements · catégories, playlists et titres">
+                  <div className="admin-stat-grid">
                   {statCard('💘 Saint-Valentin', `${dashboard.library.saintValentin.playlists} playlists`, `${dashboard.library.saintValentin.categories} catégories (${dashboard.library.saintValentin.visibleCategories} visible(s)) · ${dashboard.library.saintValentin.tracks} titres`)}
                   {statCard('🐣 Pâques', `${dashboard.library.paques.playlists} playlists`, `${dashboard.library.paques.categories} catégories (${dashboard.library.paques.visibleCategories} visible(s)) · ${dashboard.library.paques.tracks} titres`)}
                   {statCard('🎃 Halloween', `${dashboard.library.halloween.playlists} playlists`, `${dashboard.library.halloween.categories} catégories (${dashboard.library.halloween.visibleCategories} visible(s)) · ${dashboard.library.halloween.tracks} titres`)}
                   {statCard('☀️ Été', `${dashboard.library.ete.playlists} playlists`, `${dashboard.library.ete.categories} catégories (${dashboard.library.ete.visibleCategories} visible(s)) · ${dashboard.library.ete.tracks} titres`)}
                   {statCard('🎂 Anniversaire', `${dashboard.library.anniversaire.playlists} playlists`, `${dashboard.library.anniversaire.categories} catégories (${dashboard.library.anniversaire.visibleCategories} visible(s)) · ${dashboard.library.anniversaire.tracks} titres`)}
                   {statCard('🎄 Noël', `${dashboard.library.noel.playlists} playlists`, `${dashboard.library.noel.categories} catégories (${dashboard.library.noel.visibleCategories} visible(s)) · ${dashboard.library.noel.tracks} titres`)}
-                  {statCard('🗑️ Corbeille', dashboard.trash.users + dashboard.trash.playlists, `${dashboard.trash.users} joueur(s) · ${dashboard.trash.playlists} playlist(s)${dashboard.trash.expiringWithin7Days ? ` · ⚠️ ${dashboard.trash.expiringWithin7Days} expire(nt) sous 7 jours` : ''}`)}
-                </div>
-              </div>
+                  </div>
+                </AdminAccordion>
 
-              <div className="admin-section">
-                <div className="admin-section-title">🎵 Bibliothèque par jeu</div>
+
+                <AdminAccordion icon="🎵" title="Bibliothèque par jeu" detail="8 jeux · catégories, playlists et titres">
                 {dashboard.library.byGame.map((g) => (
                   <div key={g.gameType} className="a-item">
                     <div className="text-2xl">{GAMES[g.gameType].emoji}</div>
@@ -402,10 +491,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     </div>
                   </div>
                 ))}
-              </div>
+                </AdminAccordion>
 
-              <div className="admin-section">
-                <div className="admin-section-title">🤖 Intelligence artificielle</div>
+                <AdminAccordion icon="🤖" title="Intelligence artificielle et collections" detail="Claude, Gemini et collections saisonnières">
                 {(['claude', 'gemini'] as const).map((provider) => (
                   <div key={provider} className="a-item">
                     <div className="text-2xl">{provider === 'claude' ? '🟠' : '🔵'}</div>
@@ -433,9 +521,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 <div className="a-item"><div className="text-2xl">🎃</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Halloween</div><div className="a-item-meta">{dashboard.shopCollections.halloween.visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
                 <div className="a-item"><div className="text-2xl">☀️</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Été</div><div className="a-item-meta">{dashboard.shopCollections.ete.visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
                 <div className="a-item"><div className="text-2xl">🎂</div><div className="a-item-info"><div className="a-item-name">Collection saisonnière Anniversaire</div><div className="a-item-meta">{dashboard.shopCollections.anniversaire.visible ? '👁️ Visible : nouveaux achats possibles' : '🙈 Masquée : nouveaux achats refusés, objets possédés conservés'}</div></div></div>
-              </div>
-              <div className="admin-section">
-                <div className="admin-section-title">🩺 Santé et sauvegarde</div>
+                </AdminAccordion>
+
+                <AdminAccordion icon="🩺" title="Santé et sauvegarde" detail="État du serveur et dernière sauvegarde">
                 <div className="a-item">
                   <div className="text-2xl">💚</div>
                   <div className="a-item-info">
@@ -459,6 +547,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 <button type="button" className="btn btn-secondary btn-sm" onClick={loadTabContent}>
                   🔄 Actualiser
                 </button>
+                </AdminAccordion>
               </div>
             </div>
           ) : (
@@ -658,9 +747,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               <p className="text-xs text-white/70 mt-3">Catalogue et prix en lecture seule. Les articles saisonniers sont signalés.</p>
             </div>
 
+            <div className="admin-accordions">
             {shopFamilies.map((family) => (
-              <div key={family.title} className="admin-section">
-                <div className="admin-section-title">{family.title} ({family.items.length})</div>
+              <AdminAccordion key={family.title} title={`${family.title} (${family.items.length})`} detail="Catalogue et prix en lecture seule">
                 {family.items.map((item) => (
                   <div key={item.id} className="a-item">
                     <div className="a-item-info">
@@ -673,8 +762,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                     <div className="font-black whitespace-nowrap">{item.price} ⭐</div>
                   </div>
                 ))}
-              </div>
+              </AdminAccordion>
             ))}
+            </div>
           </div>
         ) : tab === 'history' ? (
           <AdminHistoryPanel />
@@ -824,7 +914,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               </div>
             </div>
 
-            <AiStudioPanel />
+            <div className="admin-accordions">
+              <AdminAccordion icon="🎛️" title="Studio IA" detail="Prompts et réglages par jeu">
+                <AiStudioPanel />
+              </AdminAccordion>
+            </div>
           </div>
         )}
       </div>
