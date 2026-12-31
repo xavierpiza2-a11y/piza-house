@@ -1,0 +1,11 @@
+{
+  "voice": "presentateur-village",
+  "files": 126,
+  "numbers": 90,
+  "events": 28,
+  "relances": 7,
+  "previewDuration": 18.12,
+  "totalBytes": 2231010,
+  "minDuration": 0.864771,
+  "maxDuration": 3.961167
+}

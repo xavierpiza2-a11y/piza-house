@@ -17,6 +17,7 @@ import {
   roomComment,
   setOriginalAutoPaused,
   setOriginalVoiceEnabled,
+  setOriginalVoiceStyle,
   setOriginalDrawIntervalSec,
   setLotoCardsPerPlayer,
   setEchelleThemePack,
@@ -91,6 +92,7 @@ import { BingoGameScreen } from './components/screens/BingoGameScreen';
 import { BoulierScreen } from './components/Boulier';
 import { isArcadeType } from './lib/arcade';
 import { survieMinPlayers } from './lib/survie';
+import { storedLotoVoiceId, type LotoVoiceId } from './lib/lotoVoices';
 import { buildInterludeContext, shouldShowInterlude } from './lib/interlude';
 import { isBingoType } from './types';
 import {
@@ -646,6 +648,7 @@ export const App: React.FC = () => {
       jokersEnabled,
       ...(gameType === 'echelle_piza' ? { echelleThemePack: (echelleThemePack || 'famille') as Room['echelleThemePack'] } : {}),
       ...(gameType === 'blind_survie' ? { survieDifficulty: survieDifficulty || 'habitue' } : {}),
+      ...(isNumberGameType(gameType) ? { lotoVoiceStyle: storedLotoVoiceId() } : {}),
     };
 
     await dbSet(`rooms/${code}`, newRoom);
@@ -957,6 +960,28 @@ export const App: React.FC = () => {
     await setOriginalVoiceEnabled(roomCode, room.bingo?.voiceEnabled === false);
   };
 
+  // Bibliothèque de voix : changement hôte au salon ou en pleine
+  // partie, sans interrompre le tirage ; effet au prochain numéro,
+  // TV synchronisée par la salle, dernier choix gardé sur l'appareil.
+  const handleSetOriginalVoiceStyle = async (voiceStyle: LotoVoiceId): Promise<boolean> => {
+    if (!room || !roomCode || !isNumberGameType(room.gameType)) return false;
+    const previous = room.lotoVoiceStyle ?? room.bingo?.voiceStyle;
+    setRoom((prev) => (prev ? {
+      ...prev,
+      lotoVoiceStyle: voiceStyle,
+      bingo: prev.bingo ? { ...prev.bingo, voiceStyle } : prev.bingo,
+    } : prev));
+    const ok = await setOriginalVoiceStyle(roomCode, voiceStyle);
+    if (!ok) {
+      setRoom((prev) => (prev ? {
+        ...prev,
+        lotoVoiceStyle: previous,
+        bingo: prev.bingo ? { ...prev.bingo, voiceStyle: previous } : prev.bingo,
+      } : prev));
+    }
+    return ok;
+  };
+
   // Bingo Original : cadence du défilement, réglable pendant la partie
   const handleSetOriginalSpeed = async (seconds: number) => {
     if (!room || !roomCode || !isNumberGameType(room.gameType)) return;
@@ -1198,6 +1223,7 @@ export const App: React.FC = () => {
               onToggleJokers={handleToggleJokers}
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}
+              onSetLotoVoice={handleSetOriginalVoiceStyle}
               onSetLotoCards={handleSetLotoCards}
               onSetEchelleThemePack={handleSetEchelleThemePack}
               activeEvent={activeEvent}
@@ -1228,6 +1254,7 @@ export const App: React.FC = () => {
               onHostEnd={handleHostEnd}
               onHostToggleAuto={handleToggleOriginalAuto}
               onHostToggleVoice={handleToggleOriginalVoice}
+              onHostSetVoiceStyle={handleSetOriginalVoiceStyle}
               onHostSetOriginalSpeed={handleSetOriginalSpeed}
               profile={profile}
               onJokersChange={handleJokersChange}

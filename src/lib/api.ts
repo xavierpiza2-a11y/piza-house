@@ -7,6 +7,8 @@ import { LEGAL_VERSION } from './legal';
 import { CLIENT_ASSET_HEADER, CURRENT_CLIENT_ASSET, isClientOutdated } from './clientVersion';
 import { applyRoomPatch, type RoomPatchEvent } from './realtimePatch';
 import type { BoulierAction, BoulierPublicState } from './boulier';
+import { normalizeLotoVoiceId, rememberLotoVoiceId, storedLotoVoiceId, type LotoVoiceId } from './lotoVoices';
+export type { LotoVoiceId };
 export type { BoulierPublicState } from './boulier';
 export type { AppEvent, EventStatus } from './events';
 
@@ -982,6 +984,28 @@ export async function setOriginalVoiceEnabled(code: string, enabled: boolean): P
   }
 }
 
+// Bibliothèque de voix du loto : hôte uniquement, salon ou pleine
+// partie. Le serveur diffuse le choix à la salle et à la TV ; effet au
+// prochain numéro, sans interrompre le tirage ni l'annonce en cours.
+export async function setOriginalVoiceStyle(code: string, voiceStyle: LotoVoiceId): Promise<boolean> {
+  const normalized = normalizeLotoVoiceId(voiceStyle);
+  try {
+    const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+    const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(hostToken ? { 'x-host-token': hostToken } : {}),
+      },
+      body: JSON.stringify({ originalVoiceStyle: normalized }),
+    });
+    if (res.ok) rememberLotoVoiceId(normalized);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 // Bingo Original : cadence du défilement (5 à 20 s), hôte uniquement
 export async function setOriginalDrawIntervalSec(code: string, seconds: number): Promise<boolean> {
   try {
@@ -1562,7 +1586,7 @@ export async function openBoulierSession(): Promise<BoulierSessionOpen | null> {
     const res = await fetch(`${API_BASE}/boulier/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ presenceId: getHostPresenceId() }),
+      body: JSON.stringify({ presenceId: getHostPresenceId(), voiceStyle: storedLotoVoiceId() }),
     });
     if (!res.ok) return null;
     const data = await res.json();

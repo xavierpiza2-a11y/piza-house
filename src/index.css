@@ -4964,10 +4964,9 @@ textarea.inp {
    1 seul sur la vue = taille normale (ratio carton, pas étiré). */
 .loto-fit .g-stage.bingo-stage{padding-left:4px;padding-right:4px}
 .loto-fit .bingo-stage-inner{gap:4px}
-.loto-card-tabs{gap:5px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:1px}
-.loto-card-tabs::-webkit-scrollbar{display:none}
-.loto-card-tab{padding:5px 10px;font-size:12px;flex-shrink:0}
-.loto-card-view-label{flex-shrink:0}
+.loto-card-tabs{gap:5px;padding:1px}
+.loto-card-tab{padding:5px 6px;font-size:12px}
+.loto-card-view-label{min-width:0}
 .loto-cards-view{gap:5px}
 .loto-card-wrap{gap:2px}
 .loto-card-title{font-size:11.5px;line-height:1.15}
@@ -7437,3 +7436,315 @@ select.inp option { background: #fbfaff; color: var(--lav-text); }
 }
 .boulier-grid-ball .boulier-ball-disc { font-size: clamp(10px, 3.5vw, 17px); }
 .boulier-tv-side .boulier-grid-ball .boulier-ball-disc { font-size: calc(var(--u) * 1.05); }
+
+/* Bibliothèque de voix du loto : cases de même longueur, lavande
+   légèrement transparent, halo doré, sélection crème dorée. */
+.loto-voice-picker { width: 100%; }
+.loto-voice-picker-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin: 0 0 10px; color: var(--lav-text);
+}
+.loto-voice-picker-head strong { font-size: 17px; line-height: 1.15; }
+.loto-voice-picker-head span { color: var(--lav-text2); font-size: 12px; font-weight: 850; text-align: right; }
+.loto-voice-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px; align-items: stretch;
+}
+.loto-voice-case {
+  min-width: 0; min-height: 118px; display: flex; flex-direction: column;
+  border-radius: 18px; overflow: hidden;
+  background: var(--lav-bg); color: var(--lav-text);
+  border: 1.5px solid var(--lav-border); box-shadow: var(--lav-halo);
+}
+.loto-voice-case.is-active {
+  background: linear-gradient(160deg, rgba(255,248,220,.96), rgba(254,243,199,.92));
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(250,204,21,.9), 0 0 22px rgba(245,197,24,.62), 0 8px 24px rgba(180,120,10,.30);
+}
+.loto-voice-choice {
+  flex: 1 1 auto; width: 100%; min-height: 78px; display: flex; align-items: center; gap: 8px;
+  padding: 10px; border: 0; background: transparent; color: inherit;
+  text-align: left; cursor: pointer; font: inherit;
+}
+.loto-voice-choice:disabled { opacity: .62; cursor: wait; }
+.loto-voice-emoji { flex: 0 0 auto; font-size: 25px; line-height: 1; }
+.loto-voice-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.loto-voice-text strong { font-size: 15px; line-height: 1.12; overflow-wrap: anywhere; }
+.loto-voice-text small { color: var(--lav-text2); font-size: 11.5px; font-weight: 800; line-height: 1.25; }
+.loto-voice-check {
+  flex: 0 0 auto; width: 24px; height: 24px; display: grid; place-items: center;
+  border-radius: 999px; background: #7c3aed; color: #fff; font-weight: 950;
+}
+.loto-voice-listen {
+  min-height: 40px; width: 100%; border: 0; border-top: 1px solid rgba(124,92,252,.38);
+  background: rgba(124,58,237,.14); color: var(--lav-text);
+  font: inherit; font-size: 13px; font-weight: 950; cursor: pointer;
+}
+.loto-voice-listen[aria-pressed="true"] { background: #7c3aed; color: #fff; }
+.loto-voice-picker.is-compact .loto-voice-case { min-height: 108px; }
+.loto-voice-setting-card { grid-column: 1 / -1; }
+.loto-voice-open-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+.loto-voice-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 90; display: flex; align-items: flex-end; justify-content: center;
+  padding: 14px; background: rgba(10,6,32,.62); backdrop-filter: blur(3px);
+}
+.loto-voice-sheet {
+  width: min(560px, 100%); max-height: min(88dvh, 760px); overflow: auto;
+  padding: 16px; border-radius: 24px;
+  background: var(--lav-bg); color: var(--lav-text);
+  border: 1.5px solid var(--lav-border); box-shadow: var(--lav-halo);
+}
+.loto-voice-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px;
+}
+.loto-voice-sheet-head strong { font-size: 20px; line-height: 1.15; }
+.loto-voice-sheet-note { margin: 12px 2px 0; color: var(--lav-text2); font-size: 13px; font-weight: 850; line-height: 1.4; }
+.boulier-voice-picker-card { margin-top: 14px; }
+@media (max-width: 380px) {
+  .loto-voice-grid { gap: 8px; }
+  .loto-voice-choice { padding: 8px; gap: 6px; }
+  .loto-voice-emoji { font-size: 21px; }
+  .loto-voice-text strong { font-size: 13.5px; }
+  .loto-voice-text small { font-size: 10.5px; }
+}
+.boulier-secondary-controls .loto-voice-open-btn { grid-column: 1 / -1; }
+
+/* Boutons de partie mobile : cases de même longueur dans chaque rangée,
+   texte entier sur plusieurs lignes si besoin, aucun dépassement ni
+   défilement horizontal. Audit Bingo Original, Loto, bingos musicaux
+   et Boulier seul après la capture du 31 décembre 2026. */
+.game-session-bar { min-width: 0; }
+.game-session-action {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.original-actions-row {
+  display: grid;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.original-actions-row.actions-1 { grid-template-columns: minmax(0, 1fr); }
+.original-actions-row.actions-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.original-actions-row.actions-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.original-actions-row .btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 7px 5px;
+  font-size: clamp(11.5px, 3.4vw, 13px);
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.original-actions-row .original-voice-toggle { flex: initial; }
+.original-actions-row .btn .icon3d { width: 20px; height: 20px; }
+.original-played-count { grid-column: 1 / -1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.bingo-controls {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.original-auto-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.original-auto-controls .btn,
+.bingo-host-next-controls .btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 4px;
+  font-size: clamp(12px, 3.6vw, 14px);
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.original-auto-controls .btn .icon3d,
+.bingo-host-next-controls .btn .icon3d { width: 20px; height: 20px; }
+.bingo-host-next-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.bingo-host-next-controls:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.musical-actions-row { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.musical-actions-row .musical-pass-btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.musical-played-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.loto-card-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+.loto-card-tab { min-width: 0; width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.loto-card-view-label { grid-column: 1 / -1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.loto-cards-choice {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.loto-cards-btn {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.boulier-head { min-width: 0; }
+.boulier-head h2 {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.boulier-voice-source {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.boulier-primary-controls,
+.boulier-secondary-controls,
+.boulier-stage-buttons,
+.boulier-mode-switch,
+.boulier-confirm-actions {
+  width: 100%;
+  min-width: 0;
+}
+.boulier-primary-controls .btn,
+.boulier-secondary-controls .btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 6px;
+  font-size: clamp(13px, 3.8vw, 15px);
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.boulier-stage-buttons .btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.boulier-mode-switch button {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding-inline: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.boulier-confirm-actions .btn {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.boulier-restart {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.loto-voice-picker-head { min-width: 0; }
+.loto-voice-picker-head strong,
+.loto-voice-picker-head span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.loto-voice-sheet-head { min-width: 0; }
+.loto-voice-sheet-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.loto-voice-sheet-head .btn {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+@media (max-width: 380px) {
+  .original-actions-row,
+  .original-auto-controls,
+  .bingo-host-next-controls { gap: 5px; }
+  .original-actions-row .btn {
+    min-height: 44px;
+    padding-inline: 4px;
+    font-size: 11.5px;
+  }
+  .original-actions-row .btn .icon3d,
+  .original-auto-controls .btn .icon3d,
+  .bingo-host-next-controls .btn .icon3d { width: 18px; height: 18px; }
+  .boulier-primary-controls,
+  .boulier-secondary-controls { gap: 7px; }
+}

@@ -10,6 +10,8 @@ import { JokerBar, useMyJoker } from '../JokerBar';
 import { OriginalSpeedSlider } from '../OriginalSpeedSlider';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { Icon3D } from '../Icon3D';
+import { LotoVoicePicker } from '../LotoVoicePicker';
+import { lotoVoiceDefinition, type LotoVoiceId } from '../../lib/lotoVoices';
 
 interface BingoGameScreenProps {
   room: Room;
@@ -21,6 +23,7 @@ interface BingoGameScreenProps {
   onHostEnd: () => Promise<void>;
   onHostToggleAuto?: () => Promise<void>;
   onHostToggleVoice?: () => Promise<void>;
+  onHostSetVoiceStyle?: (voice: LotoVoiceId) => Promise<boolean>;
   onHostSetOriginalSpeed?: (seconds: number) => Promise<void>;
   profile?: UserProfile | null;
   onJokersChange?: (jokers: any) => void;
@@ -152,6 +155,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   onHostEnd,
   onHostToggleAuto,
   onHostToggleVoice,
+  onHostSetVoiceStyle,
   onHostSetOriginalSpeed,
   profile = null,
   onJokersChange,
@@ -167,6 +171,8 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   const [sending, setSending] = useState(false);
   const [shakeCell, setShakeCell] = useState<string | null>(null);
   const [showDrawn, setShowDrawn] = useState(false);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [busyLotoVoice, setBusyLotoVoice] = useState<LotoVoiceId | null>(null);
   const [lotoCardPage, setLotoCardPage] = useState(0);
   const lotoTouchX = useRef<number | null>(null);
   const [freshCurrentKey, setFreshCurrentKey] = useState<string | null>(null);
@@ -194,6 +200,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
   }, [room.phase, room.musicStartedAt, room.audioStartedRound, room.currentQ, room.pausedAt, room.bingo?.autoPaused, maxTime]);
 
   const bingo = room.bingo;
+  const originalActionCount = 1 + (isHost ? 1 : 0) + (isHost && onHostSetVoiceStyle ? 1 : 0);
   const size = bingo?.size || 4;
   const myCards = playerBingoCards(bingo, player.id);
   const myGrid = myCards[0] || [];
@@ -543,7 +550,7 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
           )}
 
           {isOriginal ? (
-            <div className="original-actions-row">
+            <div className={`original-actions-row actions-${originalActionCount}`}>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -561,6 +568,17 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                   aria-label={bingo?.voiceEnabled === false ? 'Activer la voix des numéros' : 'Couper la voix des numéros'}
                 >
                   <Icon3D name={bingo?.voiceEnabled === false ? 'voiceOff' : 'voiceOn'} size={24} /> {bingo?.voiceEnabled === false ? 'Voix coupée' : 'Voix activée'}
+                </button>
+              )}
+              {isHost && onHostSetVoiceStyle && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm loto-voice-open-btn"
+                  aria-haspopup="dialog"
+                  aria-expanded={voicePickerOpen}
+                  onClick={() => setVoicePickerOpen(true)}
+                >
+                  🎙️ Voix : {lotoVoiceDefinition(room.lotoVoiceStyle ?? bingo?.voiceStyle).label}
                 </button>
               )}
               <div className="text-center text-xs font-bold text-white/70 original-played-count">
@@ -722,8 +740,8 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
               ⏹ Révéler le titre
             </button>
           ) : (
-            <div className="flex gap-2">
-              <button type="button" className="btn btn-primary flex-1 mb-0" onClick={onHostNextRound}>
+            <div className="bingo-host-next-controls">
+              <button type="button" className="btn btn-primary mb-0" onClick={onHostNextRound}>
                 {stageStop
                   ? stageStop.nextStage
                     ? <><Icon3D name="play" size={24} /> Continuer vers la {originalStageLabel(stageStop.nextStage).toLowerCase()}</>
@@ -731,12 +749,35 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
                   : isLast ? <><Icon3D name="trophy" size={24} /> Scores finals</> : isOriginal ? <><Icon3D name="draw" size={24} /> Tirer le numéro suivant</> : <><Icon3D name="play" size={24} /> Titre suivant</>}
               </button>
               {!isLast && !(stageStop && !stageStop.nextStage) && (
-                <button type="button" className="btn btn-dark flex-1 mb-0" onClick={onHostEnd}>
+                <button type="button" className="btn btn-dark mb-0" onClick={onHostEnd}>
                   <Icon3D name="end" size={24} /> Terminer
                 </button>
               )}
             </div>
           )}
+        </div>
+      )}
+      {isOriginal && isHost && voicePickerOpen && onHostSetVoiceStyle && (
+        <div className="loto-voice-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Choisir la voix du loto">
+          <div className="loto-voice-sheet">
+            <div className="loto-voice-sheet-head">
+              <strong>🎙️ Changer de voix</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setVoicePickerOpen(false)}>
+                Fermer
+              </button>
+            </div>
+            <LotoVoicePicker
+              value={room.lotoVoiceStyle ?? bingo?.voiceStyle}
+              busyVoice={busyLotoVoice}
+              onChoose={async (voice) => {
+                setBusyLotoVoice(voice);
+                try { await onHostSetVoiceStyle(voice); } finally { setBusyLotoVoice(null); }
+              }}
+            />
+            <p className="loto-voice-sheet-note">
+              Le tirage continue sans interruption : la nouvelle voix parlera au prochain numéro, chez l'hôte et sur la TV.
+            </p>
+          </div>
         </div>
       )}
     </div>

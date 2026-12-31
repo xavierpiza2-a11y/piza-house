@@ -341,7 +341,7 @@ describe('voix des numéros du Bingo Original', () => {
     const voice = await Bun.file(join(import.meta.dir, '..', 'src', 'components', 'OriginalNumberVoice.tsx')).text();
     expect(voice).toContain("enqueueEvent('suspense')");
     expect(voice).toContain('enqueueEvent(stageCategory, true)');
-    expect(voice).toContain('originalEventVoiceUrl(category, i)');
+    expect(voice).toContain('originalEventVoiceUrl(category, i, voiceStyle)');
     expect(voice).toContain("window.addEventListener('pointerdown', unlockFromGesture");
     expect(voice).toContain('voice-unlock-pill');
     expect(voice).not.toContain("bottom: 'calc(16px");

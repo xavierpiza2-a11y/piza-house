@@ -5,6 +5,8 @@ import type {
   JokerInventory,
   JokerState,
 } from './lib/shop';
+import type { LotoVoiceId } from './lib/lotoVoices';
+export type { LotoVoiceId };
 
 export type { ProgressionState };
 export type { CosmeticKind, EquippedCosmetics, JokerId, JokerInventory, JokerState } from './lib/shop';
@@ -177,6 +179,9 @@ export interface BingoState {
   // Bingo Original : voix des numéros chez l'hôte et sur la TV
   // (défaut actif, coupable par l'hôte, mémorisé pour la partie).
   voiceEnabled?: boolean;
+  // Voix du loto choisie par l'hôte, modifiable en pleine partie :
+  // effet au prochain numéro, TV synchronisée par la salle.
+  voiceStyle?: LotoVoiceId;
   revealAt?: number | null;
 }
 
@@ -309,6 +314,9 @@ export interface Room {
   // Loto traditionnel : nombre de cartons par joueur (1 à 4), réglage
   // hôte du salon uniquement, conservé en revanche.
   lotoCardsPerPlayer?: number;
+  // Bibliothèque de voix du loto : choix hôte porté par la salle
+  // (salon et pleine partie), classique par défaut, revanche conservée.
+  lotoVoiceStyle?: LotoVoiceId;
   // Interne serveur : récompenses déjà attribuées (uid -> vrai),
   // anti double étoiles. Jamais renvoyé aux clients.
   rewardsApplied?: Record<string, boolean>;

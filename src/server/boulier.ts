@@ -11,6 +11,7 @@ import {
   type BoulierVoiceEvent,
   type BoulierVoiceTarget,
 } from '../lib/boulier';
+import { lotoVoiceRelanceIndex, normalizeLotoVoiceId, type LotoVoiceId } from '../lib/lotoVoices';
 
 // Session légère du mode « Boulier seul », séparée des salles de jeu :
 // aucun joueur, aucun XP, badge, classement ni historique. L'ordre
@@ -30,6 +31,7 @@ export interface BoulierSessionRecord {
   mode: BoulierMode;
   speedSec: number;
   voiceEnabled: boolean;
+  voiceStyle: LotoVoiceId;
   /** Ordre complet, serveur uniquement. Ne jamais publier. */
   sequence: number[];
   drawnCount: number;
@@ -49,6 +51,7 @@ export interface BoulierState {
 
 export interface BoulierOptions {
   now?: number;
+  voiceStyle?: unknown;
   randomBytes?: (size: number) => Uint8Array;
   /** Écoute TV fraîchement signalée pour cette présence. */
   tvListenEnabled?: boolean;
@@ -105,7 +108,11 @@ function asVoiceEvent(value: unknown): BoulierVoiceEvent | null {
     : undefined;
   if (value.kind === 'number' && (number == null || number < 1 || number > BOULIER_MAX)) return null;
   if (value.kind === 'stage' && !stage) return null;
-  return { id: value.id, kind: value.kind, number, stage, target: value.target, at: value.at };
+  return {
+    id: value.id, kind: value.kind, number, stage, target: value.target, at: value.at,
+    voiceStyle: normalizeLotoVoiceId(value.voiceStyle),
+    relanceIndex: isFiniteNumber(value.relanceIndex) ? Math.round(value.relanceIndex) : null,
+  };
 }
 
 function asSession(value: unknown): BoulierSessionRecord | null {
@@ -136,6 +143,7 @@ function asSession(value: unknown): BoulierSessionRecord | null {
     mode: value.mode === 'manual' ? 'manual' : 'auto',
     speedSec: normalizeBoulierSpeedSec(value.speedSec),
     voiceEnabled: value.voiceEnabled !== false,
+    voiceStyle: normalizeLotoVoiceId(value.voiceStyle),
     sequence,
     drawnCount,
     nextDrawAt: isFiniteNumber(value.nextDrawAt) ? value.nextDrawAt : null,
@@ -190,6 +198,7 @@ export function publicBoulierState(
     mode: session.mode,
     speedSec: session.speedSec,
     voiceEnabled: session.voiceEnabled,
+    voiceStyle: normalizeLotoVoiceId(session.voiceStyle),
     voiceTarget: boulierVoiceTarget(session, tvListenEnabled),
     tvListenEnabled,
     drawnNumbers,
@@ -220,7 +229,7 @@ function voiceEvent(
   kind: 'number' | 'stage',
   now: number,
   tvListenEnabled: boolean,
-  extra: { number?: number; stage?: BoulierStage },
+  extra: { number?: number; stage?: BoulierStage; relanceIndex?: number | null },
 ): BoulierVoiceEvent {
   return {
     id: `${session.id}:${session.generation}:${session.version + 1}:${kind}:${extra.number ?? extra.stage ?? ''}`,
@@ -228,6 +237,7 @@ function voiceEvent(
     ...extra,
     target: boulierVoiceTarget(session, tvListenEnabled),
     at: now,
+    voiceStyle: normalizeLotoVoiceId(session.voiceStyle),
   };
 }
 
@@ -250,7 +260,12 @@ function drawNext(
     stageAt: null,
     pausedRemainingMs: null,
     nextDrawAt: !finished && session.mode === 'auto' ? now + session.speedSec * 1000 : null,
-    voiceEvent: voiceEvent(session, 'number', now, tvListenEnabled, { number }),
+    voiceEvent: voiceEvent(session, 'number', now, tvListenEnabled, {
+      number,
+      relanceIndex: normalizeLotoVoiceId(session.voiceStyle) === 'classique'
+        ? null
+        : lotoVoiceRelanceIndex(`${session.id}:${session.generation}`, drawnCount),
+    }),
   };
   return touch(next, now);
 }
@@ -307,6 +322,7 @@ export function openBoulierSession(
     mode: 'auto',
     speedSec: BOULIER_DEFAULT_SPEED_SEC,
     voiceEnabled: true,
+    voiceStyle: normalizeLotoVoiceId(options.voiceStyle),
     sequence: shuffledSequence(randomBytes),
     drawnCount: 0,
     nextDrawAt: null,
@@ -417,6 +433,12 @@ export function applyBoulierAction(
     }
     case 'set-voice':
       session = touch({ ...session, voiceEnabled: !!action.enabled }, now);
+      break;
+    case 'set-voice-style':
+      // Accessible en pleine partie : ne touche ni au tirage, ni à
+      // l'échéance, ni à l'événement vocal déjà émis. La nouvelle voix
+      // parle au prochain numéro (ou à la prochaine étape/répétition).
+      session = touch({ ...session, voiceStyle: normalizeLotoVoiceId(action.voiceStyle) }, now);
       break;
     case 'repeat': {
       const currentNumber = session.drawnCount ? session.sequence[session.drawnCount - 1] : null;

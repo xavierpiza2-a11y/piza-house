@@ -6,6 +6,13 @@
 // Loto traditionnel en 1 à 90 : la banque complète 1-90 est utilisée.
 import { Room, isNumberGameType } from '../types';
 import { completedGameLines, isCartonPlein, numberGameMax, playerBingoCards } from './bingo';
+import {
+  LOTO_VOICE_PHRASES,
+  lotoVoiceEventUrl,
+  lotoVoiceNumberUrl,
+  normalizeLotoVoiceId,
+  type LotoVoiceId,
+} from './lotoVoices';
 
 export const ORIGINAL_VOICE_FIRST_GRACE_MS = 1_500;
 // Premier numéro de la partie : le passage salon -> partie (requête de
@@ -84,8 +91,22 @@ export const ORIGINAL_EVENT_PHRASES: Record<OriginalVoiceEventCategory, string[]
   ],
 };
 
-export function originalEventVoiceUrl(category: OriginalVoiceEventCategory, index: number): string {
-  return `/audio/original-events/${category}-${index + 1}.mp3`;
+export function originalEventPhrases(
+  category: OriginalVoiceEventCategory,
+  voice: unknown = 'classique',
+): string[] {
+  const id = normalizeLotoVoiceId(voice);
+  return id === 'classique'
+    ? ORIGINAL_EVENT_PHRASES[category]
+    : LOTO_VOICE_PHRASES[id]?.[category] || ORIGINAL_EVENT_PHRASES[category];
+}
+
+export function originalEventVoiceUrl(
+  category: OriginalVoiceEventCategory,
+  index: number,
+  voice: unknown = 'classique',
+): string {
+  return lotoVoiceEventUrl(category, index, voice);
 }
 
 // Tirage aléatoire d'une phrase, jamais deux fois la même d'affilée
@@ -93,9 +114,10 @@ export function originalEventVoiceUrl(category: OriginalVoiceEventCategory, inde
 export function pickOriginalEventPhraseIndex(
   category: OriginalVoiceEventCategory,
   lastIndex = -1,
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  voice: unknown = 'classique'
 ): number {
-  const count = ORIGINAL_EVENT_PHRASES[category].length;
+  const count = originalEventPhrases(category, voice).length;
   const candidates = Array.from({ length: count }, (_, i) => i).filter((i) => i !== lastIndex);
   return candidates[Math.min(candidates.length - 1, Math.floor(rand() * candidates.length))];
 }
@@ -141,9 +163,11 @@ export function originalStageVoiceCategory(room: Room): OriginalVoiceEventCatego
   return highest >= 3 ? 'carton' : highest === 2 ? 'double' : 'quine';
 }
 
-export function originalNumberVoiceUrl(n: number): string {
-  return `/audio/original-numbers/${n}.mp3`;
+export function originalNumberVoiceUrl(n: number, voice: unknown = 'classique'): string {
+  return lotoVoiceNumberUrl(n, voice);
 }
+
+export type { LotoVoiceId };
 
 export interface OriginalVoiceEvent {
   key: string;
@@ -200,6 +224,8 @@ export interface OriginalVoiceAudioLike {
   src?: string;
   volume?: number;
   onended?: ((...args: never[]) => void) | null;
+  onerror?: ((...args: never[]) => void) | null;
+  error?: unknown;
   load?: () => void;
   play(): Promise<void>;
   pause(): void;
@@ -262,11 +288,11 @@ export class OriginalVoicePlayer {
     }
   }
 
-  async play(number: number): Promise<OriginalVoicePlayResult> {
-    return this.playUrl(originalNumberVoiceUrl(number));
+  async play(number: number, voice: unknown = 'classique'): Promise<OriginalVoicePlayResult> {
+    return this.playUrl(originalNumberVoiceUrl(number, voice), originalNumberVoiceUrl(number));
   }
 
-  async playUrl(url: string): Promise<OriginalVoicePlayResult> {
+  async playUrl(url: string, fallbackUrl?: string): Promise<OriginalVoicePlayResult> {
     this.stop();
     const generation = this.generation;
     const audio = this.ensureAudio(url);
@@ -277,6 +303,12 @@ export class OriginalVoicePlayer {
       audio.src = url;
       audio.load?.();
     }
+    audio.onerror = () => {
+      if (generation === this.generation) {
+        this.endedResolve?.();
+        this.endedResolve = null;
+      }
+    };
     audio.onended = () => {
       if (generation === this.generation) {
         this.endedResolve?.();
@@ -286,11 +318,15 @@ export class OriginalVoicePlayer {
     try {
       await audio.play();
       if (generation !== this.generation) return 'superseded';
+      if ((audio as OriginalVoiceAudioLike).error) throw new Error('audio-error');
       this.unlocked = true;
       return 'played';
     } catch (error) {
       if (generation !== this.generation) return 'superseded';
       const name = (error as { name?: string } | null)?.name;
+      if (fallbackUrl && fallbackUrl !== url && name !== 'NotAllowedError') {
+        return this.playUrl(fallbackUrl);
+      }
       if (name === 'NotAllowedError') {
         this.unlocked = false;
         return 'blocked';
@@ -301,8 +337,8 @@ export class OriginalVoicePlayer {
 
   // Joue une annonce et attend sa fin (ou son interruption) : permet
   // d'enchaîner numéro puis suspense sans jamais superposer deux voix.
-  async playUrlAndWait(url: string): Promise<OriginalVoicePlayResult> {
-    const result = await this.playUrl(url);
+  async playUrlAndWait(url: string, fallbackUrl?: string): Promise<OriginalVoicePlayResult> {
+    const result = await this.playUrl(url, fallbackUrl);
     if (result !== 'played') return result;
     await this.endedPromise;
     return result;

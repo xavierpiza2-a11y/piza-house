@@ -2,6 +2,8 @@
 // Aucun joueur, aucun compte, aucun XP, badge, classement ni historique :
 // le serveur ne publie que les numéros déjà sortis, jamais l'ordre futur.
 import { ORIGINAL_NUMBER_EXPRESSIONS } from './originalVoice';
+import type { LotoVoiceId } from './lotoVoices';
+export type { LotoVoiceId };
 
 export const BOULIER_MAX = 90;
 export const BOULIER_DEFAULT_SPEED_SEC = 12;
@@ -20,6 +22,10 @@ export interface BoulierVoiceEvent {
   stage?: BoulierStage;
   target: BoulierVoiceTarget;
   at: number;
+  // Voix figée au moment de l'événement : changer de voix pendant
+  // l'annonce ne l'interrompt pas, effet au prochain numéro.
+  voiceStyle?: LotoVoiceId;
+  relanceIndex?: number | null;
 }
 
 export interface BoulierPublicState {
@@ -30,6 +36,7 @@ export interface BoulierPublicState {
   mode: BoulierMode;
   speedSec: number;
   voiceEnabled: boolean;
+  voiceStyle: LotoVoiceId;
   voiceTarget: BoulierVoiceTarget;
   tvListenEnabled: boolean;
   drawnNumbers: number[];
@@ -75,6 +82,7 @@ export type BoulierAction =
   | { type: 'set-mode'; mode: BoulierMode }
   | { type: 'set-speed'; speedSec: number }
   | { type: 'set-voice'; enabled: boolean }
+  | { type: 'set-voice-style'; voiceStyle: LotoVoiceId }
   | { type: 'repeat' }
   | { type: 'stage'; stage: BoulierStage }
   | { type: 'restart' };

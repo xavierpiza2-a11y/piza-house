@@ -100,6 +100,7 @@ import {
 } from '../lib/progression';
 import { ARCADE_ROUNDS, isArcadeType } from '../lib/arcade';
 import { BINGO_PRESETS, dedupePool } from '../lib/bingo';
+import { normalizeLotoVoiceId } from '../lib/lotoVoices';
 import { completionCandidates, duplicatePackCopy, packMatchesRoomGame, packsForFolder } from '../lib/playlists';
 import {
   categoryCounts,
@@ -1858,8 +1859,15 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     room.jokersEnabled = typeof room.jokersEnabled === 'boolean' ? room.jokersEnabled : true;
     // Nouvelle salle Original : cadence au défaut, l'hôte la règle ensuite
     // dans le salon ou pendant la partie (jamais acceptée à la création).
-    if (isNumberGameType(room.gameType)) room.originalDrawIntervalSec = 10;
-    else delete room.originalDrawIntervalSec;
+    if (isNumberGameType(room.gameType)) {
+      room.originalDrawIntervalSec = 10;
+      // Dernier choix de l'appareil hôte, validé serveur ; classique
+      // par défaut. Le sélecteur du salon peut ensuite le changer.
+      room.lotoVoiceStyle = normalizeLotoVoiceId(room.lotoVoiceStyle);
+    } else {
+      delete room.originalDrawIntervalSec;
+      delete room.lotoVoiceStyle;
+    }
     // Loto multi-cartons : défaut 1 à la création, l'hôte choisit ensuite
     // dans le salon (jamais accepté tel quel du client).
     if (room.gameType === 'loto_traditionnel') room.lotoCardsPerPlayer = 1;
@@ -2568,6 +2576,14 @@ apiRouter.put('/rooms/:code', async (req: AuthedRequest, res: Response) => {
       // Bingo Original : voix des numéros (hôte/TV), défaut actif
       if (typeof body.originalVoiceEnabled === 'boolean' && isNumberGameType(room.gameType) && room.bingo) {
         room.bingo.voiceEnabled = body.originalVoiceEnabled;
+      }
+      // Bibliothèque de voix : hôte uniquement (jeton déjà vérifié),
+      // salon ou pleine partie. Aucun tirage n'est interrompu : l'état
+      // diffusé fait parler la nouvelle voix au prochain numéro, et la
+      // TV suit la même salle.
+      if ('originalVoiceStyle' in body && isNumberGameType(room.gameType)) {
+        room.lotoVoiceStyle = normalizeLotoVoiceId(body.originalVoiceStyle);
+        if (room.bingo) room.bingo.voiceStyle = room.lotoVoiceStyle;
       }
       // Bingo Original : cadence réglable par l'hôte à tout moment
       // (salon, partie, pause, arrêt d'étape), effet immédiat.
@@ -4960,7 +4976,7 @@ apiRouter.post('/boulier/session', async (req: Request, res: Response) => {
     if (!presenceKey) return res.status(400).json({ error: 'Présence hôte invalide.' });
     const tvListenEnabled = await tvListenForPresence(presenceKey);
     const opened = await mutateBoulier((state) => {
-      const outcome = openBoulierSession(state, presenceKey, { tvListenEnabled });
+      const outcome = openBoulierSession(state, presenceKey, { tvListenEnabled, voiceStyle: req.body?.voiceStyle });
       return {
         state: outcome.state,
         result: {

@@ -13,6 +13,8 @@ import { echelleThemePackLabel } from '../../lib/echelle';
 import { survieDifficultyLabel, survieMinPlayers } from '../../lib/survie';
 import { EchellePackTiles } from '../EchellePackTiles';
 import type { AppEvent } from '../../lib/events';
+import { LotoVoicePicker } from '../LotoVoicePicker';
+import type { LotoVoiceId } from '../../lib/lotoVoices';
 
 interface HostLobbyScreenProps {
   room: Room;
@@ -23,6 +25,7 @@ interface HostLobbyScreenProps {
   onToggleJokers?: (enabled: boolean) => Promise<boolean>;
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
+  onSetLotoVoice?: (voice: LotoVoiceId) => Promise<boolean>;
   onSetLotoCards?: (count: number) => Promise<void>;
   onSetEchelleThemePack?: (pack: string) => Promise<void>;
   activeEvent?: AppEvent | null;
@@ -37,6 +40,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onToggleJokers,
   onToggleHostPlays,
   onSetOriginalSpeed,
+  onSetLotoVoice,
   onSetLotoCards,
   onSetEchelleThemePack,
   activeEvent,
@@ -45,6 +49,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   const [togglingHostPlays, setTogglingHostPlays] = useState(false);
   const [settingLotoCards, setSettingLotoCards] = useState(false);
   const [settingEchellePack, setSettingEchellePack] = useState<string | null>(null);
+  const [busyLotoVoice, setBusyLotoVoice] = useState<LotoVoiceId | null>(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [echellePackOpen, setEchellePackOpen] = useState(false);
   const jokersEnabled = (room as any).jokersEnabled !== false;
@@ -193,6 +198,19 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
 
           {isNumberGameType(room.gameType) && onSetOriginalSpeed && (
             <OriginalSpeedSlider seconds={originalDrawIntervalSec(room)} onChange={onSetOriginalSpeed} />
+          )}
+
+          {isNumberGameType(room.gameType) && onSetLotoVoice && (
+            <div className="jokers-setting host-setting-card loto-voice-setting-card">
+              <LotoVoicePicker
+                value={room.lotoVoiceStyle ?? room.bingo?.voiceStyle}
+                busyVoice={busyLotoVoice}
+                onChoose={async (voice) => {
+                  setBusyLotoVoice(voice);
+                  try { await onSetLotoVoice(voice); } finally { setBusyLotoVoice(null); }
+                }}
+              />
+            </div>
           )}
 
           {room.gameType === 'loto_traditionnel' && (

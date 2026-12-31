@@ -27,6 +27,7 @@ import {
   ORIGINAL_DRAW_INTERVAL_MIN_SEC,
   originalDrawIntervalSec,
 } from '../lib/bingo';
+import { normalizeLotoVoiceId } from '../lib/lotoVoices';
 
 // Durées par mode (miroir de src/lib/constants.ts, côté serveur = source de vérité)
 export const GAME_TIMERS: Record<GameType, number> = {
@@ -867,6 +868,9 @@ export function initBingoState(room: Room): void {
   // revanche ; une salle neuve sans réglage repart au défaut de 10 s.
   if (preset.kind === 'numbers') {
     room.originalDrawIntervalSec = normalizeOriginalDrawIntervalSec(room.originalDrawIntervalSec);
+    room.lotoVoiceStyle = normalizeLotoVoiceId(room.lotoVoiceStyle ?? room.bingo?.voiceStyle);
+  } else {
+    delete room.lotoVoiceStyle;
   }
   if (room.gameType === 'loto_traditionnel') {
     room.lotoCardsPerPlayer = normalizeLotoCardsPerPlayer(room.lotoCardsPerPlayer ?? room.bingo?.cardsPerPlayer);
@@ -895,6 +899,7 @@ export function initBingoState(room: Room): void {
     autoPaused: preset.kind === 'numbers' ? false : undefined,
     autoPausedAt: preset.kind === 'numbers' ? null : undefined,
     voiceEnabled: preset.kind === 'numbers' ? room.bingo?.voiceEnabled !== false : undefined,
+    voiceStyle: preset.kind === 'numbers' ? normalizeLotoVoiceId(room.lotoVoiceStyle ?? room.bingo?.voiceStyle) : undefined,
     revealAt: preset.kind === 'numbers' ? null : undefined,
   };
   room.bingoInternal = {

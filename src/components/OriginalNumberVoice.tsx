@@ -13,6 +13,11 @@ import {
   pickOriginalEventPhraseIndex,
   planOriginalVoiceEvents,
 } from '../lib/originalVoice';
+import {
+  lotoVoiceEventUrl,
+  lotoVoiceRelanceIndex,
+  normalizeLotoVoiceId,
+} from '../lib/lotoVoices';
 import { TvListenPill } from './TvListenPill';
 
 // Voix du Bingo Original : numéros et annonces d'événements (suspense,
@@ -33,14 +38,15 @@ export const OriginalNumberVoice: React.FC<{
   const playedRef = useRef<Set<string>>(new Set());
   const suspenseSeenRef = useRef<Set<string>>(new Set());
   const stageSeenRef = useRef<Set<string>>(new Set());
-  const lastPhraseRef = useRef<Partial<Record<OriginalVoiceEventCategory, number>>>({});
+  const lastPhraseRef = useRef<Record<string, number>>({});
   const playerRef = useRef<OriginalVoicePlayer | null>(null);
   if (!playerRef.current) playerRef.current = new OriginalVoicePlayer();
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const queueGenerationRef = useRef(0);
   const sessionRef = useRef<string | null>(null);
   const initializedRef = useRef(false);
-  const pendingBlockedRef = useRef<{ url: string; key?: string } | null>(null);
+  const pendingBlockedRef = useRef<{ url: string; fallbackUrl?: string; key?: string } | null>(null);
+  const voiceStyle = normalizeLotoVoiceId(room.lotoVoiceStyle ?? room.bingo?.voiceStyle);
   const [blocked, setBlocked] = useState(false);
   // Écran TV séparé : pastille son discrète pour débloquer le son
   // du téléviseur au tap, sans gros bouton encombrant.
@@ -51,8 +57,9 @@ export const OriginalNumberVoice: React.FC<{
     onListenEnabledChange?.(enabled);
   };
 
-  // Préchargement des banques dès le lobby : numéros 1 à 75 et les
-  // 28 annonces d'événements.
+  // Préchargement de la seule voix choisie dès le lobby : numéros,
+  // 28 annonces d'événements et relances. Changer de voix en partie
+  // précharge la nouvelle banque sans interrompre l'annonce en cours.
   useEffect(() => {
     const audios: HTMLAudioElement[] = [];
     const preload = (url: string) => {
@@ -61,12 +68,15 @@ export const OriginalNumberVoice: React.FC<{
       a.load();
       audios.push(a);
     };
-    for (let n = 1; n <= numberGameMax(room.gameType); n++) preload(originalNumberVoiceUrl(n));
+    for (let n = 1; n <= numberGameMax(room.gameType); n++) preload(originalNumberVoiceUrl(n, voiceStyle));
     (Object.keys(ORIGINAL_EVENT_PHRASES) as OriginalVoiceEventCategory[]).forEach((category) => {
-      ORIGINAL_EVENT_PHRASES[category].forEach((_, i) => preload(originalEventVoiceUrl(category, i)));
+      ORIGINAL_EVENT_PHRASES[category].forEach((_, i) => preload(originalEventVoiceUrl(category, i, voiceStyle)));
     });
+    if (voiceStyle !== 'classique') {
+      for (let i = 0; i < 7; i += 1) preload(lotoVoiceEventUrl('relance', i, voiceStyle));
+    }
     return () => audios.forEach((a) => { a.pause(); a.removeAttribute('src'); });
-  }, []);
+  }, [room.gameType, voiceStyle]);
 
   // Démontage : aucune annonce ne survit à l'écran
   useEffect(() => () => {
@@ -99,7 +109,7 @@ export const OriginalNumberVoice: React.FC<{
         if (pending.key) playedRef.current.add(pending.key);
         queueGenerationRef.current += 1;
         const generation = queueGenerationRef.current;
-        queueRef.current = player.playUrlAndWait(pending.url).then((result) => {
+        queueRef.current = player.playUrlAndWait(pending.url, pending.fallbackUrl).then((result) => {
           if (generation !== queueGenerationRef.current) return;
           if (result === 'blocked') {
             pendingBlockedRef.current = pending;
@@ -145,7 +155,7 @@ export const OriginalNumberVoice: React.FC<{
       if (stageKey) stageSeenRef.current.add(stageKey);
     };
 
-    const enqueue = (url: string, options: { priority?: boolean; key?: string; delayMs?: number } = {}) => {
+    const enqueue = (url: string, options: { priority?: boolean; key?: string; delayMs?: number; fallbackUrl?: string } = {}) => {
       if (options.priority) {
         // Prioritaire (nouveau numéro, annonce d'étape) : la file est
         // annulée et la lecture en cours interrompue tout de suite.
@@ -157,7 +167,7 @@ export const OriginalNumberVoice: React.FC<{
       queueRef.current = queueRef.current.then(async () => {
         if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
         if (generation !== queueGenerationRef.current) return;
-        const result = await player.playUrlAndWait(url);
+        const result = await player.playUrlAndWait(url, options.fallbackUrl);
         if (generation !== queueGenerationRef.current) return;
         if (result === 'played') {
           pendingBlockedRef.current = null;
@@ -167,7 +177,7 @@ export const OriginalNumberVoice: React.FC<{
           // Lecture automatique bloquée par le navigateur (surtout TV) :
           // un tap activera le son et jouera cette annonce, sans boucle.
           if (options.key) playedRef.current.delete(options.key);
-          pendingBlockedRef.current = { url, key: options.key };
+          pendingBlockedRef.current = { url, fallbackUrl: options.fallbackUrl, key: options.key };
           setBlocked(true);
         }
         // 'superseded' : remplacée par plus récent, rien à signaler.
@@ -175,9 +185,19 @@ export const OriginalNumberVoice: React.FC<{
     };
 
     const enqueueEvent = (category: OriginalVoiceEventCategory, priority = false) => {
-      const index = pickOriginalEventPhraseIndex(category, lastPhraseRef.current[category] ?? -1);
-      lastPhraseRef.current[category] = index;
-      enqueue(originalEventVoiceUrl(category, index), { priority });
+      const style = voiceStyle;
+      const lastKey = `${style}:${category}`;
+      const index = pickOriginalEventPhraseIndex(
+        category,
+        lastPhraseRef.current[lastKey] ?? -1,
+        Math.random,
+        style,
+      );
+      lastPhraseRef.current[lastKey] = index;
+      enqueue(originalEventVoiceUrl(category, index, style), {
+        priority,
+        fallbackUrl: originalEventVoiceUrl(category, index),
+      });
     };
 
     // Première observation (montage ou nouvelle partie) : l'état déjà
@@ -218,7 +238,22 @@ export const OriginalNumberVoice: React.FC<{
     events.forEach((ev) => {
       if (playedRef.current.has(ev.key)) return;
       playedRef.current.add(ev.key);
-      enqueue(originalNumberVoiceUrl(ev.number), { priority: true, key: ev.key, delayMs: ev.delayMs });
+      const style = voiceStyle;
+      enqueue(originalNumberVoiceUrl(ev.number, style), {
+        priority: true,
+        key: ev.key,
+        delayMs: ev.delayMs,
+        fallbackUrl: originalNumberVoiceUrl(ev.number),
+      });
+      if (style !== 'classique') {
+        const relanceIndex = lotoVoiceRelanceIndex(
+          `${roomCode}:${room.createdAt}:${room.rematchCount || 0}`,
+          (bingo?.drawnNumbers || []).length,
+        );
+        if (relanceIndex != null) {
+          enqueue(lotoVoiceEventUrl('relance', relanceIndex, style));
+        }
+      }
     });
 
     // Suspense : une seule phrase si un ou plusieurs joueurs passent
@@ -254,7 +289,7 @@ export const OriginalNumberVoice: React.FC<{
             if (pending.key) playedRef.current.add(pending.key);
             queueGenerationRef.current += 1;
             const generation = queueGenerationRef.current;
-            queueRef.current = playerRef.current!.playUrlAndWait(pending.url).then((result) => {
+            queueRef.current = playerRef.current!.playUrlAndWait(pending.url, pending.fallbackUrl).then((result) => {
               if (generation === queueGenerationRef.current && result === 'blocked') {
                 pendingBlockedRef.current = pending;
                 setBlocked(true);
@@ -284,7 +319,7 @@ export const OriginalNumberVoice: React.FC<{
           if (pending.key) playedRef.current.add(pending.key);
           queueGenerationRef.current += 1;
           const generation = queueGenerationRef.current;
-          queueRef.current = playerRef.current!.playUrlAndWait(pending.url).then((result) => {
+          queueRef.current = playerRef.current!.playUrlAndWait(pending.url, pending.fallbackUrl).then((result) => {
             if (generation === queueGenerationRef.current && result === 'blocked') {
               pendingBlockedRef.current = pending;
               setBlocked(true);
@@ -307,7 +342,7 @@ export const OriginalNumberVoice: React.FC<{
         if (pending.key) playedRef.current.add(pending.key);
         queueGenerationRef.current += 1;
         const generation = queueGenerationRef.current;
-        queueRef.current = playerRef.current!.playUrlAndWait(pending.url).then((result) => {
+        queueRef.current = playerRef.current!.playUrlAndWait(pending.url, pending.fallbackUrl).then((result) => {
           if (generation === queueGenerationRef.current && result === 'blocked') {
             pendingBlockedRef.current = pending;
             setBlocked(true);

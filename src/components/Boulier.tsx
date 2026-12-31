@@ -25,6 +25,14 @@ import {
   type OriginalVoiceEventCategory,
 } from '../lib/originalVoice';
 import { LOTO_BACKGROUND_IMAGE } from '../lib/assets3d';
+import {
+  lotoVoiceDefinition,
+  lotoVoiceEventUrl,
+  normalizeLotoVoiceId,
+  rememberLotoVoiceId,
+  type LotoVoiceId,
+} from '../lib/lotoVoices';
+import { LotoVoicePicker } from './LotoVoicePicker';
 import { Icon3D } from './Icon3D';
 
 /** Boule de loto en vraie sphère 3D CSS : reflet, bord assombri, disque blanc lisible. */
@@ -73,11 +81,14 @@ function useBoulierVoice(
   if (!playerRef.current) playerRef.current = new OriginalVoicePlayer();
   const seenRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
-  const lastStagePhraseRef = useRef<Partial<Record<OriginalVoiceEventCategory, number>>>({});
+  const lastStagePhraseRef = useRef<Record<string, number>>({});
+  const playSequenceRef = useRef(0);
   const pendingRef = useRef<string | null>(null);
   const [blocked, setBlocked] = useState(false);
 
-  // Préchargement de la banque voix existante : numéros 1 à 90 et annonces d'étape.
+  // Préchargement de la seule voix choisie : numéros 1 à 90, annonces
+  // d'étape et relances. Un changement en partie précharge la nouvelle
+  // banque sans interrompre l'annonce déjà émise.
   useEffect(() => {
     const audios: HTMLAudioElement[] = [];
     const preload = (url: string) => {
@@ -86,17 +97,21 @@ function useBoulierVoice(
       audio.load();
       audios.push(audio);
     };
-    for (let n = 1; n <= BOULIER_MAX; n += 1) preload(originalNumberVoiceUrl(n));
+    const style = normalizeLotoVoiceId(state?.voiceStyle);
+    for (let n = 1; n <= BOULIER_MAX; n += 1) preload(originalNumberVoiceUrl(n, style));
     (['quine', 'double', 'carton'] as OriginalVoiceEventCategory[]).forEach((category) => {
-      ORIGINAL_EVENT_PHRASES[category].forEach((_, i) => preload(originalEventVoiceUrl(category, i)));
+      ORIGINAL_EVENT_PHRASES[category].forEach((_, i) => preload(originalEventVoiceUrl(category, i, style)));
     });
+    if (style !== 'classique') {
+      for (let i = 0; i < 7; i += 1) preload(lotoVoiceEventUrl('relance', i, style));
+    }
     return () => audios.forEach((audio) => { audio.pause(); audio.removeAttribute('src'); });
-  }, []);
+  }, [state?.voiceStyle]);
 
   useEffect(() => () => playerRef.current?.stop(), []);
 
-  const playUrl = useCallback(async (url: string) => {
-    const result = await playerRef.current!.playUrlAndWait(url);
+  const playUrl = useCallback(async (url: string, fallbackUrl?: string) => {
+    const result = await playerRef.current!.playUrlAndWait(url, fallbackUrl);
     if (result === 'blocked') {
       pendingRef.current = url;
       setBlocked(true);
@@ -104,6 +119,7 @@ function useBoulierVoice(
       pendingRef.current = null;
       setBlocked(false);
     }
+    return result;
   }, []);
 
   // Premier geste sur l'appareil : amorce le lecteur unique en silence.
@@ -136,13 +152,31 @@ function useBoulierVoice(
     // Source unique : seul l'appareil désigné par le serveur parle.
     if (firstObservation || !localEnabled || event.target !== device) return;
     if (Date.now() - event.at > 15_000) return;
+    const style = normalizeLotoVoiceId(event.voiceStyle ?? state?.voiceStyle);
     if (event.kind === 'number' && event.number != null) {
-      void playUrl(originalNumberVoiceUrl(event.number));
+      const sequence = ++playSequenceRef.current;
+      void (async () => {
+        await playUrl(originalNumberVoiceUrl(event.number!, style), originalNumberVoiceUrl(event.number!));
+        if (sequence !== playSequenceRef.current) return;
+        if (style !== 'classique' && event.relanceIndex != null) {
+          await playUrl(lotoVoiceEventUrl('relance', event.relanceIndex, style));
+        }
+      })();
     } else if (event.kind === 'stage' && event.stage) {
+      playSequenceRef.current += 1;
       const category = event.stage as OriginalVoiceEventCategory;
-      const index = pickOriginalEventPhraseIndex(category, lastStagePhraseRef.current[category] ?? -1);
-      lastStagePhraseRef.current[category] = index;
-      void playUrl(originalEventVoiceUrl(category, index));
+      const lastKey = `${style}:${category}`;
+      const index = pickOriginalEventPhraseIndex(
+        category,
+        lastStagePhraseRef.current[lastKey] ?? -1,
+        Math.random,
+        style,
+      );
+      lastStagePhraseRef.current[lastKey] = index;
+      void playUrl(
+        originalEventVoiceUrl(category, index, style),
+        originalEventVoiceUrl(category, index),
+      );
     }
   }, [state?.voiceEvent, device, localEnabled, playUrl]);
 
@@ -180,6 +214,8 @@ export const BoulierScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [busy, setBusy] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
   const [confirm, setConfirm] = useState<'restart' | 'quit' | null>(null);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [busyVoice, setBusyVoice] = useState<LotoVoiceId | null>(null);
   const stateRef = useRef<BoulierPublicState | null>(null);
   const tokenRef = useRef('');
   const countdown = useServerCountdown(state);
@@ -222,15 +258,26 @@ export const BoulierScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     };
   }, [state?.id, controllerToken, applyState]);
 
-  const act = useCallback(async (action: BoulierAction) => {
+  const act = useCallback(async (action: BoulierAction): Promise<boolean> => {
     const current = stateRef.current;
-    if (!current || !tokenRef.current || busy) return;
+    if (!current || !tokenRef.current || busy) return false;
     setBusy(true);
     const next = await boulierAction(current.id, tokenRef.current, action);
     setBusy(false);
     if (next) applyState(next);
     else setError('Action impossible pour le moment. Réessaie dans un instant.');
+    return !!next;
   }, [applyState, busy]);
+
+  const chooseVoice = useCallback(async (voiceStyle: LotoVoiceId) => {
+    setBusyVoice(voiceStyle);
+    try {
+      const ok = await act({ type: 'set-voice-style', voiceStyle });
+      if (ok) rememberLotoVoiceId(voiceStyle);
+    } finally {
+      setBusyVoice(null);
+    }
+  }, [act]);
 
   const quit = useCallback(async () => {
     const current = stateRef.current;
@@ -417,6 +464,15 @@ export const BoulierScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
           <Icon3D name={state.voiceEnabled ? 'voiceOn' : 'voiceOff'} size={22} />
           {state.voiceEnabled ? 'Voix activée' : 'Voix coupée'}
         </button>
+        <button
+          type="button"
+          className="btn btn-secondary loto-voice-open-btn"
+          aria-haspopup="dialog"
+          aria-expanded={voicePickerOpen}
+          onClick={() => setVoicePickerOpen(true)}
+        >
+          🎙️ Voix : {lotoVoiceDefinition(state.voiceStyle).label}
+        </button>
       </div>
 
       <section className="card dark boulier-settings">
@@ -456,6 +512,14 @@ export const BoulierScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         </label>
       </section>
 
+      <section className="card dark boulier-voice-picker-card">
+        <LotoVoicePicker
+          value={state.voiceStyle}
+          busyVoice={busyVoice}
+          onChoose={chooseVoice}
+        />
+      </section>
+
       <section className="card dark boulier-grid-card">
         <button
           type="button"
@@ -473,6 +537,27 @@ export const BoulierScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
         <button type="button" className="btn btn-ghost boulier-restart" disabled={busy} onClick={() => setConfirm('restart')}>
           🔄 Recommencer un nouveau tirage
         </button>
+      )}
+
+      {voicePickerOpen && (
+        <div className="loto-voice-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Choisir la voix du loto">
+          <div className="loto-voice-sheet">
+            <div className="loto-voice-sheet-head">
+              <strong>🎙️ Changer de voix</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setVoicePickerOpen(false)}>
+                Fermer
+              </button>
+            </div>
+            <LotoVoicePicker
+              value={state.voiceStyle}
+              busyVoice={busyVoice}
+              onChoose={chooseVoice}
+            />
+            <p className="loto-voice-sheet-note">
+              Le tirage continue sans interruption : la nouvelle voix parlera au prochain numéro, sur ce téléphone ou sur la TV selon la source active.
+            </p>
+          </div>
+        </div>
       )}
 
       {confirm && (
@@ -573,7 +658,7 @@ export const TvBoulierScreen: React.FC<{
         </main>
         <footer className="boulier-tv-foot">
           <span>{state.mode === 'auto' ? `Automatique · ${state.speedSec} s` : 'Manuel'}</span>
-          <span>{!state.voiceEnabled ? 'Voix coupée' : listenEnabled ? 'Voix sur la TV' : 'Voix sur le téléphone'}</span>
+          <span>{!state.voiceEnabled ? 'Voix coupée' : `${lotoVoiceDefinition(state.voiceStyle).label} · ${listenEnabled ? 'voix sur la TV' : 'voix sur le téléphone'}`}</span>
         </footer>
         {voice.blocked && (
           <button type="button" className="voice-unlock-pill boulier-tv-voice-unlock" onClick={voice.replayPending}>
