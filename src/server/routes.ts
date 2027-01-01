@@ -2878,6 +2878,136 @@ apiRouter.post('/rooms/:code/reroll-playlist', async (req: AuthedRequest, res: R
   }
 });
 
+// Changer de catégorie sans changer de salle (hôte, salon uniquement).
+// Le code, le QR, les joueurs, la TV appairée et les réglages du salon
+// restent en place ; seule la playlist est retirée dans la nouvelle
+// catégorie. « Autre playlist » ci-dessus reste le tirage dans la
+// catégorie actuelle.
+apiRouter.post('/rooms/:code/change-category', async (req: AuthedRequest, res: Response) => {
+  try {
+    const code = getParam(req.params.code).toUpperCase();
+    const existing = await getRoom(code);
+    if (!existing) return res.status(404).json({ error: 'Room not found' });
+    if (existing.hostTokenHash && !isRoomHost(req, existing)) {
+      return res.status(403).json({ error: "Seul l'hôte peut changer de catégorie." });
+    }
+    const categoryId = typeof req.body?.categoryId === 'string' ? req.body.categoryId.trim() : '';
+    if (!categoryId) return res.status(400).json({ error: 'Choisis une catégorie.' });
+    if (existing.phase !== 'lobby' || !isPlaylistGameType(existing.gameType) || !existing.categoryId) {
+      return res.status(400).json({ error: 'Catégorie modifiable uniquement dans le salon d’attente d’un jeu musical.' });
+    }
+    if (categoryId === existing.categoryId) return res.json(sanitizeRoom(existing));
+
+    const resetLobbyDraw = (room: Room) => {
+      room.currentQ = 0;
+      room.answers = {};
+      room.scores = {};
+      room.musicStartedAt = null;
+      room.audioStartedRound = null;
+      room.pausedAt = null;
+      room.interludeComment = null;
+      room.finalComments = null;
+      room.packRecorded = false;
+      delete room.finish;
+      delete room.countdownId;
+      room.countdownStartedAt = null;
+      room.countdownEndsAt = null;
+    };
+
+    if (existing.gameType === 'blind_survie') {
+      const picked = pickSurviePlaylist(categoryId);
+      if (!picked) return res.status(404).json({ error: 'Thème survie introuvable. Choisis un des 10 thèmes permanents.' });
+      const updatedSurvie = await updateRoom(code, (room) => {
+        if (room.phase !== 'lobby' || room.gameType !== 'blind_survie') return null;
+        room.categoryId = `blind_survie:${picked.theme.slug}`;
+        room.categoryName = picked.theme.name;
+        room.playlistTitle = picked.title;
+        room.title = `${picked.theme.name} — ${picked.title}`.slice(0, 80);
+        room.questions = structuredClone(picked.questions);
+        delete room.packId;
+        delete room.packOwnerUid;
+        delete room.survie;
+        resetLobbyDraw(room);
+        return room;
+      });
+      if (!updatedSurvie) return res.status(400).json({ error: 'La partie a déjà démarré : catégorie verrouillée.' });
+      broadcastToRoom(code, 'room:update', updatedSurvie);
+      return res.json(sanitizeRoom(updatedSurvie));
+    }
+
+    const state = await ensurePlaylistCategoriesMigrated();
+    const category = state.categories.find((c) => c.id === categoryId && c.gameType === existing.gameType);
+    if (!category) return res.status(404).json({ error: 'Catégorie introuvable pour ce jeu.' });
+    if (!isCategoryVisible(category) && !req.auth?.isAdmin) {
+      return res.status(403).json({ error: 'Cette catégorie est masquée pour le moment.' });
+    }
+    if (isSeasonalCategory(category) && !req.auth?.isAdmin && !(await areSeasonalCategoriesOpen(category))) {
+      return res.status(403).json({ error: `L'événement ${category.name} n'est pas actif pour le moment.` });
+    }
+    const allPacks = Object.values(await peekAllSavedGames());
+    const key = `${existing.gameType}:${category.id}`;
+    const pack = pickRandomPlaylist(allPacks, existing.gameType, category.id, [state.lastDrawn[key]]);
+    if (!pack) return res.status(400).json({ error: 'Aucune playlist dans cette catégorie pour le moment.' });
+
+    let questions = structuredClone((pack.questions || []).slice(0, 80));
+    let bingoCompleted = 0;
+    if (isBingoType(existing.gameType)) {
+      const preset = BINGO_PRESETS[existing.gameType];
+      questions = dedupePool(questions);
+      if (questions.length < preset.poolSize) {
+        const hiddenIds = new Set(
+          state.categories.filter((c) => !isCategoryVisible(c)).map((c) => c.id)
+        );
+        const completionPacks = allPacks.filter(
+          (candidate) => !candidate.categoryId || !hiddenIds.has(candidate.categoryId) || candidate.categoryId === category.id
+        );
+        const candidates = completionCandidates(
+          completionPacks,
+          existing.gameType,
+          req.auth?.uid || '',
+          true,
+          questions
+        ).sort(() => Math.random() - 0.5);
+        const extra = candidates.slice(0, preset.poolSize - questions.length);
+        bingoCompleted = extra.length;
+        questions = [...questions, ...extra];
+      }
+      if (questions.length < preset.poolSize) {
+        return res.status(400).json({
+          error: `Il faut ${preset.poolSize} titres pour ce bingo, cette catégorie n'en fournit que ${questions.length}.`,
+        });
+      }
+      questions = questions.sort(() => Math.random() - 0.5).slice(0, preset.poolSize);
+    }
+
+    const updated = await updateRoom(code, (room) => {
+      if (room.phase !== 'lobby' || room.gameType !== existing.gameType) return null;
+      room.categoryId = category.id;
+      room.categoryName = category.name;
+      room.packId = pack.id;
+      room.packOwnerUid = pack.ownerUid;
+      room.playlistTitle = pack.title;
+      room.title = `${category.name} — ${pack.title}`.slice(0, 80);
+      room.questions = structuredClone(questions);
+      resetLobbyDraw(room);
+      if (isBingoType(room.gameType)) {
+        initBingoState(room);
+        if (room.bingo) {
+          if (bingoCompleted > 0) room.bingo.poolCompletedFromLibrary = bingoCompleted;
+          else delete room.bingo.poolCompletedFromLibrary;
+        }
+      }
+      return room;
+    });
+    if (!updated) return res.status(400).json({ error: 'La partie a déjà démarré : catégorie verrouillée.' });
+    await mutatePlaylistCategoryState((st) => { st.lastDrawn[key] = pack.id; return true; });
+    broadcastToRoom(code, 'room:update', updated);
+    res.json(sanitizeRoom(updated));
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to change category' });
+  }
+});
+
 // ── Audio hôte : extrait Deezer natif + compteur synchronisé ──
 // Le widget Deezer mettait 4 à 6 s à produire du son sur téléphone.
 // L'hôte joue désormais l'extrait 30 s de l'API Deezer dans un <audio>

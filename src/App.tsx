@@ -32,6 +32,7 @@ import {
   buyJoker,
   setRoomJokersEnabled,
   rerollPlaylist,
+  changeRoomCategory,
   setRoomHostPlays,
   updateHostPresence,
   PlaylistCategoryWithCount,
@@ -720,6 +721,17 @@ export const App: React.FC = () => {
     else alert('Impossible de relancer le tirage pour le moment.');
   };
 
+  const handleChangeCategory = async (categoryId: string): Promise<boolean> => {
+    if (!roomCode) return false;
+    const result = await changeRoomCategory(roomCode, categoryId);
+    if (result.room) {
+      setRoom(result.room);
+      return true;
+    }
+    alert(result.error || 'Impossible de changer de catégorie pour le moment.');
+    return false;
+  };
+
   // Join Room
   const handleJoinRoom = async (name: string, code: string) => {
     if (!currentUser || !profile) rememberGuestName(name);
@@ -1220,6 +1232,7 @@ export const App: React.FC = () => {
               onStartGame={handleStartGame}
               onQuitRoom={handleQuitRoom}
               onRerollPlaylist={handleRerollPlaylist}
+              onChangeCategory={handleChangeCategory}
               onToggleJokers={handleToggleJokers}
               onToggleHostPlays={handleToggleHostPlays}
               onSetOriginalSpeed={handleSetOriginalSpeed}

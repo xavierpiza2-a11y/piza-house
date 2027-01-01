@@ -6,7 +6,9 @@ jour chaque mois.
 ## Règle de la catégorie
 
 - Titres du moment : charts France et international des dernières
-  semaines (Deezer chart + playlists éditoriales « Hits du moment »).
+  semaines (Deezer chart + playlists éditoriales, dont « Les titres du moment »
+  (Deezer 53362031, Alexandre - Pop & Hits Editor) en troisième
+  source pour renforcer la pop France/radio).
 - Réponse = artiste. Aucun titre explicite, extrait Deezer présent,
   versions originales (pas de karaoké/live/remix douteux).
 - Réservoir : `reservoirs-nouvelles-categories-a.json`, clé
@@ -37,3 +39,11 @@ jour chaque mois.
   catégories avec extrait présent et aucun explicite, après remplacement
   de 21 versions sans extrait par des versions jouables équivalentes
   (dont Malcolm remplacé par Dawson dans Génériques TV).
+- 1er janvier 2027 : rafraîchissement mensuel validé par Xavier en test puis en production (18 entrées / 18 sorties, réservoir toujours 100, vérification Deezer fraîche 100/100 extrait présent aucun explicite ; Survie Musique du moment alignée : réservoir 165 vers 164, 5 playlists de 150 sans les sorties, avec les entrées). Production le 1er janvier 2027 après essai et feu vert de Xavier.
+- 1er janvier 2027 : rafraîchissement janvier (18 entrées / 18
+  sorties, Top France + chart monde), puis révision pop le même
+  jour sur demande de Xavier : « Les titres du moment » (53362031)
+  en troisième source, 10 entrées pop (Marine, Joseph Kamel,
+  M. Pokora, Jenn Ayache, Angèle, Slimane, Miley Cyrus, KATSEYE,
+  Bebe Rexha, Olivia Rodrigo) contre 7 électro et 3 rock/indie,
+  en test puis en production le 1er janvier 2027 après essai et feu vert de Xavier, Survie alignée.

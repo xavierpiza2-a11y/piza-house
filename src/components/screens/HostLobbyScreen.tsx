@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Room, isNumberGameType } from '../../types';
+import React, { useEffect, useRef, useState } from 'react';
+import { Room, isNumberGameType, isPlaylistGameType } from '../../types';
 import { GAMES } from '../../lib/constants';
 import { AvatarDisplay } from '../AvatarDisplay';
 import { Soundboard } from '../Soundboard';
@@ -15,6 +15,7 @@ import { EchellePackTiles } from '../EchellePackTiles';
 import type { AppEvent } from '../../lib/events';
 import { LotoVoicePicker } from '../LotoVoicePicker';
 import type { LotoVoiceId } from '../../lib/lotoVoices';
+import { listPlaylistCategories, type PlaylistCategoryWithCount } from '../../lib/api';
 
 interface HostLobbyScreenProps {
   room: Room;
@@ -22,6 +23,7 @@ interface HostLobbyScreenProps {
   onStartGame: () => Promise<void>;
   onQuitRoom: () => Promise<void>;
   onRerollPlaylist?: () => Promise<void>;
+  onChangeCategory?: (categoryId: string) => Promise<boolean>;
   onToggleJokers?: (enabled: boolean) => Promise<boolean>;
   onToggleHostPlays?: (enabled: boolean) => Promise<boolean>;
   onSetOriginalSpeed?: (seconds: number) => Promise<void>;
@@ -37,6 +39,7 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   onStartGame,
   onQuitRoom,
   onRerollPlaylist,
+  onChangeCategory,
   onToggleJokers,
   onToggleHostPlays,
   onSetOriginalSpeed,
@@ -56,6 +59,70 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
   const g = GAMES[room.gameType] || GAMES.blindtest;
   const players = Object.values(room.players || {});
   const n = players.length;
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [categories, setCategories] = useState<PlaylistCategoryWithCount[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [busyCategory, setBusyCategory] = useState<string | null>(null);
+  const [rerollingPlaylist, setRerollingPlaylist] = useState(false);
+  const categoryPickerRef = useRef<HTMLDivElement>(null);
+  const categoryButtonRef = useRef<HTMLButtonElement>(null);
+  const categoryItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const canChangeCategory = !!onChangeCategory && isPlaylistGameType(room.gameType) && !!room.categoryId;
+  const visibleCategories = room.categoryId && room.categoryName && !categories.some((cat) => cat.id === room.categoryId)
+    ? [{
+        id: room.categoryId,
+        gameType: room.gameType as PlaylistCategoryWithCount['gameType'],
+        name: room.categoryName,
+        emoji: '🎵',
+        visible: true,
+        sortOrder: -1,
+        createdAt: 0,
+        updatedAt: 0,
+        playlistCount: 1,
+      }, ...categories]
+    : categories;
+
+  const loadCategories = async () => {
+    if (!isPlaylistGameType(room.gameType) || categoriesLoading) return;
+    setCategoriesLoading(true);
+    try {
+      setCategories(await listPlaylistCategories(room.gameType));
+    } finally {
+      setCategoriesLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!categoryMenuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!categoryPickerRef.current?.contains(event.target as Node)) setCategoryMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setCategoryMenuOpen(false);
+        categoryButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [categoryMenuOpen]);
+
+  const onCategoryMenuKeyDown = (event: React.KeyboardEvent) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = categoryItemRefs.current.filter((item): item is HTMLButtonElement => !!item && !item.disabled);
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : event.key === 'ArrowDown' ? (current + 1) % items.length
+          : (current - 1 + items.length) % items.length;
+    items[next]?.focus();
+  };
 
   return (
     <div className={`game-screen active host-lobby ${room.gameType === 'echelle_piza' ? 'host-lobby-echelle' : ''}`}>
@@ -109,21 +176,122 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
           </div>
 
           {room.categoryName && (
-            <div className="card dark host-category-card">
-              <div className="host-category-text">
-                <div className="host-category-label">Catégorie</div>
-                <div className="host-category-name">{room.categoryName}</div>
-                {room.playlistTitle && (
-                  <div className="host-category-playlist">
-                    🎵 Playlist : {room.playlistTitle}
-                    {room.bingo?.poolCompletedFromLibrary
-                      ? ` · 📚 pool complété de ${room.bingo.poolCompletedFromLibrary} titres`
-                      : ''}
-                  </div>
-                )}
+            <div className="host-category-picker" ref={categoryPickerRef}>
+              <div className="card dark host-category-card">
+                <div className="host-category-text">
+                  <div className="host-category-label">Catégorie</div>
+                  <div className="host-category-name">{room.categoryName}</div>
+                  {room.playlistTitle && (
+                    <div className="host-category-playlist">
+                      🎵 Playlist : {room.playlistTitle}
+                      {room.bingo?.poolCompletedFromLibrary
+                        ? ` · 📚 pool complété de ${room.bingo.poolCompletedFromLibrary} titres`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+                <div className="host-category-actions">
+                  {canChangeCategory && (
+                    <button
+                      ref={categoryButtonRef}
+                      type="button"
+                      className="btn btn-secondary btn-sm host-category-change"
+                      aria-haspopup="menu"
+                      aria-expanded={categoryMenuOpen}
+                      aria-controls="host-category-menu"
+                      aria-label={`Catégorie actuelle : ${room.categoryName}. Changer de catégorie`}
+                      disabled={!!busyCategory || rerollingPlaylist}
+                      onClick={() => {
+                        const nextOpen = !categoryMenuOpen;
+                        setCategoryMenuOpen(nextOpen);
+                        if (nextOpen) void loadCategories();
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown' && !categoryMenuOpen) {
+                          event.preventDefault();
+                          setCategoryMenuOpen(true);
+                          void loadCategories();
+                          window.setTimeout(() => categoryItemRefs.current.find((item) => item && !item.disabled)?.focus(), 0);
+                        }
+                      }}
+                    >
+                      Changer de catégorie <span className={`host-category-chevron ${categoryMenuOpen ? 'open' : ''}`} aria-hidden="true">▾</span>
+                    </button>
+                  )}
+                  {onRerollPlaylist && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm host-category-reroll"
+                      disabled={!!busyCategory || rerollingPlaylist}
+                      onClick={async () => {
+                        if (rerollingPlaylist) return;
+                        setRerollingPlaylist(true);
+                        try { await onRerollPlaylist(); } finally { setRerollingPlaylist(false); }
+                      }}
+                    >
+                      <Icon3D name="random" size={20} /> {rerollingPlaylist ? 'Tirage…' : 'Autre playlist'}
+                    </button>
+                  )}
+                </div>
               </div>
-              {onRerollPlaylist && (
-                <button type="button" className="btn btn-secondary btn-sm host-category-reroll" onClick={onRerollPlaylist}><Icon3D name="random" size={20} /> Autre playlist</button>
+
+              {canChangeCategory && categoryMenuOpen && (
+                <div
+                  id="host-category-menu"
+                  className="host-category-menu"
+                  role="menu"
+                  aria-label="Choisir une catégorie"
+                  onKeyDown={onCategoryMenuKeyDown}
+                >
+                  <div className="host-category-menu-title">🎵 Choisis ta catégorie</div>
+                  <p className="host-category-menu-sub">Même salle, mêmes joueurs : une nouvelle playlist sera tirée.</p>
+                  {categoriesLoading && visibleCategories.length <= 1 ? (
+                    <div className="host-category-menu-empty">Chargement des catégories…</div>
+                  ) : visibleCategories.length === 0 ? (
+                    <div className="host-category-menu-empty">Aucune autre catégorie disponible pour le moment.</div>
+                  ) : (
+                    <div className="host-category-choice-grid">
+                      {visibleCategories.map((cat, index) => {
+                        const selected = cat.id === room.categoryId;
+                        const disabled = !!busyCategory || (!selected && cat.playlistCount === 0);
+                        return (
+                          <button
+                            key={cat.id}
+                            ref={(el) => { categoryItemRefs.current[index] = el; }}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            disabled={disabled}
+                            className={`host-category-choice ${selected ? 'selected' : ''}`}
+                            onClick={async () => {
+                              if (selected) {
+                                setCategoryMenuOpen(false);
+                                categoryButtonRef.current?.focus();
+                                return;
+                              }
+                              if (!onChangeCategory || busyCategory) return;
+                              setBusyCategory(cat.id);
+                              try {
+                                if (await onChangeCategory(cat.id)) {
+                                  setCategoryMenuOpen(false);
+                                  categoryButtonRef.current?.focus();
+                                }
+                              } finally {
+                                setBusyCategory(null);
+                              }
+                            }}
+                          >
+                            <span className="host-category-choice-icon" aria-hidden="true">{cat.emoji || '🎵'}</span>
+                            <span className="host-category-choice-name">
+                              {busyCategory === cat.id ? 'Tirage…' : cat.name}
+                            </span>
+                            {selected && <span aria-hidden="true">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -306,7 +474,8 @@ export const HostLobbyScreen: React.FC<HostLobbyScreenProps> = ({
         <button
           type="button"
           className="btn btn-primary"
-          style={{ opacity: room.gameType === 'blind_survie' ? (n >= survieMinPlayers(room.survieDifficulty) ? 1 : 0.5) : n ? 1 : 0.5 }}
+          style={{ opacity: busyCategory || rerollingPlaylist ? 0.5 : room.gameType === 'blind_survie' ? (n >= survieMinPlayers(room.survieDifficulty) ? 1 : 0.5) : n ? 1 : 0.5 }}
+          disabled={!!busyCategory || rerollingPlaylist}
           onClick={onStartGame}
         >
           <Icon3D name="play" size={24} /> Démarrer !

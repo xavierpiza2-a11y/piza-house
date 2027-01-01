@@ -3,7 +3,7 @@
 // assets Vite hashés, audio soundboard versionné (?v=), icônes
 // versionnées par l'événement. Jamais de cache pour les pages, l'API,
 // les sessions, les salles ou les réponses.
-const CACHE_NAME = "piza-house-static-v28";
+const CACHE_NAME = "piza-house-static-v29";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

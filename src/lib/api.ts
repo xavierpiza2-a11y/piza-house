@@ -1257,6 +1257,24 @@ export async function rerollPlaylist(code: string): Promise<Room | null> {
   return res.ok ? await res.json() : null;
 }
 
+export async function changeRoomCategory(
+  code: string,
+  categoryId: string
+): Promise<{ room: Room | null; error?: string }> {
+  const hostToken = lsGet<string>(`piza_host_token_${code.toUpperCase()}`);
+  const res = await apiFetch(`${API_BASE}/rooms/${encodeURIComponent(code)}/change-category`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(hostToken ? { 'x-host-token': hostToken } : {}),
+    },
+    body: JSON.stringify({ categoryId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return { room: null, error: data.error || 'Changement de catégorie impossible pour le moment.' };
+  return { room: data as Room };
+}
+
 
 // ── Boutique cosmétiques + jokers ──
 // Prix et propriété vérifiés par le serveur (catalogue src/lib/shop.ts) ;

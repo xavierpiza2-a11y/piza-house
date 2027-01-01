@@ -222,7 +222,7 @@ describe('Boulier seul — intégration interface', () => {
     expect(read('src/components/screens/HomeScreen.tsx')).not.toContain('Boulier seul');
   });
 
-  test('écran plein écran, boules 3D, grille accordéon, TV et cache v28', () => {
+  test('écran plein écran, boules 3D, grille accordéon, TV et cache v29', () => {
     const component = read('src/components/Boulier.tsx');
     for (const label of ['Démarrer le tirage', 'Tirer maintenant', 'Répéter', 'Automatique', 'Manuel', 'Quine', 'Double quine', 'Carton plein', 'Numéros sortis', 'TvBoulierScreen']) {
       expect(component).toContain(label);
@@ -231,7 +231,7 @@ describe('Boulier seul — intégration interface', () => {
     expect(css).toContain('.boulier-ball.is-gold');
     expect(css).toContain('.boulier-ball-disc');
     expect(css).toContain('.boulier-tv-stage');
-    expect(read('public/sw.js')).toContain('piza-house-static-v28');
+    expect(read('public/sw.js')).toContain('piza-house-static-v29');
   });
 
 

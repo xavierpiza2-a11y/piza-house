@@ -114,6 +114,6 @@ describe('page admin : menu déroulant de section', () => {
   });
 
   test('cache téléphone purgé pour recevoir la page admin', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v28');
+    expect(read('public/sw.js')).toContain('piza-house-static-v29');
   });
 });
