@@ -25,6 +25,6 @@ describe('en-tête boutique mobile', () => {
   });
 
   test('cache téléphone purgé', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v30');
+    expect(read('public/sw.js')).toContain('piza-house-static-v32');
   });
 });

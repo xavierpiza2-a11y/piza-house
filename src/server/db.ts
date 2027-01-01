@@ -284,7 +284,17 @@ export async function getRoom(code: string): Promise<Room | null> {
   return rooms[code.toUpperCase()] || null;
 }
 
+// Anciens champs du module salles ouvertes retiré : tolérés en lecture
+// dans d'anciennes données, retirés à chaque sauvegarde de salle.
+function stripLegacyRoomFields(room: Room): void {
+  delete (room as any).presenceSessionId;
+  delete (room as any).presenceVisible;
+  delete (room as any).hostDisplayName;
+  delete (room as any).hostAvatar;
+}
+
 export async function saveRoom(code: string, room: Room): Promise<Room> {
+  stripLegacyRoomFields(room);
   const normalized = code.toUpperCase();
   await mutateJson<Record<string, Room>, boolean>(ROOMS_FILE, {}, (rooms) => {
     rooms[normalized] = room;
@@ -300,7 +310,9 @@ export async function updateRoom<R>(code: string, fn: (room: Room) => R | null):
   return mutateJson<Record<string, Room>, R>(ROOMS_FILE, {}, (rooms) => {
     const room = rooms[normalized];
     if (!room) return null;
-    return fn(room);
+    const result = fn(room);
+    if (result !== null) stripLegacyRoomFields(room);
+    return result;
   });
 }
 

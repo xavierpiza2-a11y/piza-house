@@ -204,6 +204,12 @@ export function sanitizeRoomForClient<T>(input: T): T {
   const room = input as unknown as Room;
   const {
     hostTokenHash: _ignored,
+    // Anciens champs du module retiré, présents dans d'anciennes
+    // données de test : jamais diffusés aux clients.
+    presenceSessionId: _legacyPresenceSession,
+    presenceVisible: _legacyPresenceVisible,
+    hostDisplayName: _legacyHostDisplayName,
+    hostAvatar: _legacyHostAvatar,
     packOwnerUid: _o,
     bingoInternal: _b,
     usedCommentKeys: _u,

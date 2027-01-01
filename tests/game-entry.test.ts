@@ -65,15 +65,33 @@ describe('parcours créer / rejoindre dans le jeu', () => {
     expect(app()).toContain("onBack={() => setScreen('game-entry')}");
   });
 
-  test('rejoindre : pseudo invité neutre, compte sans saisie, scanner QR', () => {
+  test('rejoindre : pseudo invité neutre, compte sans saisie, QR et code manuel, sans salles ouvertes', () => {
     const src = entry();
     expect(src).toContain('placeholder="Ton prénom"');
     expect(src).toContain('Tu rejoins avec ton compte');
     expect(src).toContain('onBeforeStart={requireJoinName}');
     expect(src).toContain('<QrScanner');
     expect(src).toContain("result.type === 'join'");
-    expect(src).not.toContain('Code de la salle');
-    expect(src).not.toContain('joinCode');
+    // Code manuel explicite en 5 caractères, espaces et minuscules tolérés.
+    expect(src).toContain('Entrer le code de la salle');
+    expect(src).toContain('manualCode');
+    expect(src).toContain("manualCode.replace(/\\s+/g, '').toUpperCase()");
+    expect(src).toContain('/^[A-Z0-9]{5}$/');
+    // Module salles ouvertes / présence entièrement retiré.
+    expect(src).not.toContain('Salles ouvertes');
+    expect(src.toLowerCase()).not.toContain('presence');
+    const api = read('../src/lib/api.ts');
+    // La présence hôte TV préexistante reste ; seul le module soirée part.
+    expect(api).not.toContain('unlockPresence');
+    expect(api).not.toContain('PresenceGrant');
+    expect(api).not.toContain('/presence/');
+    const qr = read('../src/lib/qrScan.ts');
+    expect(qr.toLowerCase()).not.toContain('presence');
+    const routes = read('../src/server/routes.ts');
+    expect(routes).not.toContain("'/presence");
+    expect(routes).not.toContain('/presence/');
+    expect(routes).toContain('room-code-miss');
+    expect(routes).toContain('Salle introuvable, vérifie le code.');
   });
 
   test("appairage TV par scanner dans le bloc TV de l'accueil", () => {

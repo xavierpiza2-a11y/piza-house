@@ -1767,7 +1767,14 @@ apiRouter.get('/rooms/:code', async (req: Request, res: Response) => {
   try {
     const code = getParam(req.params.code);
     const room = await getRoom(code);
-    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (!room) {
+      // Code manuel ou lien deviné : seuls les échecs sont limités,
+      // les reconnexions et lectures d'une vraie salle ne le sont pas.
+      if (!rateLimit(`room-code-miss:${clientIp(req)}`, 30, 15 * 60 * 1000)) {
+        return res.status(429).json({ error: 'Salle introuvable, vérifie le code.' });
+      }
+      return res.status(404).json({ error: 'Salle introuvable, vérifie le code.' });
+    }
     res.json(roomSnapshot(code, room));
   } catch (err) {
     res.status(500).json({ error: 'Failed to get room' });
@@ -1896,6 +1903,12 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     }
     delete room.shopInternal;
     delete room.rewardsApplied;
+    // Anciens champs du module retiré : tolérés en lecture, jamais
+    // réenregistrés ni diffusés.
+    delete (room as any).presenceSessionId;
+    delete (room as any).presenceVisible;
+    delete (room as any).hostDisplayName;
+    delete (room as any).hostAvatar;
     delete room.finish;
     delete room.countdownId;
     room.countdownStartedAt = null;

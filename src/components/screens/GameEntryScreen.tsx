@@ -35,7 +35,8 @@ interface JoinRoomPanelProps {
 
 /**
  * Rejoindre une salle : pseudo uniquement pour un invité neutre, puis
- * scanner QR. Aucun champ de code de salle manuel.
+ * scanner QR de la salle ou code en 5 caractères donné explicitement
+ * par l'hôte. Aucune liste de salles.
  */
 export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
   profile,
@@ -46,6 +47,7 @@ export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
   const [joinName, setJoinName] = useState(profile ? profile.name : guestName);
   const [joinErr, setJoinErr] = useState('');
   const [scanStatus, setScanStatus] = useState('');
+  const [manualCode, setManualCode] = useState('');
 
   useEffect(() => {
     // Compte connecté : son prénom. Invité : uniquement le pseudo saisi
@@ -66,6 +68,15 @@ export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
     setScanStatus('');
     if (!requireJoinName()) return;
     onJoinRoom((profile?.name || joinName).trim(), code.toUpperCase());
+  };
+
+  const joinManualCode = () => {
+    const code = manualCode.replace(/\s+/g, '').toUpperCase();
+    if (!/^[A-Z0-9]{5}$/.test(code)) {
+      setJoinErr('Entre le code de la salle en 5 caractères, donné par l’hôte.');
+      return;
+    }
+    joinWithCode(code);
   };
 
   const handleScan = async (result: QrScanResult) => {
@@ -113,6 +124,26 @@ export const JoinRoomPanel: React.FC<JoinRoomPanelProps> = ({
         )}
         {joinErr && <p className="err show">{joinErr}</p>}
         {scanStatus && <p className="text-sm font-bold" role="status">{scanStatus}</p>}
+      </div>
+      <div className="card dark manual-code-card">
+        <div className="manual-code-title">🔑 Entrer le code de la salle</div>
+        <p className="manual-code-sub">Le code en 5 caractères donné explicitement par l’hôte.</p>
+        <div className="manual-code-row">
+          <input
+            className="inp manual-code-input"
+            aria-label="Code de la salle"
+            placeholder="ABC12"
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={9}
+            value={manualCode}
+            onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+            onKeyDown={(e) => { if (e.key === 'Enter') joinManualCode(); }}
+          />
+          <button type="button" className="btn btn-primary manual-code-btn" onClick={joinManualCode}>
+            Rejoindre
+          </button>
+        </div>
       </div>
       <QrScanner
         title="Scanner le QR de la salle"
@@ -183,7 +214,7 @@ export const GameEntryScreen: React.FC<GameEntryScreenProps> = ({
             <button type="button" className="game-entry-pill join" onClick={() => setMode('join')}>
               <Icon3D name="join" size={34} />
               <span className="game-entry-pill-title">Rejoindre une partie</span>
-              <span className="game-entry-pill-sub">Scanne le QR code de la salle pour entrer directement.</span>
+              <span className="game-entry-pill-sub">Scanne le QR code de la salle ou entre son code pour entrer directement.</span>
             </button>
             {entryGame === 'loto_traditionnel' && onBoulier && (
               <button type="button" className="game-entry-pill boulier" onClick={onBoulier}>

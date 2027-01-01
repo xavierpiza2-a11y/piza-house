@@ -230,6 +230,6 @@ describe('changement de catégorie depuis le salon', () => {
     expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(css).toContain('.host-category-choice');
     expect(css).toContain('height: 58px');
-    expect(fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')).toContain('piza-house-static-v30');
+    expect(fs.readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8')).toContain('piza-house-static-v32');
   });
 });
