@@ -4,7 +4,9 @@ export const DEFAULT_CATEGORY_DEFS = [
   { slug: 'tubes-ultra-connus', name: 'Tubes ultra connus', emoji: '🔥' },
   { slug: 'annees-80', name: 'Années 80', emoji: '🪩' },
   { slug: 'annees-90', name: 'Années 90', emoji: '📼' },
-  { slug: 'annees-2000', name: "Années 2000 à aujourd'hui", emoji: '📱' },
+  { slug: 'annees-2000-2009', name: 'Années 2000', emoji: '💿' },
+  { slug: 'annees-2010-2019', name: 'Années 2010', emoji: '🎧' },
+  { slug: 'annees-2020', name: "Années 2020 à aujourd'hui", emoji: '📱' },
   { slug: 'chanson-francaise', name: 'Chanson française', emoji: '🇫🇷' },
   { slug: 'films-disney-generiques', name: 'Films, Disney et génériques', emoji: '🎬' },
   { slug: 'musique-du-moment', name: 'Musique du moment', emoji: '🔥' },
@@ -30,14 +32,16 @@ export const PLAYLIST_GAME_TYPES: PlaylistGameType[] = [
 ];
 
 
-// Blind Test Survie : 10 thèmes permanents seulement pour le moment
+// Blind Test Survie : 12 thèmes permanents seulement pour le moment
 // (pas de Disney, films, séries ni événements). Playlists longues
 // embarquées côté serveur, 5 par thème, 150 titres sans doublon.
 export const SURVIE_THEME_DEFS = [
   { slug: 'tubes-ultra-connus', name: 'Tubes ultra connus', emoji: '🔥' },
   { slug: 'annees-80', name: 'Années 80', emoji: '🪩' },
   { slug: 'annees-90', name: 'Années 90', emoji: '📼' },
-  { slug: 'annees-2000', name: "Années 2000 à aujourd'hui", emoji: '📱' },
+  { slug: 'annees-2000-2009', name: 'Années 2000', emoji: '💿' },
+  { slug: 'annees-2010-2019', name: 'Années 2010', emoji: '🎧' },
+  { slug: 'annees-2020', name: "Années 2020 à aujourd'hui", emoji: '📱' },
   { slug: 'chanson-francaise', name: 'Chanson française', emoji: '🇫🇷' },
   { slug: 'musique-du-moment', name: 'Musique du moment', emoji: '🔥' },
   { slug: 'annees-60-70', name: 'Années 60-70', emoji: '🪩' },
@@ -89,15 +93,29 @@ export function ensureDefaultCategories(
 ): { categories: PlaylistCategory[]; seededDefaults: string[]; changed: boolean } {
   const seeded = Array.isArray(seededSlugs)
     ? Array.from(new Set(seededSlugs.filter((s): s is string => typeof s === 'string')))
-    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques' && slug !== 'halloween' && slug !== 'ete' && slug !== 'anniversaire' && slug !== 'musique-du-moment' && slug !== 'annees-60-70' && slug !== 'rap-rnb-francais' && slug !== 'disney-100' && slug !== 'rock-legende' && slug !== 'generiques-tv' && slug !== 'duos-celebres');
-  const out = [...categories];
+    : DEFAULT_CATEGORY_SLUGS.filter((slug) => slug !== 'noel' && slug !== 'saint-valentin' && slug !== 'paques' && slug !== 'halloween' && slug !== 'ete' && slug !== 'anniversaire' && slug !== 'musique-du-moment' && slug !== 'annees-60-70' && slug !== 'rap-rnb-francais' && slug !== 'disney-100' && slug !== 'rock-legende' && slug !== 'generiques-tv' && slug !== 'duos-celebres' && !slug.startsWith('annees-20'));
+  const out = categories.map((c) => ({ ...c }));
   let changed = !Array.isArray(seededSlugs);
-  for (const def of DEFAULT_CATEGORY_DEFS) {
+  // Découpage décennies : l'ancienne catégorie combinée est masquée et
+  // archivée (playlists conservées) une seule fois, à l'arrivée des
+  // trois nouvelles catégories.
+  if (!seeded.includes('annees-2020')) {
+    for (const c of out) {
+      if (c.id.endsWith(':annees-2000') && c.visible !== false) { c.visible = false; c.updatedAt = now; changed = true; }
+    }
+  }
+  for (const [defIndex, def] of DEFAULT_CATEGORY_DEFS.entries()) {
     if (seeded.includes(def.slug)) continue;
     for (const gameType of PLAYLIST_GAME_TYPES) {
       const id = `${gameType}:${def.slug}`;
       if (out.some((c) => c.id === id)) continue;
-      const sortOrder = out
+      // Les décennies s'insèrent à leur place (après Années 90) en
+      // décalant les suivantes ; les autres semis vont en fin de liste.
+      const insertAt = def.slug.startsWith('annees-20') ? defIndex : null;
+      if (insertAt !== null) {
+        for (const c of out) if (c.gameType === gameType && (c.sortOrder ?? 0) >= insertAt) c.sortOrder = (c.sortOrder ?? 0) + 1;
+      }
+      const sortOrder = insertAt ?? out
         .filter((c) => c.gameType === gameType)
         .reduce((max, c) => Math.max(max, (c.sortOrder ?? -1) + 1), 0);
       out.push({
@@ -115,7 +133,8 @@ export function ensureDefaultCategories(
     seeded.push(def.slug);
     changed = true;
   }
-  return { categories: out, seededDefaults: seeded, changed };
+  const seededDefaults = [...seeded].sort((a, b) => DEFAULT_CATEGORY_SLUGS.indexOf(a) - DEFAULT_CATEGORY_SLUGS.indexOf(b));
+  return { categories: out, seededDefaults, changed };
 }
 
 const norm = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -144,7 +163,9 @@ export function categorySlugForExistingPack(pack: SavedGame): string | null {
   if (/disney|generique|film|dessins animes/.test(text)) return 'films-disney-generiques';
   if (/annees 80|80s/.test(text)) return 'annees-80';
   if (/annees 90|90s/.test(text)) return 'annees-90';
-  if (/annees 2000|annees 2010|pop 2020|2020|2010/.test(text)) return 'annees-2000';
+  if (/annees 2020|pop 2020/.test(text)) return 'annees-2020';
+  if (/annees 2010/.test(text)) return 'annees-2010-2019';
+  if (/annees 2000/.test(text)) return 'annees-2000-2009';
   if (/chanson francaise|variete francaise|rap et r&b francais|france contre/.test(text)) return 'chanson-francaise';
   if (/tubes ultra connus/.test(text)) return 'tubes-ultra-connus';
   return null;

@@ -35,7 +35,7 @@ export const GAME_RULES: Partial<Record<GameType, GameRules>> = {
       'Jokers en Débutant et Habitué : Indice, +5 secondes, Bouclier de survie (protège d’une vie perdue ou d’une élimination programmée) et Étoiles doublées. Maximum 3 types différents.',
       'Rythme défi : dès que tous les joueurs encore en vie ont répondu, la manche se termine immédiatement, révélation éclair de la bonne réponse, des vies et des éliminations, puis la musique suivante part directement, sans interlude. Si tu ne réponds pas, le temps va jusqu’au bout.',
       'Les éliminés restent spectateurs et voient les manches et le classement. Le dernier survivant gagne ; si tous tombent la même manche, le meilleur score de la manche départage.',
-      'Playlists longues de 150 titres sans doublon, 10 thèmes permanents. Légende dès 1 joueur, Débutant et Habitué minimum 3 joueurs pour démarrer.',
+      'Playlists longues de 150 titres sans doublon, 12 thèmes permanents. Légende dès 1 joueur, Débutant et Habitué minimum 3 joueurs pour démarrer.',
     ],
   },
   bingo_express: {

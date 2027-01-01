@@ -236,7 +236,9 @@ export function categoryQualitySlug(categoryId?: string, categoryName?: string):
   const name = normalizeAdminSearch(categoryName);
   if (name.includes('annees 80')) return 'annees-80';
   if (name.includes('annees 90')) return 'annees-90';
-  if (name.includes('annees 2000')) return 'annees-2000';
+  if (name.includes('annees 2020')) return 'annees-2020';
+  if (name.includes('annees 2010')) return 'annees-2010-2019';
+  if (name.includes('annees 2000')) return 'annees-2000-2009';
   if (name.includes('chanson francaise')) return 'chanson-francaise';
   if (name.includes('film') || name.includes('disney') || name.includes('generique')) return 'films-disney-generiques';
   if (name.includes('saint valentin') || name.includes('saint-valentin')) return 'saint-valentin';
@@ -481,7 +483,9 @@ export function buildAdminQualityIssues(
       const year = metadata.releaseDate ? Number(String(metadata.releaseDate).slice(0, 4)) : NaN;
       const decade = slug === 'annees-80' ? [1980, 1989]
         : slug === 'annees-90' ? [1990, 1999]
-          : slug === 'annees-2000' ? [2000, 9999]
+          : slug === 'annees-2000-2009' ? [2000, 2009]
+            : slug === 'annees-2010-2019' ? [2010, 2019]
+              : slug === 'annees-2020' ? [2020, 9999]
             : null;
       if (decade) {
         if (!Number.isFinite(year)) {

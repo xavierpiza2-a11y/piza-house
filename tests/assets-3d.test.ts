@@ -9,10 +9,10 @@ const root = path.join(import.meta.dir, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf-8');
 
 describe('images 3D Piza-House', () => {
-  test('278 images optimisées présentes (dont 25 médaillons de titres, tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
+  test('281 images optimisées présentes (dont 25 médaillons de titres, tuiles Loto événements, médaillons badges et nouveaux jokers musicaux), poids mobile raisonnable', () => {
     const dir = path.join(root, 'src/assets/images/3d');
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.webp'));
-    expect(files).toHaveLength(278);
+    expect(files).toHaveLength(281);
     const total = files.reduce((sum, f) => sum + fs.statSync(path.join(dir, f)).size, 0);
     // Budget relevé pour les 25 médaillons de titres (256 px, ~17 Ko chacun, chargement paresseux).
     expect(total).toBeLessThan(13_800_000);
@@ -24,7 +24,7 @@ describe('images 3D Piza-House', () => {
     expect(byPrefix('joker-')).toBe(12);
     expect(byPrefix('frame-')).toBe(17);
     expect(byPrefix('avatar-')).toBe(42);
-    expect(byPrefix('category-')).toBe(19);
+    expect(byPrefix('category-')).toBe(22);
     expect(byPrefix('victory-')).toBe(9);
     for (const file of [
       'avatar-noel-chat.webp', 'avatar-noel-pingouin.webp', 'avatar-noel-lutin.webp',
@@ -126,7 +126,9 @@ describe('images 3D Piza-House', () => {
       'Tubes ultra connus',
       'Années 80',
       'Années 90',
-      "Années 2000 à aujourd'hui",
+      'Années 2000',
+      'Années 2010',
+      "Années 2020 à aujourd'hui",
       'Chanson française',
       'Films, Disney et génériques',
       'Noël',

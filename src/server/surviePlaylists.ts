@@ -1,4 +1,4 @@
-// Playlists Blind Test Survie embarquées : 10 thèmes permanents,
+// Playlists Blind Test Survie embarquées : 12 thèmes permanents,
 // 5 playlists par thème, 150 titres sans doublon interne (doublons
 // autorisés d'une playlist à l'autre). Le fichier JSON est généré et
 // vérifié hors ligne (Deezer : extrait présent, non explicite) puis

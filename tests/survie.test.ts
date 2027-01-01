@@ -44,8 +44,8 @@ function answer(room: Room, round: number, id: string, correct: boolean, points 
 }
 
 describe('Blind Test Survie — règles validées', () => {
-  test('10 thèmes permanents, pas de Disney films séries événements', () => {
-    expect(SURVIE_THEME_DEFS).toHaveLength(10);
+  test('12 thèmes permanents, pas de Disney films séries événements', () => {
+    expect(SURVIE_THEME_DEFS).toHaveLength(12);
     const slugs = SURVIE_THEME_DEFS.map((d) => d.slug);
     expect(slugs).not.toContain('disney-100');
     expect(slugs).not.toContain('films-disney-generiques');
@@ -152,9 +152,9 @@ describe('Blind Test Survie — règles validées', () => {
     expect(BADGE_DEFINITIONS).toHaveLength(57);
   });
 
-  test('contenu embarqué : 10 thèmes, 5 playlists de 150, zéro doublon, plafond artiste', () => {
+  test('contenu embarqué : 12 thèmes, 5 playlists de 150, zéro doublon, plafond artiste', () => {
     const data = JSON.parse(read('src/server/survie-playlists.json'));
-    expect(data.themes).toHaveLength(10);
+    expect(data.themes).toHaveLength(12);
     for (const theme of data.themes) {
       expect(theme.playlists).toHaveLength(5);
       for (const playlist of theme.playlists) {

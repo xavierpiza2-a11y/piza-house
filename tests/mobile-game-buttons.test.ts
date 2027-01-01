@@ -45,6 +45,6 @@ describe('boutons de partie mobile — aucun dépassement horizontal', () => {
   });
 
   test('cache renouvelé pour purger l’ancien bundle mobile', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v29');
+    expect(read('public/sw.js')).toContain('piza-house-static-v30');
   });
 });

@@ -8,34 +8,34 @@ function pack(id: string, gameType: SavedGame['gameType'], categoryId?: string, 
 }
 
 describe('catégories de playlists', () => {
-  test('19 catégories par jeu musical, 76 au total, 7 nouvelles puis saisonnières', () => {
+  test('21 catégories par jeu musical, 84 au total, décennies puis saisonnières', () => {
     const cats = defaultCategories(1);
-    expect(cats).toHaveLength(76);
+    expect(cats).toHaveLength(84);
     for (const game of ['blindtest','bingo_classique','bingo_express','bingo_defi']) {
       const list = cats.filter((c) => c.gameType === game);
-      expect(list).toHaveLength(19);
-      // Les 6 catégories historiques inchangées, dans le même ordre
-      expect(list.slice(0, 6).map((c) => c.id)).toEqual([
+      expect(list).toHaveLength(21);
+      expect(list.slice(0, 8).map((c) => c.id)).toEqual([
         `${game}:tubes-ultra-connus`, `${game}:annees-80`, `${game}:annees-90`,
-        `${game}:annees-2000`, `${game}:chanson-francaise`, `${game}:films-disney-generiques`,
+        `${game}:annees-2000-2009`, `${game}:annees-2010-2019`, `${game}:annees-2020`,
+        `${game}:chanson-francaise`, `${game}:films-disney-generiques`,
       ]);
-      expect(list.slice(6, 13).map((c) => c.id)).toEqual([
+      expect(list.slice(8, 15).map((c) => c.id)).toEqual([
         `${game}:musique-du-moment`, `${game}:annees-60-70`, `${game}:rap-rnb-francais`,
         `${game}:disney-100`, `${game}:rock-legende`, `${game}:generiques-tv`, `${game}:duos-celebres`,
       ]);
-      expect(list[13]).toMatchObject({ id: `${game}:noel`, name: 'Noël', emoji: '🎄', sortOrder: 13 });
-      expect(list[14]).toMatchObject({ id: `${game}:saint-valentin`, name: 'Saint-Valentin', emoji: '💘', sortOrder: 14 });
-      expect(list[15]).toMatchObject({ id: `${game}:paques`, name: 'Pâques', emoji: '🐣', sortOrder: 15 });
-      expect(list[16]).toMatchObject({ id: `${game}:halloween`, name: 'Halloween', emoji: '🎃', sortOrder: 16 });
-      expect(list[17]).toMatchObject({ id: `${game}:ete`, name: 'Été', emoji: '☀️', sortOrder: 17 });
-      expect(list[18]).toMatchObject({ id: `${game}:anniversaire`, name: 'Anniversaire', emoji: '🎂', sortOrder: 18 });
+      expect(list[15]).toMatchObject({ id: `${game}:noel`, name: 'Noël', emoji: '🎄', sortOrder: 15 });
+      expect(list[16]).toMatchObject({ id: `${game}:saint-valentin`, name: 'Saint-Valentin', emoji: '💘', sortOrder: 16 });
+      expect(list[17]).toMatchObject({ id: `${game}:paques`, name: 'Pâques', emoji: '🐣', sortOrder: 17 });
+      expect(list[18]).toMatchObject({ id: `${game}:halloween`, name: 'Halloween', emoji: '🎃', sortOrder: 18 });
+      expect(list[19]).toMatchObject({ id: `${game}:ete`, name: 'Été', emoji: '☀️', sortOrder: 19 });
+      expect(list[20]).toMatchObject({ id: `${game}:anniversaire`, name: 'Anniversaire', emoji: '🎂', sortOrder: 20 });
     }
-    expect(DEFAULT_CATEGORY_DEFS[13]).toEqual({ slug: 'noel', name: 'Noël', emoji: '🎄' });
-    expect(DEFAULT_CATEGORY_DEFS[14]).toEqual({ slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' });
-    expect(DEFAULT_CATEGORY_DEFS[15]).toEqual({ slug: 'paques', name: 'Pâques', emoji: '🐣' });
-    expect(DEFAULT_CATEGORY_DEFS[16]).toEqual({ slug: 'halloween', name: 'Halloween', emoji: '🎃' });
-    expect(DEFAULT_CATEGORY_DEFS[17]).toEqual({ slug: 'ete', name: 'Été', emoji: '☀️' });
-    expect(DEFAULT_CATEGORY_DEFS[18]).toEqual({ slug: 'anniversaire', name: 'Anniversaire', emoji: '🎂' });
+    expect(DEFAULT_CATEGORY_DEFS[15]).toEqual({ slug: 'noel', name: 'Noël', emoji: '🎄' });
+    expect(DEFAULT_CATEGORY_DEFS[16]).toEqual({ slug: 'saint-valentin', name: 'Saint-Valentin', emoji: '💘' });
+    expect(DEFAULT_CATEGORY_DEFS[17]).toEqual({ slug: 'paques', name: 'Pâques', emoji: '🐣' });
+    expect(DEFAULT_CATEGORY_DEFS[18]).toEqual({ slug: 'halloween', name: 'Halloween', emoji: '🎃' });
+    expect(DEFAULT_CATEGORY_DEFS[19]).toEqual({ slug: 'ete', name: 'Été', emoji: '☀️' });
+    expect(DEFAULT_CATEGORY_DEFS[20]).toEqual({ slug: 'anniversaire', name: 'Anniversaire', emoji: '🎂' });
     expect(PLAYLIST_SIZES).toEqual({ blindtest: 20, blind_survie: 150, bingo_classique: 40, bingo_express: 25, bingo_defi: 40 });
   });
 
@@ -89,7 +89,7 @@ describe('catégories de playlists', () => {
     expect(first.categories.find((c) => c.id === 'blindtest:annees-80')?.name).toBe('Mes années 80');
     expect(first.categories.some((c) => c.id === 'bingo_defi:annees-90')).toBe(false);
     // Noël après les catégories du jeu (perso comprise)
-    expect(noels.find((c) => c.gameType === 'blindtest')?.sortOrder).toBe(14);
+    expect(noels.find((c) => c.gameType === 'blindtest')?.sortOrder).toBe(15);
     // Idempotent, et suppression admin de Noël ensuite respectée
     const second = ensureDefaultCategories(first.categories, first.seededDefaults, 3);
     expect(second.changed).toBe(false);

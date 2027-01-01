@@ -176,7 +176,7 @@ describe('bibliothèque de voix du loto', () => {
     expect(css).toContain('.loto-voice-grid');
     expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(css).toContain('.loto-voice-case');
-    expect(read('public/sw.js')).toContain('piza-house-static-v29');
+    expect(read('public/sw.js')).toContain('piza-house-static-v30');
   });
 
   test('dernier choix appareil, création salle et ouverture Boulier', () => {

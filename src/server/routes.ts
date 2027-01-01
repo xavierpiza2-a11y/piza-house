@@ -1921,10 +1921,10 @@ apiRouter.post('/rooms', async (req: AuthedRequest, res: Response) => {
     // serveur. Le joueur ne voit jamais la bibliothèque ; le nom de la
     // playlist tirée est visible dans le salon d'attente (décision Xavier).
     if (room.categoryId && room.gameType === 'blind_survie') {
-      // Playlists survie embarquées : 10 thèmes permanents, 5 playlists
+      // Playlists survie embarquées : 12 thèmes permanents, 5 playlists
       // de 150 titres sans doublon, tirage et mélange côté serveur.
       const picked = pickSurviePlaylist(String(room.categoryId));
-      if (!picked) return res.status(404).json({ error: 'Thème survie introuvable. Choisis un des 10 thèmes permanents.' });
+      if (!picked) return res.status(404).json({ error: 'Thème survie introuvable. Choisis un des 12 thèmes permanents.' });
       room.categoryId = `blind_survie:${picked.theme.slug}`;
       room.categoryName = picked.theme.name;
       room.playlistTitle = picked.title;
@@ -2916,7 +2916,7 @@ apiRouter.post('/rooms/:code/change-category', async (req: AuthedRequest, res: R
 
     if (existing.gameType === 'blind_survie') {
       const picked = pickSurviePlaylist(categoryId);
-      if (!picked) return res.status(404).json({ error: 'Thème survie introuvable. Choisis un des 10 thèmes permanents.' });
+      if (!picked) return res.status(404).json({ error: 'Thème survie introuvable. Choisis un des 12 thèmes permanents.' });
       const updatedSurvie = await updateRoom(code, (room) => {
         if (room.phase !== 'lobby' || room.gameType !== 'blind_survie') return null;
         room.categoryId = `blind_survie:${picked.theme.slug}`;

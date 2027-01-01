@@ -148,6 +148,6 @@ describe('statistiques complètes du profil', () => {
     expect(css).toContain('height: 92px;');
     expect(css).toContain('background: var(--lav-bg);');
     expect(css).toContain('rgba(250,204,21,.78)');
-    expect(sw).toContain('piza-house-static-v29');
+    expect(sw).toContain('piza-house-static-v30');
   });
 });
