@@ -36,7 +36,8 @@ import {
   setRoomHostPlays,
   updateHostPresence,
   PlaylistCategoryWithCount,
-  renameAdminUser,
+  editAdminUser,
+  ackGiftNotices,
   getActiveEvent,
   USERS_REF,
 } from './lib/api';
@@ -183,6 +184,7 @@ export const App: React.FC = () => {
   }, [authVerifyToken, authResetToken]);
   const [adminPlayerModalOpen, setAdminPlayerModalOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<UserProfile | null>(null);
+  const [giftAckBusy, setGiftAckBusy] = useState(false);
   const [progressionToast, setProgressionToast] = useState<null | { earned: number; earnedStars: number; newBadges: string[]; rewards: string[]; level: number; levelName: string; previousLevel: number }>(null);
   // Toucher dans la salle : déverrouille le lecteur soundboard /
   // compte à rebours de ce téléphone, hôte comme joueur. Pas de
@@ -392,6 +394,53 @@ export const App: React.FC = () => {
 
     return () => unsub();
   }, []);
+
+  // Cadeaux admin : relire le profil serveur à l'ouverture avec la
+  // session existante, au retour au premier plan et régulièrement
+  // quand l'application est visible. Aucune reconnexion nécessaire :
+  // le cadeau et sa notification arrivent dans le profil frais.
+  useEffect(() => {
+    if (!currentUser || tvMode) return undefined;
+    let cancelled = false;
+    const refreshProfile = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const fresh = await dbGet<UserProfile>(`${USERS_REF}/${currentUser.uid}`);
+      if (!cancelled && fresh && fresh.uid === currentUser.uid) {
+        fresh.xp = fresh.xp ?? 0;
+        fresh.stars = fresh.stars ?? 0;
+        fresh.badges = fresh.badges ?? [];
+        fresh.pendingGiftNotices = fresh.pendingGiftNotices ?? [];
+        setProfile(fresh);
+      }
+    };
+    void refreshProfile();
+    const onVisible = () => { if (document.visibilityState === 'visible') void refreshProfile(); };
+    const onFocus = () => { void refreshProfile(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onFocus);
+    const interval = setInterval(() => { void refreshProfile(); }, 30000);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onFocus);
+      clearInterval(interval);
+    };
+  }, [currentUser, tvMode]);
+
+  const pendingGiftNotices = profile?.pendingGiftNotices || [];
+  const showGiftNotices = !tvMode && !!currentUser && pendingGiftNotices.length > 0
+    && !adminPlayerModalOpen && !authModalOpen
+    && (screen !== 'game' || !room || room.phase === 'lobby' || room.phase === 'scores');
+  const handleAckGiftNotices = async () => {
+    if (giftAckBusy || !pendingGiftNotices.length) return;
+    setGiftAckBusy(true);
+    const updated = await ackGiftNotices(pendingGiftNotices.map((notice) => notice.id));
+    setGiftAckBusy(false);
+    if (updated) setProfile(updated);
+    else if (profile) setProfile({ ...profile, pendingGiftNotices: [] });
+  };
 
   const myIdentity = () => {
     if (currentUser && profile) {
@@ -1185,31 +1234,40 @@ export const App: React.FC = () => {
   const handleBuyJoker = (jokerId: string) =>
     shopAction(() => buyJoker(currentUser!.uid, jokerId as any), true);
 
-  // Admin save player
-  const handleAdminSavePlayer = async (updated: UserProfile) => {
-    const previousName = editingPlayer?.uid === updated.uid ? editingPlayer.name : '';
+  // Admin save player : un seul appel atomique journalisé (avant/après),
+  // avec les valeurs vues à l'ouverture pour refuser tout écrasement si le
+  // joueur a changé entre-temps. Renommage confirmé dans la modale.
+  const handleAdminSavePlayer = async (
+    updated: UserProfile,
+    options: { baseline: UserProfile; confirmName: string; reason: string }
+  ): Promise<UserProfile> => {
     const nextName = updated.name.trim();
     if (!nextName) throw new Error('Le prénom du joueur ne peut pas être vide.');
-    if (previousName && nextName !== previousName) {
-      const typed = prompt(
-        `Renommer « ${previousName} » en « ${nextName} » ?\n\nTape exactement l’ancien prénom pour confirmer :`
-      );
-      if (typed !== previousName) {
-        throw new Error('Renommage annulé : confirmation différente de l’ancien prénom.');
-      }
-      const renamed = await renameAdminUser(updated.uid, nextName, typed);
-      if (!renamed.ok) throw new Error(renamed.error || 'Renommage refusé par le serveur.');
-      updated = { ...updated, name: nextName };
-      setEditingPlayer(updated);
-    }
-    await dbSet(`${USERS_REF}/${updated.uid}/xp`, updated.xp);
-    await dbSet(`${USERS_REF}/${updated.uid}/stars`, updated.stars);
-    await dbSet(`${USERS_REF}/${updated.uid}/unlockedAvatars`, updated.unlockedAvatars);
-    await dbSet(`${USERS_REF}/${updated.uid}/badges`, updated.badges);
-
-    if (currentUser && updated.uid === currentUser.uid) {
-      setProfile(updated);
-    }
+    const result = await editAdminUser(updated.uid, {
+      name: nextName,
+      xp: updated.xp || 0,
+      stars: updated.stars || 0,
+      unlockedAvatars: updated.unlockedAvatars || [],
+      badges: updated.badges || [],
+      unlockedCosmetics: updated.unlockedCosmetics || [],
+      jokers: updated.jokers || {},
+      confirmName: options.confirmName,
+      reason: options.reason,
+      expected: {
+        name: options.baseline.name,
+        xp: options.baseline.xp || 0,
+        stars: options.baseline.stars || 0,
+        unlockedAvatars: options.baseline.unlockedAvatars || [],
+        badges: options.baseline.badges || [],
+        unlockedCosmetics: options.baseline.unlockedCosmetics || [],
+        jokers: options.baseline.jokers || {},
+      },
+    });
+    if (!result.ok) throw new Error(result.error || 'Enregistrement refusé par le serveur.');
+    const saved = (result.data?.user || updated) as UserProfile;
+    setEditingPlayer(saved);
+    if (currentUser && saved.uid === currentUser.uid) setProfile(saved);
+    return saved;
   };
 
   // Render content based on screen / tabs
@@ -1616,6 +1674,36 @@ export const App: React.FC = () => {
         onClose={() => setLegalModal(null)}
         onOpenContact={() => { setLegalModal(null); setContactModalOpen(true); }}
       />
+
+      {/* Cadeau admin reçu : affiché à l'ouverture, session existante */} 
+      {showGiftNotices && (
+        <div className="modal-overlay gift-notice-overlay" role="dialog" aria-modal="true" aria-label="Tu as reçu un cadeau">
+          <div className="modal-box gift-notice-box max-w-[440px] p-5">
+            <div className="gift-notice-icon" aria-hidden="true">🎁</div>
+            <div className="modal-title text-center text-xl font-black">
+              {pendingGiftNotices.length > 1 ? 'Tu as reçu des cadeaux !' : 'Tu as reçu un cadeau !'}
+            </div>
+            <div className="gift-notice-list">
+              {pendingGiftNotices.map((notice) => (
+                <div key={notice.id} className="gift-notice-item">
+                  <strong>
+                    {notice.type === 'joker' ? '🃏 ' : notice.type === 'stars' ? '⭐ ' : notice.type === 'avatar' ? '🎭 ' : '🎨 '}
+                    {notice.detail}
+                  </strong>
+                  {notice.reason && <span>Motif : {notice.reason}</span>}
+                </div>
+              ))}
+            </div>
+            <p className="text-sm text-center opacity-80">
+              C’est déjà ajouté à ton compte, tu peux l’utiliser tout de suite.
+            </p>
+            <button type="button" className="btn btn-primary w-full mt-3" disabled={giftAckBusy}
+              onClick={() => void handleAckGiftNotices()}>
+              {giftAckBusy ? 'Un instant…' : 'Super, merci !'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Admin Edit Player Modal */}
       {adminPlayerModalOpen && editingPlayer && (

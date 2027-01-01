@@ -76,7 +76,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from './auth';
-import { isBingoType, isNumberGameType, isPlaylistGameType, normalizeGameType, Player, PlaylistCategory, PlaylistGameType, Question, Room, SavedGame, UserProfile } from '../types';
+import { isBingoType, isNumberGameType, isPlaylistGameType, normalizeGameType, GiftNotice, Player, PlaylistCategory, PlaylistGameType, Question, Room, SavedGame, UserProfile } from '../types';
 import {
   cleanEquippedCosmetics,
   cleanJokerInventory,
@@ -469,6 +469,26 @@ function cleanTokenHash(value: unknown): string | undefined {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined;
 }
 
+function cleanGiftNotices(value: unknown): GiftNotice[] {
+  if (!Array.isArray(value)) return [];
+  const types = ['stars', 'joker', 'cosmetic', 'avatar'];
+  return value.filter((n: any) => n && typeof n === 'object'
+    && typeof n.id === 'string' && n.id.length <= 100
+    && Number.isFinite(n.at) && types.includes(n.type)
+    && typeof n.detail === 'string' && typeof n.reason === 'string')
+    .map((n: any) => ({
+      id: n.id.slice(0, 100), at: Math.floor(Number(n.at)), type: n.type,
+      detail: n.detail.slice(0, 240), reason: n.reason.slice(0, 240),
+      ...(Number.isFinite(n.amount) ? { amount: Math.floor(Number(n.amount)) } : {}),
+      ...(typeof n.itemId === 'string' ? { itemId: n.itemId.slice(0, 100) } : {}),
+      ...(typeof n.batchId === 'string' ? { batchId: n.batchId.slice(0, 100) } : {}),
+    })).slice(-20);
+}
+
+function makeGiftNotice(input: Omit<GiftNotice, 'id' | 'at'>): GiftNotice {
+  return { id: `gift_${Date.now()}_${crypto.randomBytes(5).toString('hex')}`, at: Date.now(), ...input };
+}
+
 function sanitizeStoredUser(user: StoredUser): StoredUser {
   const unlockedAvatars = cleanUnlockedAvatars(user.unlockedAvatars);
   // Boutique : migration douce des comptes existants (inventaire vide,
@@ -550,6 +570,7 @@ function sanitizeStoredUser(user: StoredUser): StoredUser {
       ? { sessionVersion: Math.floor(Number(user.sessionVersion)) }
       : {}),
     ...(user.passwordHash ? { passwordHash: user.passwordHash } : {}),
+    pendingGiftNotices: cleanGiftNotices(user.pendingGiftNotices),
     ...(Array.isArray(user.awardedGames)
       ? {
           awardedGames: user.awardedGames
@@ -587,6 +608,7 @@ function publicUser(user: StoredUser): UserProfile {
     termsAcceptedAt: clean.termsAcceptedAt,
     termsVersion: clean.termsVersion,
     isTestAccount: isLikelyTestAccount(clean),
+    pendingGiftNotices: clean.pendingGiftNotices || [],
   };
 }
 
@@ -698,9 +720,10 @@ async function addAdminJournal(entry: {
   adminUid: string;
   targetUid: string;
   targetName: string;
-  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually';
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually' | 'direct-edit';
   detail: string;
   reason: string;
+  batchId?: string;
 }): Promise<void> {
   await mutateAdminState((state) => {
     state.journal.unshift({
@@ -5920,6 +5943,100 @@ apiRouter.get('/admin/journal', requireAdmin, async (req: Request, res: Response
   }
 });
 
+
+// Édition directe admin (refonte Modifier le joueur, 1er janvier 2027) :
+// un seul appel atomique prénom/XP/étoiles/avatars/badges/cosmétiques/jokers,
+// journalisé avec avant/après. expected = valeurs vues à l'ouverture ; si le
+// joueur a changé entre-temps (partie terminée, cadeau), refus 409 plutôt
+// qu'écrasement silencieux. Renommage confirmé par l'ancien prénom exact.
+apiRouter.post('/admin/users/:uid/edit', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const uid = getParam(req.params.uid);
+    const target = (await getUser(uid)) as StoredUser | null;
+    if (!target) return res.status(404).json({ error: 'Joueur introuvable.' });
+    const body = (req.body || {}) as Record<string, unknown>;
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!name) return res.status(400).json({ error: 'Prénom du joueur manquant.' });
+    if (name !== target.name && !confirmNameMatches(req, target.name)) {
+      return res.status(400).json({ error: `Confirmation refusée : tape exactement « ${target.name} » pour renommer.` });
+    }
+    const reason = String(body.reason || 'Édition directe').trim().slice(0, 240) || 'Édition directe';
+    const expected = (body.expected || {}) as Record<string, unknown>;
+    const sameList = (a: unknown, b: string[]) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+    let failure = '';
+    let detail = '';
+    const updated = await mutateUser<StoredUser | null>(uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser) as StoredUser;
+      const before = {
+        name: user.name, xp: cleanProgressCount(user.xp), stars: cleanProgressCount(user.stars),
+        unlockedAvatars: cleanUnlockedAvatars(user.unlockedAvatars), badges: cleanBadges(user.badges),
+        unlockedCosmetics: cleanUnlockedCosmetics(user.unlockedCosmetics), jokers: cleanJokerInventory(user.jokers),
+      };
+      if (expected.name !== undefined && expected.name !== before.name) failure = 'changed:name';
+      if (expected.xp !== undefined && cleanProgressCount(expected.xp) !== before.xp) failure = 'changed:xp';
+      if (expected.stars !== undefined && cleanProgressCount(expected.stars) !== before.stars) failure = 'changed:stars';
+      if (expected.unlockedAvatars !== undefined && !sameList(expected.unlockedAvatars, before.unlockedAvatars)) failure = 'changed:avatars';
+      if (expected.badges !== undefined && !sameList(expected.badges, before.badges)) failure = 'changed:badges';
+      if (expected.unlockedCosmetics !== undefined && !sameList(expected.unlockedCosmetics, before.unlockedCosmetics)) failure = 'changed:cosmetics';
+      if (expected.jokers !== undefined) {
+        const exp = cleanJokerInventory(expected.jokers);
+        if (JSON.stringify(exp) !== JSON.stringify(before.jokers)) failure = 'changed:jokers';
+      }
+      if (failure) return { result: null };
+      const after = {
+        name,
+        xp: body.xp !== undefined ? cleanProgressCount(body.xp) : before.xp,
+        stars: body.stars !== undefined ? cleanProgressCount(body.stars) : before.stars,
+        unlockedAvatars: body.unlockedAvatars !== undefined ? cleanUnlockedAvatars(body.unlockedAvatars) : before.unlockedAvatars,
+        badges: body.badges !== undefined ? cleanBadges(body.badges) : before.badges,
+        unlockedCosmetics: body.unlockedCosmetics !== undefined ? cleanUnlockedCosmetics(body.unlockedCosmetics) : before.unlockedCosmetics,
+        jokers: body.jokers !== undefined ? cleanJokerInventory(body.jokers) : before.jokers,
+      };
+      const parts: string[] = [];
+      if (after.name !== before.name) parts.push(`prénom « ${before.name} » → « ${after.name} »`);
+      if (after.xp !== before.xp) parts.push(`XP ${before.xp} → ${after.xp}`);
+      if (after.stars !== before.stars) parts.push(`étoiles ${before.stars} → ${after.stars}`);
+      const listDiff = (label: string, a: string[], b: string[]) => {
+        const added = b.filter((x) => !a.includes(x)); const removed = a.filter((x) => !b.includes(x));
+        if (added.length) parts.push(`${label} +${added.length} (${added.slice(0, 4).join(', ')}${added.length > 4 ? '…' : ''})`);
+        if (removed.length) parts.push(`${label} −${removed.length} (${removed.slice(0, 4).join(', ')}${removed.length > 4 ? '…' : ''})`);
+      };
+      listDiff('avatars', before.unlockedAvatars, after.unlockedAvatars);
+      listDiff('badges', before.badges, after.badges);
+      listDiff('cosmétiques', before.unlockedCosmetics, after.unlockedCosmetics);
+      const jokerParts = Object.keys(after.jokers).filter((k) => (after.jokers as any)[k] !== (before.jokers as any)[k])
+        .map((k) => `${k} ${(before.jokers as any)[k]} → ${(after.jokers as any)[k]}`);
+      if (jokerParts.length) parts.push(`jokers ${jokerParts.join(', ')}`);
+      if (!parts.length) { failure = 'Aucun changement à enregistrer.'; return { result: null }; }
+      detail = parts.join(' · ').slice(0, 500);
+      user.name = after.name; user.xp = after.xp; user.stars = after.stars;
+      user.unlockedAvatars = after.unlockedAvatars; user.badges = after.badges;
+      user.unlockedCosmetics = after.unlockedCosmetics; user.jokers = after.jokers;
+      // Cosmétique retiré mais équipé : déséquiper pour ne pas afficher un article non possédé.
+      if (user.equippedCosmetics) {
+        for (const kind of Object.keys(user.equippedCosmetics) as Array<keyof typeof user.equippedCosmetics>) {
+          const equipped = user.equippedCosmetics[kind];
+          if (equipped && !after.unlockedCosmetics.includes(equipped)) delete user.equippedCosmetics[kind];
+        }
+      }
+      return { next: user, result: user };
+    });
+    if (!updated) {
+      if (failure.startsWith('changed')) return res.status(409).json({ error: `Le joueur a changé pendant la modification (${failure.slice(8)}). Rouvre sa fiche pour repartir des valeurs actuelles.` });
+      return res.status(400).json({ error: failure || 'Joueur introuvable.' });
+    }
+    let journalSaved = true;
+    try {
+      await addAdminJournal({ adminUid: req.auth!.uid, targetUid: uid, targetName: name, type: 'direct-edit', detail, reason });
+    } catch (err) { journalSaved = false; console.error('[ADMIN] direct edit journal error:', err); }
+    await refreshProfileInRooms(uid, publicUser(updated as StoredUser));
+    res.json({ success: true, user: publicUser(updated as StoredUser), detail, journalSaved });
+  } catch (err) {
+    console.error('[ADMIN] direct edit error:', err);
+    res.status(500).json({ error: 'Enregistrement impossible pour le moment.' });
+  }
+});
+
 apiRouter.post('/admin/users/:uid/rename', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {
     const uid = getParam(req.params.uid);
@@ -6019,6 +6136,14 @@ apiRouter.post('/admin/users/:uid/gift', requireAdmin, async (req: AuthedRequest
         failure = 'Type de cadeau invalide.';
         return { result: null };
       }
+      user.pendingGiftNotices = [
+        ...cleanGiftNotices(user.pendingGiftNotices),
+        makeGiftNotice({
+          type: type as GiftNotice['type'], detail, reason,
+          ...(type === 'stars' || type === 'joker' ? { amount } : {}),
+          ...(type !== 'stars' ? { itemId } : {}),
+        }),
+      ].slice(-20);
       return { next: user, result: user };
     });
     if (!updated) return res.status(failure ? 409 : 404).json({ error: failure || 'Joueur introuvable.' });
@@ -6046,6 +6171,95 @@ apiRouter.post('/admin/users/:uid/gift', requireAdmin, async (req: AuthedRequest
   }
 });
 
+
+
+// Offrir des jokers à plusieurs joueurs sélectionnés : validation de
+// toute la sélection avant écriture, une seule mutation atomique des
+// comptes, notification en attente pour chacun et journal par personne
+// relié par le même batchId. Confirmation explicite OFFRIR + motif.
+apiRouter.post('/admin/users/gift-jokers', requireAdmin, async (req: AuthedRequest, res: Response) => {
+  try {
+    const rawUids = Array.isArray(req.body?.uids) ? req.body.uids : [];
+    const uids: string[] = Array.from(new Set(rawUids.filter((uid: unknown): uid is string =>
+      typeof uid === 'string' && uid.length > 0 && uid.length <= 100)));
+    const itemId = String(req.body?.itemId || '');
+    const amount = Number(req.body?.amount);
+    const reason = String(req.body?.reason || '').trim().slice(0, 240);
+    if (!uids.length || uids.length > 100) {
+      return res.status(400).json({ error: 'Sélectionne entre 1 et 100 joueurs.' });
+    }
+    if (!isJokerId(itemId) || !Number.isInteger(amount) || amount < 1 || amount > 20) {
+      return res.status(400).json({ error: 'Joker ou quantité invalide (1 à 20).' });
+    }
+    if (!reason) return res.status(400).json({ error: 'Motif du cadeau requis.' });
+    if (String(req.body?.confirmText || '').trim() !== 'OFFRIR') {
+      return res.status(400).json({ error: 'Confirmation refusée : tape exactement OFFRIR.' });
+    }
+    const all = await getAllUsers() as Record<string, StoredUser>;
+    const missing = uids.filter((uid) => !all[uid]);
+    if (missing.length) return res.status(404).json({ error: 'Un joueur sélectionné est introuvable. Aucun cadeau envoyé.' });
+
+    const batchId = `gift_batch_${Date.now()}_${crypto.randomBytes(5).toString('hex')}`;
+    const detail = `${amount} joker(s) ${jokerById(itemId)?.name || itemId} offert(s) (envoi groupé à ${uids.length} joueur(s))`;
+    const recipients: { uid: string; name: string }[] = [];
+    let failure = '';
+    await mutateAllUsers((users) => {
+      // Recontrôle sous verrou : si la sélection a changé, rien n'est écrit.
+      if (uids.some((uid) => !users[uid])) { failure = 'missing'; return; }
+      for (const uid of uids) {
+        const user = sanitizeStoredUser(users[uid] as StoredUser) as StoredUser;
+        const inventory = cleanJokerInventory(user.jokers);
+        inventory[itemId] = Math.min(999, (inventory[itemId] || 0) + amount);
+        user.jokers = inventory;
+        user.pendingGiftNotices = [
+          ...cleanGiftNotices(user.pendingGiftNotices),
+          makeGiftNotice({ type: 'joker', detail, reason, amount, itemId, batchId }),
+        ].slice(-20);
+        users[uid] = user;
+        recipients.push({ uid, name: user.name });
+      }
+    });
+    if (failure) return res.status(404).json({ error: 'Un joueur sélectionné est introuvable. Aucun cadeau envoyé.' });
+
+    let journalSaved = true;
+    for (const recipient of recipients) {
+      try {
+        await addAdminJournal({
+          adminUid: req.auth!.uid, targetUid: recipient.uid, targetName: recipient.name,
+          type: 'gift-joker', detail, reason, batchId,
+        });
+      } catch (err) {
+        journalSaved = false;
+        console.error('[ADMIN] bulk gift journal error:', err);
+      }
+    }
+    res.json({ success: true, count: recipients.length, recipients, batchId, detail, journalSaved });
+  } catch (err) {
+    console.error('[ADMIN] bulk gift error:', err);
+    res.status(500).json({ error: 'Cadeau groupé impossible pour le moment.' });
+  }
+});
+
+// Le joueur connecté acquitte ses cadeaux affichés : ils disparaissent
+// ensuite, le contenu offert reste acquis. Session existante suffisante.
+apiRouter.post('/users/me/gift-notices/ack', requireAuth, async (req: AuthedRequest, res: Response) => {
+  try {
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string').slice(0, 20)
+      : [];
+    const updated = await mutateUser<StoredUser | null>(req.auth!.uid, (raw) => {
+      const user = sanitizeStoredUser(raw as StoredUser) as StoredUser;
+      user.pendingGiftNotices = cleanGiftNotices(user.pendingGiftNotices)
+        .filter((notice) => !ids.includes(notice.id));
+      return { next: user, result: user };
+    });
+    if (!updated) return res.status(404).json({ error: 'Joueur introuvable.' });
+    res.json({ success: true, user: publicUser(updated as StoredUser) });
+  } catch (err) {
+    console.error('[GIFTS] ack error:', err);
+    res.status(500).json({ error: 'Impossible de fermer le cadeau pour le moment.' });
+  }
+});
 
 apiRouter.post('/admin/users/:uid/resend-verification', requireAdmin, async (req: AuthedRequest, res: Response) => {
   try {

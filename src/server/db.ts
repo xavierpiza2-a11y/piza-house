@@ -568,9 +568,10 @@ export interface AdminJournalEntry {
   adminUid: string;
   targetUid: string;
   targetName: string;
-  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually';
+  type: 'gift-stars' | 'gift-joker' | 'gift-cosmetic' | 'gift-avatar' | 'password-reset' | 'rename' | 'email-verification-resend' | 'email-verified-manually' | 'direct-edit';
   detail: string;
   reason: string;
+  batchId?: string;
 }
 
 export interface AdminState {

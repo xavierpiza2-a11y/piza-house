@@ -2065,10 +2065,30 @@ export async function getAdminJournal(targetUid?: string): Promise<AdminJournalE
   return Array.isArray(data.journal) ? data.journal : [];
 }
 
+
+export const editAdminUser = (uid: string, payload: Record<string, unknown>) =>
+  adminJsonAction(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/edit`, 'POST', payload);
+
 export const giftAdminUser = (
   uid: string,
   payload: { type: string; amount?: number; itemId?: string; reason: string; confirmName: string }
 ) => adminJsonAction(`${API_BASE}/admin/users/${encodeURIComponent(uid)}/gift`, 'POST', payload);
+
+export const giftJokersAdminUsers = (payload: {
+  uids: string[]; itemId: string; amount: number; reason: string; confirmText: string;
+}) => adminJsonAction(`${API_BASE}/admin/users/gift-jokers`, 'POST', payload);
+
+export async function ackGiftNotices(ids: string[]): Promise<UserProfile | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/users/me/gift-notices/ack`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data.user || null) as UserProfile | null;
+  } catch { return null; }
+}
 
 export const resendAdminVerification = (uid: string, reason: string) =>
   adminJsonAction(

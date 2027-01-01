@@ -411,6 +411,17 @@ export interface UserStats {
   podiumsByType?: Record<string, number>;
 }
 
+export interface GiftNotice {
+  id: string;
+  at: number;
+  type: 'stars' | 'joker' | 'cosmetic' | 'avatar';
+  detail: string;
+  reason: string;
+  amount?: number;
+  itemId?: string;
+  batchId?: string;
+}
+
 export interface UserProfile {
   uid: string;
   email?: string;
@@ -437,6 +448,7 @@ export interface UserProfile {
   termsAcceptedAt?: number;
   termsVersion?: string;
   isTestAccount?: boolean;
+  pendingGiftNotices?: GiftNotice[];
 }
 
 export interface LevelInfo {

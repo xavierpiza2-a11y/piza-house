@@ -231,7 +231,7 @@ describe('Boulier seul — intégration interface', () => {
     expect(css).toContain('.boulier-ball.is-gold');
     expect(css).toContain('.boulier-ball-disc');
     expect(css).toContain('.boulier-tv-stage');
-    expect(read('public/sw.js')).toContain('piza-house-static-v33');
+    expect(read('public/sw.js')).toContain('piza-house-static-v35');
   });
 
 

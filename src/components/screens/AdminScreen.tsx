@@ -12,6 +12,7 @@ import {
   getAdminDashboard,
   getAdminTrash,
   getShopCollections,
+  giftJokersAdminUsers,
   purgeTrashPlaylist,
   purgeTrashUser,
   restoreTrashPlaylist,
@@ -90,6 +91,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   const [playerQuery, setPlayerQuery] = useState('');
   const [playerSort, setPlayerSort] = useState<PlayerSort>('xp-desc');
   const [playerFilter, setPlayerFilter] = useState<'all' | 'test' | 'real'>('all');
+  const [selectedPlayers, setSelectedPlayers] = useState<string[]>([]);
+  const [bulkGiftOpen, setBulkGiftOpen] = useState(false);
+  const [bulkJokerId, setBulkJokerId] = useState(SHOP_JOKERS[0]?.id || '');
+  const [bulkAmount, setBulkAmount] = useState(1);
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkConfirm, setBulkConfirm] = useState('');
+  const [bulkMessage, setBulkMessage] = useState('');
+  const [bulkError, setBulkError] = useState('');
   const [trash, setTrash] = useState<AdminTrash | null>(null);
   const [aiStatus, setAiStatus] = useState<AdminDashboard['ai'] | null>(null);
   const [shopCollections, setShopCollections] = useState<Record<string, ShopCollectionState> | null>(null);
@@ -145,6 +154,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
   useEffect(() => {
     setSelectedRooms((prev) => prev.filter((code) => rooms.some((r) => r.code === code)));
   }, [rooms]);
+
+  useEffect(() => {
+    setSelectedPlayers((prev) => prev.filter((uid) => profiles.some((p) => p.uid === uid)));
+  }, [profiles]);
 
   const visibleProfiles = useMemo(
     () => filterAndSortPlayers(profiles, playerQuery, playerSort).filter((profile) => {
@@ -248,6 +261,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
     const r = await deleteRoomsAdmin({ finishedOnly: true });
     setBusy('');
     if (!r.ok) alert(r.error || 'Nettoyage impossible.');
+    loadTabContent();
+  };
+
+  const togglePlayerSelection = (uid: string) => {
+    setSelectedPlayers((prev) => prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]);
+    setBulkMessage(''); setBulkError('');
+  };
+
+  const handleBulkGiftJokers = async () => {
+    if (!selectedPlayers.length || bulkConfirm.trim() !== 'OFFRIR' || !bulkReason.trim()) return;
+    setBusy('gift-jokers'); setBulkMessage(''); setBulkError('');
+    const result = await giftJokersAdminUsers({
+      uids: selectedPlayers, itemId: bulkJokerId, amount: bulkAmount,
+      reason: bulkReason.trim(), confirmText: bulkConfirm.trim(),
+    });
+    setBusy('');
+    if (!result.ok) { setBulkError(result.error || 'Cadeau groupé refusé.'); return; }
+    const names = (result.data?.recipients || []).map((r: any) => r.name).join(', ');
+    setBulkMessage(`Cadeau envoyé à ${result.data?.count || selectedPlayers.length} joueur(s) : ${names}. Chacun le verra à l’ouverture de l’application, sans se reconnecter.`);
+    setSelectedPlayers([]); setBulkReason(''); setBulkConfirm('');
     loadTabContent();
   };
 
@@ -662,6 +695,62 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
                 </button>
               ))}
             </div>
+            <div className="admin-gift-panel">
+              <button type="button" className="admin-player-acc-head" aria-expanded={bulkGiftOpen}
+                onClick={() => setBulkGiftOpen(!bulkGiftOpen)}>
+                <span className="admin-player-acc-title">🃏 Offrir des jokers</span>
+                <span className="admin-player-acc-summary">
+                  {selectedPlayers.length ? `${selectedPlayers.length} sélectionné(s)` : 'Individuel ou groupé'}
+                </span>
+                <span aria-hidden="true">{bulkGiftOpen ? '▾' : '▸'}</span>
+              </button>
+              {bulkGiftOpen && (
+                <div className="admin-player-acc-body admin-gift-body">
+                  <p className="text-sm">
+                    Pour une personne : Éditer → Offrir. Pour plusieurs personnes : coche les joueurs
+                    dans la liste ci-dessous, puis confirme ici. Chacun verra son cadeau à l’ouverture
+                    de l’application, sans avoir besoin de se reconnecter.
+                  </p>
+                  <div className="admin-player-grid2">
+                    <button type="button" className="btn-sm btn-ghost"
+                      onClick={() => setSelectedPlayers(Array.from(new Set([...selectedPlayers, ...visibleProfiles.map((p) => p.uid)])))}>
+                      Tout sélectionner ({visibleProfiles.length})
+                    </button>
+                    <button type="button" className="btn-sm btn-ghost" disabled={!selectedPlayers.length}
+                      onClick={() => setSelectedPlayers([])}>
+                      Tout désélectionner
+                    </button>
+                  </div>
+                  <div className="admin-gift-selected" aria-live="polite">
+                    <strong>Sélectionner les joueurs :</strong>{' '}
+                    {selectedPlayers.length
+                      ? profiles.filter((p) => selectedPlayers.includes(p.uid)).map((p) => p.name).join(', ')
+                      : 'aucun joueur coché pour le moment.'}
+                  </div>
+                  <label className="admin-label" htmlFor="bulk-gift-joker">Joker offert à chacun</label>
+                  <select id="bulk-gift-joker" className="inp" value={bulkJokerId}
+                    onChange={(e) => setBulkJokerId(e.target.value)}>
+                    {SHOP_JOKERS.map((j) => <option key={j.id} value={j.id}>{j.icon} {j.name}</option>)}
+                  </select>
+                  <label className="admin-label" htmlFor="bulk-gift-amount">Quantité par personne</label>
+                  <input id="bulk-gift-amount" type="number" min={1} max={20} className="inp"
+                    value={bulkAmount} onChange={(e) => setBulkAmount(parseInt(e.target.value, 10) || 0)} />
+                  <label className="admin-label" htmlFor="bulk-gift-reason">Motif</label>
+                  <input id="bulk-gift-reason" className="inp" maxLength={240} value={bulkReason}
+                    placeholder="Ex. cadeau après la soirée" onChange={(e) => setBulkReason(e.target.value)} />
+                  <label className="admin-label" htmlFor="bulk-gift-confirm">Tape OFFRIR pour confirmer</label>
+                  <input id="bulk-gift-confirm" className="inp" autoComplete="off" value={bulkConfirm}
+                    onChange={(e) => setBulkConfirm(e.target.value)} />
+                  {bulkError && <div className="admin-alert admin-alert-error">{bulkError}</div>}
+                  {bulkMessage && <div className="admin-alert admin-alert-ok">{bulkMessage}</div>}
+                  <button type="button" className="btn btn-primary w-full mt-3"
+                    disabled={busy === 'gift-jokers' || !selectedPlayers.length || bulkConfirm.trim() !== 'OFFRIR' || !bulkReason.trim() || bulkAmount < 1 || bulkAmount > 20}
+                    onClick={() => void handleBulkGiftJokers()}>
+                    {busy === 'gift-jokers' ? 'Envoi…' : `Offrir à la sélection (${selectedPlayers.length})`}
+                  </button>
+                </div>
+              )}
+            </div>
             {visibleProfiles.length === 0 && (
               <div className="text-white/70 text-center py-5">Aucun joueur ne correspond à ces critères.</div>
             )}
@@ -669,6 +758,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ currentProfile, onBack
               const lv = levelFor(p.xp, p.progression?.levelFloor);
               return (
                 <div key={p.uid} className="a-item">
+                  <input type="checkbox" className="admin-player-select"
+                    checked={selectedPlayers.includes(p.uid)}
+                    onChange={() => togglePlayerSelection(p.uid)}
+                    aria-label={`Sélectionner ${p.name} pour offrir des jokers`} />
                   <div className="rank-avatar"><AvatarDisplay player={p} size={40} /></div>
                   <div className="a-item-info">
                     <div className="a-item-name">
