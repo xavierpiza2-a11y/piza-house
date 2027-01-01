@@ -7729,7 +7729,7 @@ select.inp option { background: #fbfaff; color: var(--lav-text); }
   min-width: 0;
 }
 
-.loto-card-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+.loto-card-tabs { display: grid; /* colonnes explicites posées en JSX selon le nombre de cartons */
   align-items: stretch;
   width: 100%;
   min-width: 0;
@@ -7908,3 +7908,67 @@ select.inp option { background: #fbfaff; color: var(--lav-text); }
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* ── Loto multi-cartons + événements une ligne (1er janvier 2027) ──
+   Capture Xavier : onglets « Carton » à la verticale et numéros
+   tronqués en 2 et 4 cartons. Cause : repeat(auto-fit, minmax(0,1fr))
+   s'effondrait en colonnes minuscules, le texte passait lettre par
+   lettre (overflow-wrap:anywhere), la rangée d'onglets prenait toute
+   la hauteur et écrasait les cartons. Colonnes explicites en JSX,
+   texte sur une ligne, taille des numéros bornée par la hauteur
+   réelle du carton : jamais tronqués, fluidité multi conservée
+   (aucune ombre ni filtre ajoutés par case). */
+.loto-card-tabs { gap: 5px; }
+.loto-card-tab { white-space: nowrap; overflow-wrap: normal; padding: 5px 4px; font-size: 12px; line-height: 1.2; }
+.loto-card-view-label { font-size: 10.5px; line-height: 1.2; }
+.loto-cards-view { flex: 1 1 auto; min-height: 0; }
+.loto-cards-view { width: 100%; }
+.loto-cards-view .loto-card-wrap { min-height: 0; }
+.loto-cards-view .bingo-grid.loto-grid,
+.loto-single-view .bingo-grid.loto-grid { container-type: size; }
+.loto-cards-view .loto-grid .bingo-cell.number .bingo-cell-label {
+  font-size: clamp(11px, min(4.9vw, 15cqh), 25px);
+  line-height: 1.05;
+}
+.loto-single-view .loto-grid .bingo-cell.number .bingo-cell-label {
+  font-size: clamp(12px, min(5.4vw, 15cqh), 27px);
+  line-height: 1.05;
+}
+.loto-grid .bingo-cell.stamped .bingo-cell-label { padding-right: 0; }
+
+/* Événements Loto/Bingo : une seule petite ligne, le nouvel
+   événement remplace le précédent (téléphone, interlude et TV). */
+.announcement-banner { height: 34px; }
+.announcement-banner,
+.original-fit .announcement-banner,
+.bingo-fit .announcement-banner {
+  height: 34px; max-height: 34px;
+  padding: 3px 10px; border-radius: 999px;
+}
+.announcement-banner-lines { grid-template-rows: minmax(0, 1fr); }
+.announcement-banner-line { font-size: 12.5px; line-height: 1.15; }
+.announcement-banner-name { font-size: 13px; }
+.announcement-banner-points { font-size: 12px; }
+.announcement-banner--tv {
+  width: min(100%, calc(var(--u) * 58));
+  height: calc(var(--u) * 4.4); max-height: calc(var(--u) * 4.4);
+  padding: calc(var(--u) * .35) calc(var(--u) * 1.1);
+  border-radius: 999px;
+}
+.announcement-banner--tv .announcement-banner-line { font-size: calc(var(--u) * 1.25); }
+.announcement-banner--tv .announcement-banner-name { font-size: calc(var(--u) * 1.3); }
+.announcement-banner--tv .announcement-banner-points { font-size: calc(var(--u) * 1.1); }
+
+/* Arrêt d'étape quine/double/carton : même règle, une petite ligne. */
+.bingo-stage-stop,
+.original-fit .bingo-stage-stop,
+.bingo-fit .bingo-stage-stop {
+  height: 34px; max-height: 34px;
+  display: flex; align-items: center; justify-content: center;
+  padding: 3px 10px; margin-bottom: 0; border-radius: 999px;
+  font-size: 13px; line-height: 1.15;
+}
+.bingo-stage-stop-line {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bingo-stage-stop-sub { font-size: 11.5px; margin-top: 0; }

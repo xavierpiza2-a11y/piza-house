@@ -26,7 +26,10 @@ describe('boutons de partie mobile — aucun dépassement horizontal', () => {
   test('Bingo musical et cartons Loto : rangées bornées sans défilement horizontal des boutons', () => {
     const css = read('src/index.css');
     expect(css).toContain('.musical-actions-row { display: grid; grid-template-columns: minmax(0, 1fr) auto;');
-    expect(css).toContain('.loto-card-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr));');
+    // Colonnes explicites en JSX : auto-fit/minmax(0,1fr) écrasait les
+    // onglets Carton à la verticale (capture Xavier, 1er janvier 2027).
+    expect(css).not.toContain('repeat(auto-fit, minmax(0, 1fr))');
+    expect(read('src/components/screens/BingoGameScreen.tsx')).toContain('gridTemplateColumns: `repeat(${myCards.length}, minmax(0, 1fr))`');
     expect(css).toContain('.loto-card-tab { min-width: 0; width: 100%;');
     expect(css).toContain('.loto-card-view-label { grid-column: 1 / -1;');
     expect(css).not.toContain('.loto-card-tabs{gap:5px;flex-wrap:nowrap;overflow-x:auto;');
@@ -45,6 +48,6 @@ describe('boutons de partie mobile — aucun dépassement horizontal', () => {
   });
 
   test('cache renouvelé pour purger l’ancien bundle mobile', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v32');
+    expect(read('public/sw.js')).toContain('piza-house-static-v33');
   });
 });

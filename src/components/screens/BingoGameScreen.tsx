@@ -388,23 +388,23 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
             </div>
           )}
 
-          {isOriginal && stageStop && (
-            <div className="bingo-stage-stop" role="status">
-              {stageStop.completedStages.map((s) => (
-                <div key={s}>
+          {isOriginal && stageStop && (() => {
+            const s = stageStop.completedStages[stageStop.completedStages.length - 1];
+            const first = announcements.find((x) => x.kind === (s === 3 ? 'carton' : s === 2 ? 'double' : 'quine') && x.firstBonus);
+            return (
+              <div className="bingo-stage-stop" role="status">
+                <span className="bingo-stage-stop-line">
                   {s === 3 ? '🏆' : s === 2 ? '🎱🎱' : '🎱'} {originalStageLabel(s)} pour {stageWinners(s)} !
-                  {(() => { const a = announcements.find((x) => x.kind === (s === 3 ? 'carton' : s === 2 ? 'double' : 'quine') && x.firstBonus); return a ? ` 🥇 Premier : +${a.firstBonus} pts bonus` : ''; })()}
-                </div>
-              ))}
-              <div className="bingo-stage-stop-sub">
-                {stageStop.nextStage
-                  ? isHost
-                    ? `⏸️ Arrêt d’étape — relance quand tout le monde est prêt, mêmes grilles.`
-                    : `⏸️ Arrêt d’étape — l’hôte relancera vers la ${originalStageLabel(stageStop.nextStage).toLowerCase()}.`
-                  : '🏁 Carton plein, fin de la partie !'}
+                  {first ? ` 🥇 +${first.firstBonus} pts` : ''}
+                  <span className="bingo-stage-stop-sub">
+                    {stageStop.nextStage
+                      ? isHost ? ' · relance quand tout le monde est prêt' : ` · l’hôte relancera vers la ${originalStageLabel(stageStop.nextStage).toLowerCase()}`
+                      : ' · carton plein, fin de la partie !'}
+                  </span>
+                </span>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {isOriginal ? (
             <div className="original-head">{recentEl}{countdownEl}</div>
@@ -450,7 +450,12 @@ export const BingoGameScreen: React.FC<BingoGameScreenProps> = ({
 
           {/* Grille du joueur / cartons Loto : 2 cartons par vue */}
           {isLoto && lotoCardCount > 1 && (
-            <div className="loto-card-tabs" role="tablist" aria-label="Tes cartons de loto">
+            <div
+              className="loto-card-tabs"
+              role="tablist"
+              aria-label="Tes cartons de loto"
+              style={{ gridTemplateColumns: `repeat(${myCards.length}, minmax(0, 1fr))` }}
+            >
               {myCards.map((card, index) => {
                 const alerts = cardAlertCount(card);
                 const visible = index >= safeLotoPage * 2 && index < safeLotoPage * 2 + 2;

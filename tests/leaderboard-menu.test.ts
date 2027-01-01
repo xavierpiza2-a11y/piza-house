@@ -65,6 +65,6 @@ describe('classements : menu déroulant facile et ludique', () => {
   });
 
   test('cache téléphone purgé pour recevoir le menu', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v32');
+    expect(read('public/sw.js')).toContain('piza-house-static-v33');
   });
 });

@@ -62,6 +62,6 @@ describe('cadres lavande clair légèrement transparents, halo doré', () => {
   });
 
   test('cache téléphone purgé pour recevoir le nouveau thème', () => {
-    expect(read('public/sw.js')).toContain('piza-house-static-v32');
+    expect(read('public/sw.js')).toContain('piza-house-static-v33');
   });
 });

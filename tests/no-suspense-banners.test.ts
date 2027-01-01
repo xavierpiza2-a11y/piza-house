@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { announcementLabel, announcementWindow } from '../src/lib/announcements';
+import { announcementLabel, latestAnnouncement } from '../src/lib/announcements';
 
 const root = join(import.meta.dir, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
@@ -26,22 +26,14 @@ describe('Suppression des annonces suspense en haut de l’écran', () => {
     expect(existsSync(join(root, 'src/lib/suspense.ts'))).toBe(false);
   });
 
-  test('annonces gagnées bornées à deux, priorité carton puis double puis ligne/quine', () => {
+  test('une seule petite ligne : le nouvel événement remplace le précédent', () => {
     const announcements = [
-      { kind: 'quine' as const, playerId: 'a' },
-      { kind: 'challenge' as const, playerId: 'b' },
-      { kind: 'carton' as const, playerId: 'c' },
-      { kind: 'double' as const, playerId: 'd' },
-      { kind: 'quine' as const, playerId: 'e' },
+      { kind: 'quine' as const, playerId: 'a', ts: 100 },
+      { kind: 'carton' as const, playerId: 'c', ts: 300 },
+      { kind: 'double' as const, playerId: 'd', ts: 200 },
     ];
-    const first = announcementWindow(announcements, 0);
-    expect(first.visible.map((a) => a.playerId)).toEqual(['c', 'd']);
-    expect(first.hidden).toBe(3);
-    const second = announcementWindow(announcements, first.nextOffset);
-    expect(second.visible.map((a) => a.playerId)).toEqual(['a', 'e']);
-    expect(second.hidden).toBe(3);
-    const third = announcementWindow(announcements, second.nextOffset);
-    expect(third.visible.map((a) => a.playerId)).toEqual(['b', 'c']);
+    expect(latestAnnouncement(announcements)?.playerId).toBe('c');
+    expect(latestAnnouncement([])).toBeNull();
 
     for (const gameType of ['bingo_express', 'bingo_classique', 'bingo_defi']) {
       expect(announcementLabel(gameType, 'quine')).toContain('LIGNE');
@@ -58,9 +50,10 @@ describe('Suppression des annonces suspense en haut de l’écran', () => {
     const banner = read('src/components/AnnouncementBanner.tsx');
     const css = read('src/index.css');
 
-    expect(banner).toContain('announcementWindow(announcements, offset)');
-    expect(banner).toContain('3200');
-    expect(banner).toContain('+{hidden}');
+    expect(banner).toContain('latestAnnouncement(announcements)');
+    expect(banner).not.toContain('setInterval');
+    expect(banner).not.toContain('announcement-banner-more');
+    expect(css).toContain('.announcement-banner { height: 34px;');
     expect(banner).not.toContain('plus qu');
     expect(css).toContain('.announcement-banner{');
     expect(css).toContain('.announcement-banner--tv{');
